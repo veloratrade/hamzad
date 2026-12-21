@@ -39,7 +39,8 @@ public class BProcessManagerService implements ISystemService {
 
     public static BProcessManagerService sBProcessManagerService = new BProcessManagerService();
     private final Map<Integer, Map<String, ProcessRecord>> mProcessMap = new HashMap<>();
-    private final List<ProcessRecord> mPidsSelfLocked = new ArrayList<>();
+    // 0.2.6 round 2: copy-on-write so findProcessByPidNoLock can read it without mProcessLock.
+    private final List<ProcessRecord> mPidsSelfLocked = new java.util.concurrent.CopyOnWriteArrayList<>();
     private final Object mProcessLock = new Object();
 
     public static BProcessManagerService get() {
@@ -423,6 +424,16 @@ public class BProcessManagerService implements ISystemService {
             return 0;
         }
         return callingProcess.userId;
+    }
+
+    /** Same as findProcessByPid without mProcessLock (copy-on-write list). */
+    public ProcessRecord findProcessByPidNoLock(int pid) {
+        if (pid <= 0) return null;
+        for (ProcessRecord processRecord : mPidsSelfLocked) {
+            if (processRecord.pid == pid)
+                return processRecord;
+        }
+        return null;
     }
 
     public ProcessRecord findProcessByPid(int pid) {

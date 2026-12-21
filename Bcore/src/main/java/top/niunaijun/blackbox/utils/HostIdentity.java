@@ -217,14 +217,15 @@ public final class HostIdentity {
     }
 
     /**
-     * 0.2.6: the uid a call to ANOTHER copy's provider must carry. That provider runs in an
-     * engine stub process (host Linux uid) whose Binder.getCallingUid() hook (NativeCore) reports
-     * its process's callingBUid for every host-uid caller when that is an app uid; the
-     * AttributionSource read from the parcel is checked against exactly that value. Pure.
+     * 0.2.6: the uid a call to ANOTHER copy's provider must carry: the uid that provider's
+     * process reports from its hooked Binder.getCallingUid() for us, which the AttributionSource
+     * read from the parcel is checked against ("Calling uid: X doesn't match source uid: Y").
+     * Since 0.2.6 round 2 that is the caller's own virtual uid ([callerUid], resolved per call by
+     * pid in the provider's process, see resolveHostCaller). Pure.
      */
-    public static int copyProviderSourceUid(int targetCallingBUid, int hostUid) {
-        if (targetCallingBUid > 0 && targetCallingBUid < android.os.Process.LAST_APPLICATION_UID) {
-            return targetCallingBUid;
+    public static int copyProviderSourceUid(int callerUid, int hostUid) {
+        if (callerUid > 0 && callerUid < android.os.Process.LAST_APPLICATION_UID) {
+            return callerUid;
         }
         return hostUid;
     }
@@ -379,6 +380,259 @@ public final class HostIdentity {
         }
         sanitizeAttributionArgs(args);
     }
+
+    // ---------------------------------------------------------------- 0.2.6 round 2: callers
+
+    /** appId of the copy process with that Linux pid, or -1 (not a copy process / unknown). */
+    public interface PidAppIds {
+        int appIdOf(int pid);
+    }
+
+    /** A virtual app uid as the engine hands them out (BPackageManagerService appIds). */
+    public static boolean isAppUid(int uid) {
+        return uid >= android.os.Process.FIRST_APPLICATION_UID && uid <= android.os.Process.LAST_APPLICATION_UID;
+    }
+
+    /**
+     * 0.2.6 round 2 (phone log 0.2.5, "GoogleApiManager: SecurityException: Unknown calling
+     * package name 'com.hark.android'"): which virtual uid an incoming binder call of the HOST
+     * Linux uid comes from. Every copy process runs as the host uid, so the real
+     * Binder.getCallingUid() cannot tell copies apart; until 0.2.6 NativeCore answered with the
+     * receiving process's callingBUid (the uid that caused THIS process to start), the same
+     * value for every caller. Google Play services in a copy then compared the calling package
+     * of a GoogleApi request (the cloned app) with getPackagesForUid(that uid) (= GMS itself, or
+     * whoever started GMS) and refused it. The caller is now identified per call by its Linux
+     * pid, which the engine maps to its process record.
+     *
+     * Pure. Returns the caller's virtual uid, or -1 when unknown (the caller then keeps the old
+     * per-process answer).
+     */
+    public static int resolveHostCaller(int callingPid, int myPid, int ownAppId, PidAppIds lookup) {
+        if (callingPid > 0 && callingPid == myPid) {
+            // no incoming transaction (or a call within this process): the copy itself
+            return isAppUid(ownAppId) ? ownAppId : -1;
+        }
+        if (callingPid <= 0 || lookup == null) return -1; // oneway call: the kernel gives no pid
+        int a;
+        try {
+            a = lookup.appIdOf(callingPid);
+        } catch (Throwable t) {
+            return -1;
+        }
+        return isAppUid(a) ? a : -1;
+    }
+
+    /** pid -> appId answers of the engine, kept briefly (a pid never changes app while alive). */
+    static final class PidCache {
+        static final long HIT_TTL_MS = 60_000L;
+        static final long MISS_TTL_MS = 1_000L;
+        private final Map<Integer, long[]> map = new ConcurrentHashMap<>();
+
+        int get(int pid, long now, PidAppIds source) {
+            long[] e = map.get(pid);
+            if (e != null && e[1] > now) return (int) e[0];
+            int a = -1;
+            try {
+                a = source.appIdOf(pid);
+            } catch (Throwable ignored) {
+            }
+            if (map.size() > 512) map.clear();
+            map.put(pid, new long[]{a, now + (isAppUid(a) ? HIT_TTL_MS : MISS_TTL_MS)});
+            return a;
+        }
+    }
+
+    private static final PidCache sPidCache = new PidCache();
+    private static final ThreadLocal<Boolean> sResolving = new ThreadLocal<>();
+
+    /** Engine lookup (BActivityManagerService.getAppIdForPid), cached, never re-entered. */
+    public static final PidAppIds ENGINE_PIDS = pid -> {
+        if (Boolean.TRUE.equals(sResolving.get())) return -1;
+        sResolving.set(Boolean.TRUE);
+        try {
+            return sPidCache.get(pid, android.os.SystemClock.uptimeMillis(),
+                    p -> top.niunaijun.blackbox.BlackBoxCore.getBActivityManager().getAppIdForPid(p));
+        } finally {
+            sResolving.set(null);
+        }
+    };
+
+    /**
+     * Runtime side of {@link #resolveHostCaller}: the caller of the current binder call when its
+     * real uid is the host uid, inside a copy process; -1 outside a copy or when unknown.
+     */
+    public static int currentHostCaller() {
+        if (Boolean.TRUE.equals(sResolving.get())) return -1;
+        top.niunaijun.blackbox.entity.AppConfig c;
+        try {
+            c = top.niunaijun.blackbox.app.BActivityThread.getAppConfig();
+        } catch (Throwable t) {
+            return -1;
+        }
+        if (c == null) return -1;
+        return resolveHostCaller(android.os.Binder.getCallingPid(), android.os.Process.myPid(),
+                top.niunaijun.blackbox.core.system.user.BUserHandle.getAppId(c.buid), ENGINE_PIDS);
+    }
+
+    // ---------------------------------------------------------------- 0.2.6 round 2: AppOps
+
+    /**
+     * 0.2.6 round 2 (phone log 0.2.5, FATAL NullPointerException "SyncNotedAppOp.getOpMode() on
+     * a null object reference"): IAppOpsService.noteOperation / noteProxyOperation /
+     * startOperation / startProxyOperation return a SyncNotedAppOp (API 30+), not an int. The
+     * AppOps proxy answered every check/note/start with the Integer MODE_ALLOWED; since 0.2.5
+     * SafeReturn turns a wrong-typed value into the type's default, i.e. null, and
+     * AppOpsManager.noteOpNoThrow dereferenced it. The allowed answer is now built for the
+     * method's real return type. Pure (the SyncNotedAppOp class is whatever the method declares).
+     */
+    public static Object appOpsAllowed(Class<?> returnType, Object[] args) {
+        if (returnType == null || returnType == void.class || returnType == Void.class) return null;
+        if (returnType == int.class || returnType == Integer.class) return android.app.AppOpsManager.MODE_ALLOWED;
+        if (returnType == boolean.class || returnType == Boolean.class) return Boolean.TRUE;
+        if ("SyncNotedAppOp".equals(returnType.getSimpleName())) {
+            return newSyncNotedAppOp(returnType, firstInt(args), firstPackageString(args));
+        }
+        return SafeReturn.defaultOf(returnType);
+    }
+
+    private static int firstInt(Object[] args) {
+        if (args != null) for (Object a : args) if (a instanceof Integer) return (Integer) a;
+        return 0;
+    }
+
+    /** The first package-like String argument (the package name of note/start calls). */
+    private static String firstPackageString(Object[] args) {
+        if (args == null) return null;
+        String first = null;
+        for (Object a : args) {
+            if (a instanceof String) {
+                if (looksLikePackage((String) a)) return (String) a;
+                if (first == null) first = (String) a;
+            }
+        }
+        return first;
+    }
+
+    /** SyncNotedAppOp(MODE_ALLOWED, op, null, pkg) on any of its known constructor shapes. */
+    static Object newSyncNotedAppOp(Class<?> type, int op, String pkg) {
+        Object o = null;
+        java.lang.reflect.Constructor<?>[] ctors = type.getDeclaredConstructors();
+        // most specific first: (int mode, int op, String tag, String pkg), then (int, int, ...)
+        java.util.Arrays.sort(ctors, (a, b) -> b.getParameterTypes().length - a.getParameterTypes().length);
+        for (java.lang.reflect.Constructor<?> c : ctors) {
+            Class<?>[] p = c.getParameterTypes();
+            Object[] v = new Object[p.length];
+            int ints = 0, strings = 0;
+            boolean ok = true;
+            for (int i = 0; i < p.length; i++) {
+                if (p[i] == int.class) {
+                    // (mode, op): mode first when two ints, else just the op
+                    v[i] = (ints == 0 && countInts(p) >= 2) ? android.app.AppOpsManager.MODE_ALLOWED : op;
+                    ints++;
+                } else if (p[i] == String.class) {
+                    v[i] = (strings == 0 && countStrings(p) >= 2) ? null : pkg;
+                    strings++;
+                } else if (!p[i].isPrimitive()) {
+                    v[i] = null;
+                } else {
+                    ok = false;
+                    break;
+                }
+            }
+            if (!ok) continue;
+            try {
+                c.setAccessible(true);
+                o = c.newInstance(v);
+                break;
+            } catch (Throwable ignored) {
+            }
+        }
+        if (o == null) return null;
+        // whatever the constructor did with the mode (the public (op, tag) one sets MODE_IGNORED)
+        for (Class<?> k = o.getClass(); k != null && k != Object.class; k = k.getSuperclass()) {
+            try {
+                Field f = k.getDeclaredField("mOpMode");
+                f.setAccessible(true);
+                f.setInt(o, android.app.AppOpsManager.MODE_ALLOWED);
+                break;
+            } catch (Throwable ignored) {
+            }
+        }
+        return o;
+    }
+
+    private static int countInts(Class<?>[] p) {
+        int n = 0;
+        for (Class<?> c : p) if (c == int.class) n++;
+        return n;
+    }
+
+    private static int countStrings(Class<?>[] p) {
+        int n = 0;
+        for (Class<?> c : p) if (c == String.class) n++;
+        return n;
+    }
+
+    // ---------------------------------------------------------------- 0.2.6 round 2: AM answers
+
+    /**
+     * 0.2.6 round 2 (phone log 0.2.5: getUidProcessState and getCurrentUserId still threw
+     * SecurityException). Both need PACKAGE_USAGE_STATS / INTERACT_ACROSS_USERS, which Google
+     * Play services has on a phone but the host does not, so the real system refuses them for
+     * every copy whatever uid is passed. They are answered locally for a copy:
+     * getCurrentUserId = the host's Android user; getUidProcessState(uid) = the state of the
+     * host-uid processes that run that virtual uid (from the importance the real system reports
+     * for our own processes, which needs no permission). Pure mapping, inverse of
+     * ActivityManager.RunningAppProcessInfo.procStateToImportance.
+     */
+    public static int procStateForImportance(int importance) {
+        if (importance <= 100) return 2;   // FOREGROUND -> PROCESS_STATE_TOP
+        if (importance <= 125) return 4;   // FOREGROUND_SERVICE
+        if (importance <= 200) return 6;   // VISIBLE -> IMPORTANT_FOREGROUND
+        if (importance <= 230) return 7;   // PERCEPTIBLE -> IMPORTANT_BACKGROUND
+        if (importance <= 300) return 10;  // SERVICE
+        if (importance <= 325) return 12;  // TOP_SLEEPING
+        if (importance <= 350) return 13;  // CANT_SAVE_STATE -> HEAVY_WEIGHT
+        if (importance < 1000) return 16;  // CACHED -> CACHED_ACTIVITY
+        return 20;                         // GONE -> NONEXISTENT
+    }
+
+    public static final int PROCESS_STATE_NONEXISTENT = 20;
+
+    /**
+     * Pure: process state of virtual uid [uid] from our processes' (pid, importance) pairs.
+     * [uid] equal to the host uid means "the calling copy itself" (0.2.5 rewrote self-uid args).
+     */
+    public static int uidProcessState(int uid, int hostUid, int ownAppId, int myPid,
+                                      int[] pids, int[] importances, PidAppIds lookup) {
+        int target = (uid == hostUid) ? ownAppId : uid;
+        int best = Integer.MAX_VALUE;
+        for (int i = 0; pids != null && i < pids.length; i++) {
+            int a = pids[i] == myPid ? ownAppId : (lookup == null ? -1 : lookup.appIdOf(pids[i]));
+            if (a == target && importances[i] < best) best = importances[i];
+        }
+        return best == Integer.MAX_VALUE ? PROCESS_STATE_NONEXISTENT : procStateForImportance(best);
+    }
+
+    /** Pure: whether getUidProcessState(uid) is about a copy's uid (or the host's), so answered locally. */
+    public static boolean isOwnSideUid(int uid, int hostUid, VirtualUids virtualUids) {
+        return uid == hostUid || (isAppUid(uid) && virtualUids != null && virtualUids.isVirtualUid(uid));
+    }
+
+    public interface VirtualUids {
+        boolean isVirtualUid(int uid);
+    }
+
+    /** A uid that has packages in this copy's engine user. */
+    public static final VirtualUids RUNTIME_UIDS = uid -> {
+        try {
+            if (uid == top.niunaijun.blackbox.app.BActivityThread.getBAppId()) return true;
+            String[] p = top.niunaijun.blackbox.BlackBoxCore.getBPackageManager().getPackagesForUid(uid);
+            return p != null && p.length > 0;
+        } catch (Throwable t) {
+            return false;
+        }
+    };
 
     // ---------------------------------------------------------------- reflection helpers
 

@@ -21,7 +21,8 @@ public class ContentProviderStub extends ClassInvocationStub implements BContent
     private IInterface mBase;
     private String mAppPkg;
     // 0.2.6: for a provider of ANOTHER copy (served by an engine stub process of the host uid),
-    // the uid that process's hooked Binder.getCallingUid() reports for us (its callingBUid).
+    // the uid that process's hooked Binder.getCallingUid() reports for us: since 0.2.6 round 2
+    // our own virtual uid (resolved per call from our pid), before that its callingBUid.
     // -1 = real provider of the phone.
     private int mTargetCallerUid = -1;
 

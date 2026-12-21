@@ -11,6 +11,8 @@
     <!-- 0.2.5 smoke: downloads, MediaStore and sharing from inside the copy (IoProbe). -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- 0.2.6 round 2 smoke: FusedLocationProviderClient calls (GmsApiProbe). -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <application android:label="MC Smoke" android:allowBackup="false">
         <activity android:name=".ProbeActivity" android:exported="true">
             <intent-filter>

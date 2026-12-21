@@ -142,6 +142,74 @@ public class IActivityManagerProxy extends ClassInvocationStub {
         }
     }
 
+    /**
+     * 0.2.6 round 2: answered locally for a copy (HostIdentity.uidProcessState), the real system
+     * refuses it without PACKAGE_USAGE_STATS (phone log 0.2.5). Uids of real apps still go to
+     * the system; its SecurityException then means "unknown" (NONEXISTENT), never a crash.
+     */
+    @ProxyMethod("getUidProcessState")
+    public static class GetUidProcessState extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            int uid = args != null && args.length > 0 && args[0] instanceof Integer ? (Integer) args[0] : -1;
+            int host = BlackBoxCore.getHostUid();
+            if (BActivityThread.getAppConfig() != null
+                    && top.niunaijun.blackbox.utils.HostIdentity.isOwnSideUid(uid, host,
+                    top.niunaijun.blackbox.utils.HostIdentity.RUNTIME_UIDS)) {
+                int[][] procs = ourProcesses(who);
+                return top.niunaijun.blackbox.utils.HostIdentity.uidProcessState(uid, host,
+                        BActivityThread.getBAppId(), android.os.Process.myPid(), procs[0], procs[1],
+                        top.niunaijun.blackbox.utils.HostIdentity.ENGINE_PIDS);
+            }
+            try {
+                return method.invoke(who, args);
+            } catch (java.lang.reflect.InvocationTargetException e) {
+                if (e.getCause() instanceof SecurityException) {
+                    return top.niunaijun.blackbox.utils.HostIdentity.PROCESS_STATE_NONEXISTENT;
+                }
+                throw e.getCause() != null ? e.getCause() : e;
+            }
+        }
+
+        /** (pids, importances) of the host uid's processes, as the real system reports them to us. */
+        @SuppressWarnings("unchecked")
+        private static int[][] ourProcesses(Object realAm) {
+            try {
+                // the REAL IActivityManager (the hooked one lists the engine's virtual processes)
+                Object r = realAm.getClass().getMethod("getRunningAppProcesses").invoke(realAm);
+                java.util.List<ActivityManager.RunningAppProcessInfo> list =
+                        r instanceof java.util.List ? (java.util.List<ActivityManager.RunningAppProcessInfo>) r : null;
+                if (list != null) {
+                    int[] pids = new int[list.size()];
+                    int[] imp = new int[list.size()];
+                    for (int i = 0; i < list.size(); i++) {
+                        pids[i] = list.get(i).pid;
+                        imp[i] = list.get(i).importance;
+                    }
+                    return new int[][]{pids, imp};
+                }
+            } catch (Throwable ignored) {
+            }
+            // at least this process
+            ActivityManager.RunningAppProcessInfo me = new ActivityManager.RunningAppProcessInfo();
+            try {
+                ActivityManager.getMyMemoryState(me);
+            } catch (Throwable t) {
+                me.importance = ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND;
+            }
+            return new int[][]{{android.os.Process.myPid()}, {me.importance}};
+        }
+    }
+
+    /** 0.2.6 round 2: the host's Android user (needs INTERACT_ACROSS_USERS from the real system). */
+    @ProxyMethod("getCurrentUserId")
+    public static class GetCurrentUserId extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            return BlackBoxCore.getHostUid() / top.niunaijun.blackbox.core.system.user.BUserHandle.PER_USER_RANGE;
+        }
+    }
+
     @ProxyMethod("getContentProvider")
     public static class GetContentProvider extends MethodHook {
         @Override
@@ -269,7 +337,9 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                             return null;
                         }
                         if (appConfig.bpid != BActivityThread.getAppPid()) {
-                            targetCallerUid = appConfig.callingBUid;
+                            // 0.2.6 round 2: the provider's process now identifies each caller by
+                            // its pid (HostIdentity.resolveHostCaller), i.e. as OUR virtual uid.
+                            targetCallerUid = BActivityThread.getBAppId();
                             providerBinder = BlackBoxCore.getBActivityManager()
                                     .acquireContentProviderClient(providerInfo);
                         }

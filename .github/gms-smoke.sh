@@ -21,6 +21,11 @@
 #             copies list must still be read and the host + engine processes alive; then the
 #             copy launches again. Fails on any FATAL / ANR / "does not belong" /
 #             DeadObjectException / engine timeout / host or engine process death      (gate)
+#             0.2.6 round 2: the copy also CALLS GMS APIs every 30 s (GmsApiProbe: AppSet,
+#             fused location, checkApiAvailability through GoogleApiManager): >= 3 rounds,
+#             each API that succeeds natively must succeed in the copy, none may time out;
+#             and zero "Unknown calling package", "doesn't match source uid", "Unable to
+#             create service", getUidProcessState/getCurrentUserId SecurityException   (gate)
 #   relaunch: launch the same copy again                                                 (gate)
 #   fresh   : add a new copy on the upgraded host and launch it                          (gate)
 #   clean   : uninstall, fresh install of the current host, clone + launch + 30 s GMS    (gate)
@@ -59,10 +64,12 @@ wait_started() { # wait_started <seconds>
 }
 
 # ---- native: the probe as a normal app
-adb install -r apks/probe.apk 2>&1 | tee $OUT/install.txt
+adb install -r -g apks/probe.apk 2>&1 | tee $OUT/install.txt
 adb logcat -c
 timeout 30 adb shell am start -n $PKG/.ProbeActivity
 wait_started 60
+# 0.2.6 round 2: the first round of GMS API calls (GmsApiProbe), as a normal app gets it
+for i in $(seq 1 12); do timeout 30 adb logcat -d -s MCSMOKE:I | grep -q "GMSAPI round=" && break; sleep 5; done
 sleep 2
 timeout 90 adb logcat -d -v threadtime > $OUT/native-logcat.txt
 grep "MCSMOKE" $OUT/native-logcat.txt | sed 's/^.*MCSMOKE *: //'
@@ -71,6 +78,9 @@ N_GMS=$(field $OUT/native-logcat.txt gms)
 N_GSIG=$(field $OUT/native-logcat.txt gmsSig)
 N_VSIG=$(field $OUT/native-logcat.txt vendingSig)
 res "native gms=${N_GMS:-?} gmsAvail=${N_AVAIL:-?} gmsSig=${N_GSIG:-?} vendingSig=${N_VSIG:-?}"
+N_GMSAPI=$(grep -oE "MCSMOKE.*GMSAPI round=.*" $OUT/native-logcat.txt | head -1 | sed 's/^.*GMSAPI //')
+res "native (info) GMS API calls: ${N_GMSAPI:-none}"
+napi() { echo "$N_GMSAPI" | grep -oE " $1=[^ ]*" | cut -d= -f2; }
 if [ "${N_AVAIL:-}" = 0 ] && [ -n "${N_GSIG:-}" ] && [ "${N_GSIG}" != missing ] && [ "${N_GSIG}" != none ]; then
   res "native PASS"
 else
@@ -287,6 +297,24 @@ soak() {
   backoff=$(grep -c "MultiCloneProc BACKOFF" $f)
   uidmm=$(grep -c "doesn't match source uid" $own)
   local died; died=$(grep -cE "Process $HOST(:black)? \(pid [0-9]+\) has died|Killing [0-9]+:$HOST(:black)?/" $f)
+  # 0.2.6 round 2 (phone log 0.2.5 items 1-5)
+  local unk svcfail amsec rounds badr=0 l k cv nv
+  unk=$(grep -c "Unknown calling package" $own)
+  svcfail=$(grep -cE "Unable to (create|instantiate) service" $own)
+  amsec=$(grep -E "SecurityException" $own | grep -cE "getUidProcessState|getCurrentUserId")
+  rounds=$(grep -cE "MCSMOKE.*GMSAPI round=" $f)
+  while read -r l; do
+    for k in appset loc last modules; do
+      cv=$(echo "$l" | grep -oE " $k=[^ ]*" | cut -d= -f2); nv=$(napi $k)
+      if [ -z "$cv" ] || [ "$cv" = TIMEOUT ] || { [ "${nv#OK}" != "$nv" ] && [ "${cv#OK}" = "$cv" ]; }; then
+        badr=$((badr+1)); echo "$name: GMS API $k in the copy: ${cv:-missing} (native: ${nv:-none}) in: $l"; break
+      fi
+    done
+  done < <(grep -oE "MCSMOKE.*GMSAPI round=.*" $f | sed 's/^.*GMSAPI /GMSAPI /')
+  echo "---- $name: GMS API rounds of the copy"; grep -oE "MCSMOKE.*GMSAPI round=.*" $f | sed 's/^.*MCSMOKE *: //' | head -20
+  echo "---- $name: Unknown calling package / uid mismatch / service creation / AM SecurityException"
+  grep -B2 -A10 -E "Unknown calling package|doesn't match source uid|Unable to (create|instantiate) service" $own | head -80 || true
+  grep -E "SecurityException" $own | grep -E "getUidProcessState|getCurrentUserId" | head -5 || true
   echo "---- $name: FATAL / ANR / does-not-belong / DeadObject (first 120 lines)"
   grep -B2 -A14 -E "FATAL EXCEPTION|ANR in|does not belong to|DeadObjectException" $own | head -120 || true
   [ "$fatal" = 0 ] || { echo "$name: $fatal FATAL EXCEPTION"; ok=0; }
@@ -297,7 +325,13 @@ soak() {
   [ "$deaths" = 0 ] && [ "$died" = 0 ] || { echo "$name: host/engine process died (pid changes=$deaths, logged=$died)"; ok=0; }
   [ "$listok" = "$lists" ] || { echo "$name: list read $listok/$lists"; ok=0; }
   [ "$relaunched" = 1 ] || { echo "$name: copy did not launch after the soak"; ok=0; }
-  res "$name soak${secs}s fatal=$fatal anr=$anr doesNotBelong=$dnb deadObject=$dead engineTimeout=$eng hostDeaths=$((deaths+died)) list=$listok/$lists relaunch=$relaunched crashloopBackoffs=$crashloop backoffRefusals=$backoff uidMismatch(info)=$uidmm"
+  [ "$unk" = 0 ] || { echo "$name: $unk x Unknown calling package"; ok=0; }
+  [ "$uidmm" = 0 ] || { echo "$name: $uidmm x calling uid does not match source uid"; ok=0; }
+  [ "$svcfail" = 0 ] || { echo "$name: $svcfail x service creation failed"; ok=0; }
+  [ "$amsec" = 0 ] || { echo "$name: $amsec x getUidProcessState/getCurrentUserId SecurityException"; ok=0; }
+  [ "$rounds" -ge 3 ] || { echo "$name: only $rounds rounds of GMS API calls in the copy (want >= 3)"; ok=0; }
+  [ "$badr" = 0 ] || { echo "$name: $badr bad GMS API rounds"; ok=0; }
+  res "$name soak${secs}s fatal=$fatal anr=$anr doesNotBelong=$dnb deadObject=$dead engineTimeout=$eng hostDeaths=$((deaths+died)) list=$listok/$lists relaunch=$relaunched crashloopBackoffs=$crashloop backoffRefusals=$backoff uidMismatch=$uidmm unknownCallingPkg=$unk serviceCreateFail=$svcfail amSecurityEx=$amsec gmsApiRounds=$rounds gmsApiBad=$badr"
   if [ $ok = 1 ]; then res "$name PASS"; else res "$name FAIL"; RESULT=1; fi
 }
 soak soak

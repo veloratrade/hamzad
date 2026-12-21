@@ -276,6 +276,13 @@ public class BActivityManagerService extends IBActivityManagerService.Stub imple
     }
 
     @Override
+    public int getAppIdForPid(int pid) throws RemoteException {
+        // Lock-free read (called from inside binder calls of copies, see HostIdentity).
+        ProcessRecord r = BProcessManagerService.get().findProcessByPidNoLock(pid);
+        return r == null ? -1 : top.niunaijun.blackbox.core.system.user.BUserHandle.getAppId(r.buid);
+    }
+
+    @Override
     public int getUidForIntentSender(IBinder target, int userId) throws RemoteException {
         UserSpace userSpace = getOrCreateSpaceLocked(userId);
         synchronized (userSpace.mIntentSenderRecords) {

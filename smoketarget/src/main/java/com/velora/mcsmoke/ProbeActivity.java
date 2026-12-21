@@ -70,6 +70,8 @@ public class ProbeActivity extends Activity {
         }
         Log.i(TAG, sb.toString());
         wakeGoogle();
+        // 0.2.6 round 2: GoogleApi calls (AppSet, fused location) every 30 s while alive.
+        GmsApiProbe.start(this);
         // 0.2.5: downloads / MediaStore / share from inside the copy (only when asked, so the
         // other smoke phases keep their timing).
         if (getIntent() != null && getIntent().getBooleanExtra("io", false) || new File(getFilesDir(), "io-once").exists()) {

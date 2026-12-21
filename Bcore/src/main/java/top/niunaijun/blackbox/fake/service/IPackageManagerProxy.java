@@ -785,6 +785,59 @@ public class IPackageManagerProxy extends BinderInvocationStub {
         }
     }
 
+    /**
+     * 0.2.6 round 2: a virtual uid (as Binder.getCallingUid() reports it inside a copy) names the
+     * copy's package, like getPackagesForUid; the real system would answer with whatever real app
+     * has that number, or null (Google Play services in copies: "Unknown calling package name").
+     */
+    @ProxyMethod("getNameForUid")
+    public static class GetNameForUid extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            int uid = args != null && args.length > 0 && args[0] instanceof Integer ? (Integer) args[0] : -1;
+            String name = virtualName(uid);
+            return name != null ? name : method.invoke(who, args);
+        }
+    }
+
+    @ProxyMethod("getNamesForUids")
+    public static class GetNamesForUids extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            if (args == null || args.length == 0 || !(args[0] instanceof int[])) {
+                return method.invoke(who, args);
+            }
+            int[] uids = (int[]) args[0];
+            String[] out = null;
+            try {
+                Object r = method.invoke(who, args);
+                if (r instanceof String[] && ((String[]) r).length == uids.length) out = (String[]) r;
+            } catch (Throwable ignored) {
+            }
+            if (out == null) out = new String[uids.length];
+            for (int i = 0; i < uids.length; i++) {
+                String v = virtualName(uids[i]);
+                if (v != null) out[i] = v;
+            }
+            return out;
+        }
+    }
+
+    static String virtualName(int uid) {
+        if (uid < 0) return null;
+        if (uid == BlackBoxCore.getHostUid()) {
+            if (BActivityThread.getAppConfig() == null) return null; // host / engine: real answer
+            uid = BActivityThread.getBUid();
+        }
+        if (!top.niunaijun.blackbox.utils.HostIdentity.isAppUid(uid)) return null;
+        try {
+            String[] p = BlackBoxCore.getBPackageManager().getPackagesForUid(uid);
+            return p != null && p.length > 0 ? p[0] : null;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     @ProxyMethod("getInstallerPackageName")
     public static class GetInstallerPackageName extends MethodHook {
         @Override

@@ -13,6 +13,7 @@ import top.niunaijun.blackbox.BlackBoxCore;
 import top.niunaijun.blackbox.fake.hook.BinderInvocationStub;
 import top.niunaijun.blackbox.fake.hook.MethodHook;
 import top.niunaijun.blackbox.fake.hook.ProxyMethod;
+import top.niunaijun.blackbox.utils.HostIdentity;
 import top.niunaijun.blackbox.utils.MethodParameterUtils;
 import top.niunaijun.blackbox.utils.Slog;
 
@@ -44,35 +45,31 @@ public class IAppOpsManagerProxy extends BinderInvocationStub {
     @Override
     public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
         String methodName = method.getName();
-        
-        
-        
-        if (methodName.startsWith("check") || 
-            methodName.startsWith("note") || 
+
+        // Copies are allowed every op (unchanged since 0.1). 0.2.6 round 2: the answer has the
+        // method's own return type (SyncNotedAppOp for noteOperation / noteProxyOperation /
+        // startOperation / startProxyOperation on API 30+; 0.2.5 handed back null there, FATAL
+        // NPE "SyncNotedAppOp.getOpMode()" on the phone, API 37). See HostIdentity.appOpsAllowed.
+        if (methodName.startsWith("check") ||
+            methodName.startsWith("note") ||
             methodName.startsWith("start")) {
-            Slog.d(TAG, "AppOps invoke: Bypassing system for " + methodName + ", allowing operation");
-            return AppOpsManager.MODE_ALLOWED;
+            return HostIdentity.appOpsAllowed(method.getReturnType(), args);
         }
-        
-        
+
         if (methodName.startsWith("finish")) {
-            Slog.d(TAG, "AppOps invoke: Bypassing system for " + methodName);
             return null;
         }
-        
-        
+
         try {
             MethodParameterUtils.replaceFirstAppPkg(args);
             MethodParameterUtils.replaceLastUid(args);
             return super.invoke(proxy, method, args);
         } catch (SecurityException e) {
-            
-            Slog.w(TAG, "AppOps invoke: SecurityException caught for " + methodName + ", allowing operation", e);
-            return AppOpsManager.MODE_ALLOWED;
+            Slog.w(TAG, "AppOps invoke: SecurityException caught for " + methodName + ", allowing operation");
+            return HostIdentity.appOpsAllowed(method.getReturnType(), args);
         } catch (Exception e) {
-            Slog.e(TAG, "AppOps invoke: Error in method " + methodName, e);
-            
-            return AppOpsManager.MODE_ALLOWED;
+            Slog.w(TAG, "AppOps invoke: error in " + methodName + ": " + e);
+            return HostIdentity.appOpsAllowed(method.getReturnType(), args);
         }
     }
 
