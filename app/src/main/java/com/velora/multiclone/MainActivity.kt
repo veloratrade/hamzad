@@ -1,25 +1,29 @@
 package com.velora.multiclone
 
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
-import android.view.Menu
-import android.view.MenuItem
+import android.util.TypedValue
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
+import android.widget.PopupWindow
 import android.widget.TextView
-import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.google.android.material.button.MaterialButton
-import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
 import com.velora.multiclone.core.Clone
-import com.velora.multiclone.core.CloneNaming
 import com.velora.multiclone.core.ErrorReport
+import com.velora.multiclone.core.PersianDigits
 
+/**
+ * Main screen (0.2.4, design/mockups/hamzad-ui.png): glass cards, one per copy. Tap a card =
+ * copy detail; tap the app icon = «اجرا»; ⋮ = «تغییر نام» / «میانبر» / «حذف»; long-press =
+ * «تغییر نام» (as in 0.2.3); ⚙ = the settings menu; gold «افزودن نسخه» = pick an app.
+ * A list that could not be read shows the error + «تلاش دوباره», never "no copies".
+ */
 class MainActivity : AppCompatActivity() {
     private lateinit var list: RecyclerView
     private lateinit var empty: TextView
@@ -30,6 +34,9 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         forceRtl()
+        window.setBackgroundDrawable(MainBackdropDrawable())
+        window.decorView.systemUiVisibility = window.decorView.systemUiVisibility or
+            View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
         setContentView(R.layout.activity_main)
         list = findViewById(R.id.list)
         empty = findViewById(R.id.empty)
@@ -39,9 +46,11 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.list_report).setOnClickListener { ReportDialog.open(this) }
         list.layoutManager = LinearLayoutManager(this)
         list.adapter = adapter
-        findViewById<ExtendedFloatingActionButton>(R.id.add).setOnClickListener {
+        findViewById<View>(R.id.add_glow).background = RadialGlowDrawable(Color.argb(110, 226, 190, 105))
+        findViewById<View>(R.id.add).setOnClickListener {
             startActivity(Intent(this, PickAppActivity::class.java))
         }
+        findViewById<View>(R.id.settings).setOnClickListener { v -> SettingsMenu.show(this, v) }
         askNotificationsOnce()
         MultiCloneApp.initError?.let { err ->
             if (savedInstanceState == null) {
@@ -67,35 +76,6 @@ class MainActivity : AppCompatActivity() {
         requestPermissions(arrayOf(perm), 33)
     }
 
-    override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        menuInflater.inflate(R.menu.main, menu)
-        return true
-    }
-
-    override fun onPrepareOptionsMenu(menu: Menu): Boolean {
-        menu.findItem(R.id.menu_google)?.isChecked = Settings.googleServices(this)
-        return super.onPrepareOptionsMenu(menu)
-    }
-
-    override fun onOptionsItemSelected(item: MenuItem): Boolean = when (item.itemId) {
-        R.id.menu_google -> {
-            val on = !Settings.googleServices(this)
-            Settings.setGoogleServices(this, on)
-            item.isChecked = on
-            Toast.makeText(
-                this, if (on) R.string.google_services_on else R.string.google_services_off, Toast.LENGTH_LONG
-            ).show()
-            true
-        }
-        R.id.menu_report -> {
-            ReportDialog.open(this); true
-        }
-        R.id.menu_about -> {
-            startActivity(Intent(this, AboutActivity::class.java)); true
-        }
-        else -> super.onOptionsItemSelected(item)
-    }
-
     override fun onResume() {
         super.onResume()
         refresh()
@@ -104,7 +84,7 @@ class MainActivity : AppCompatActivity() {
     private fun refresh() {
         loading.visibility = View.VISIBLE
         listError.visibility = View.GONE
-        Engine.read({ Engine.listClones(applicationContext) }) { result ->
+        Engine.read({ Engine.listClones(applicationContext).map { CloneStatus.of(it) } }) { result ->
             loading.visibility = View.GONE
             val clones = result.getOrElse {
                 // The list could not be read: say so and offer a retry. Never show it as "no
@@ -119,100 +99,53 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun launch(clone: Clone) {
-        Toast.makeText(this, getString(R.string.launching, clone.displayName), Toast.LENGTH_SHORT).show()
-        Engine.run({ Engine.launch(applicationContext, clone) }) { result ->
-            val error = result.exceptionOrNull()
-            if (error != null) {
-                ReportDialog.showError(
-                    this, getString(R.string.error_title),
-                    getString(R.string.launch_error, ErrorReport.userMessage(error.message)),
-                )
-            } else if (result.getOrNull() != true) {
-                ReportDialog.showError(this, getString(R.string.error_title), getString(R.string.launch_failed))
-            }
+    private fun openDetail(clone: Clone) {
+        startActivity(
+            Intent(this, CopyDetailActivity::class.java)
+                .putExtra(CopyDetailActivity.EXTRA_PKG, clone.packageName)
+                .putExtra(CopyDetailActivity.EXTRA_SLOT, clone.slot)
+        )
+    }
+
+    /** ⋮ of a card: glass menu under the button, right edges aligned (mockup card 2). */
+    private fun showCardMenu(anchor: View, clone: Clone) {
+        val content = layoutInflater.inflate(R.layout.popup_clone_menu, null)
+        val popup = PopupWindow(content, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, true)
+        popup.elevation = dp(8f)
+        popup.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        anchor.isActivated = true
+        popup.setOnDismissListener { anchor.isActivated = false }
+        content.findViewById<View>(R.id.menu_rename).setOnClickListener {
+            popup.dismiss(); CloneActions.rename(this, clone) { refresh() }
         }
-    }
-
-    private fun addShortcut(clone: Clone) {
-        if (!Shortcuts.supported(this)) {
-            Toast.makeText(this, R.string.shortcut_unsupported, Toast.LENGTH_LONG).show(); return
+        content.findViewById<View>(R.id.menu_shortcut).setOnClickListener {
+            popup.dismiss(); CloneActions.addShortcut(this, clone)
         }
-        val ok = Shortcuts.request(this, clone)
-        Toast.makeText(
-            this, if (ok) R.string.shortcut_requested else R.string.shortcut_failed, Toast.LENGTH_LONG
-        ).show()
-    }
-
-    /** «تغییر نام»: long-press a copy. Empty = back to the default name. */
-    private fun rename(clone: Clone) {
-        val view = layoutInflater.inflate(R.layout.dialog_rename, null)
-        val field = view.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.name)
-        val layout = view.findViewById<com.google.android.material.textfield.TextInputLayout>(R.id.name_layout)
-        val defaultName = CloneNaming.defaultLabel(clone.appLabel, clone.slot)
-        layout.helperText = getString(R.string.rename_hint, defaultName)
-        layout.placeholderText = defaultName
-        field.setText(clone.customName ?: "")
-        field.setSelection(field.text?.length ?: 0)
-        AlertDialog.Builder(this)
-            .setTitle(getString(R.string.rename_title, clone.displayName))
-            .setView(view)
-            .setPositiveButton(R.string.rename_save) { _, _ ->
-                val input = field.text?.toString()
-                Engine.run({
-                    val renamed = Engine.rename(clone, input)
-                    Shortcuts.update(applicationContext, renamed)
-                    renamed
-                }) { result ->
-                    result.onSuccess {
-                        Toast.makeText(this, getString(R.string.renamed, it.displayName), Toast.LENGTH_SHORT).show()
-                    }.onFailure {
-                        Toast.makeText(this, getString(R.string.rename_failed, it.message ?: ""), Toast.LENGTH_LONG).show()
-                    }
-                    refresh()
-                }
-            }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
-    }
-
-    private fun confirmDelete(clone: Clone) {
-        AlertDialog.Builder(this)
-            .setTitle(getString(R.string.delete_title, clone.displayName))
-            .setMessage(R.string.delete_message)
-            .setPositiveButton(R.string.delete) { _, _ -> delete(clone) }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
-    }
-
-    private fun delete(clone: Clone) {
-        loading.visibility = View.VISIBLE
-        Engine.run({ Engine.delete(applicationContext, clone) }) { result ->
-            if (result.isSuccess) {
-                Shortcuts.remove(this, clone)
-                Toast.makeText(this, getString(R.string.deleted, clone.displayName), Toast.LENGTH_SHORT).show()
-            } else {
-                Toast.makeText(this, getString(R.string.delete_failed, result.exceptionOrNull()?.message ?: ""), Toast.LENGTH_LONG).show()
-            }
-            refresh()
+        content.findViewById<View>(R.id.menu_delete).setOnClickListener {
+            popup.dismiss()
+            CloneActions.confirmDelete(this, clone, started = { loading.visibility = View.VISIBLE }) { refresh() }
         }
+        popup.showAsDropDown(anchor, 0, dp(4f).toInt(), Gravity.RIGHT)
     }
+
+    private fun dp(v: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics)
 
     private inner class CloneAdapter : RecyclerView.Adapter<CloneAdapter.Holder>() {
-        private var items: List<Clone> = emptyList()
+        private var items: List<CloneInfo> = emptyList()
 
-        fun submit(newItems: List<Clone>) {
+        fun submit(newItems: List<CloneInfo>) {
             items = newItems
             notifyDataSetChanged()
         }
 
         inner class Holder(v: View) : RecyclerView.ViewHolder(v) {
             val icon: ImageView = v.findViewById(R.id.icon)
+            val badge: TextView = v.findViewById(R.id.badge)
             val title: TextView = v.findViewById(R.id.title)
-            val subtitle: TextView = v.findViewById(R.id.subtitle)
-            val launch: MaterialButton = v.findViewById(R.id.launch)
-            val shortcut: MaterialButton = v.findViewById(R.id.shortcut)
-            val delete: MaterialButton = v.findViewById(R.id.delete)
+            val more: View = v.findViewById(R.id.more)
+            val statusText: TextView = v.findViewById(R.id.status_text)
+            val statusDot: View = v.findViewById(R.id.status_dot)
+            val playChip: View = v.findViewById(R.id.play_chip)
         }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
@@ -221,18 +154,24 @@ class MainActivity : AppCompatActivity() {
         override fun getItemCount() = items.size
 
         override fun onBindViewHolder(h: Holder, position: Int) {
-            val clone = items[position]
+            val info = items[position]
+            val clone = info.clone
             h.title.text = clone.displayName
-            h.subtitle.text = clone.packageName
+            h.badge.text = PersianDigits.toPersian(clone.number)
+            h.badge.contentDescription = getString(R.string.badge_content, PersianDigits.toPersian(clone.number))
             h.icon.setImageDrawable(
                 runCatching { packageManager.getApplicationIcon(clone.packageName) }
                     .getOrElse { getDrawable(R.mipmap.ic_launcher) }
             )
-            h.itemView.setOnClickListener { launch(clone) }
-            h.itemView.setOnLongClickListener { rename(clone); true }
-            h.launch.setOnClickListener { launch(clone) }
-            h.shortcut.setOnClickListener { addShortcut(clone) }
-            h.delete.setOnClickListener { confirmDelete(clone) }
+            // The emulator smoke finds a copy on this screen by its package (uiautomator dump).
+            h.icon.contentDescription = clone.packageName
+            h.statusText.setText(if (info.running) R.string.status_running else R.string.status_stopped)
+            h.statusDot.background.mutate().setTint(getColor(if (info.running) R.color.hz_running else R.color.hz_stopped))
+            h.playChip.visibility = if (info.googlePlay) View.VISIBLE else View.GONE
+            h.itemView.setOnClickListener { openDetail(clone) }
+            h.itemView.setOnLongClickListener { CloneActions.rename(this@MainActivity, clone) { refresh() }; true }
+            h.icon.setOnClickListener { CloneActions.launch(this@MainActivity, clone) }
+            h.more.setOnClickListener { showCardMenu(it, clone) }
         }
     }
 }

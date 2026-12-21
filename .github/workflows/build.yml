@@ -120,6 +120,7 @@ jobs:
               # 0.2.3+ debug hooks (rename smoke) need 0.2.3 code:
               # older hosts get only SmokeActivity.
               rm -f app/src/debug/java/com/velora/multiclone/RenameSmokeActivity.kt
+              rm -f app/src/debug/java/com/velora/multiclone/ScreenSmokeActivity.kt
               printf '%s\n' '<?xml version="1.0" encoding="utf-8"?>' \
                 '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application>' \
                 '<activity android:name=".SmokeActivity" android:exported="true" android:theme="@style/Theme.MultiClone.Transparent" />' \
@@ -186,6 +187,19 @@ jobs:
           name: smoke-api${{ matrix.api }}
           path: smoke-out
           retention-days: 14
+      # 0.2.4 UI: main screen (with the copy) and copy detail, before (0.2.1 host) and after
+      # (this build), plus side-by-side composites with design/mockups. Information only: this
+      # step never decides the smoke result.
+      - name: Screenshots side by side with the mockups
+        if: always()
+        run: bash .github/screens.sh ${{ matrix.api }} || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens-api${{ matrix.api }}
+          path: screens-out
+          if-no-files-found: warn
+          retention-days: 30
 
   gms-smoke:
     # A copy must see Google Play services like a normal app on the phone (0.2.2: apps in

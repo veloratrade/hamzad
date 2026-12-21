@@ -26,7 +26,7 @@ object ReportDialog {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
         }.getOrNull() ?: "?"
         val header = linkedMapOf(
-            "نسخه‌ی چندتایی" to version,
+            "نسخه‌ی همزاد" to version,
             "دستگاه" to "${Build.MANUFACTURER} ${Build.MODEL}",
             "اندروید" to "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
             "سرویس‌های گوگل در نسخه‌ها" to if (Settings.googleServices(context)) "روشن" else "خاموش",
@@ -71,7 +71,7 @@ object ReportDialog {
     private fun share(context: Context, text: String) {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "گزارش خطای چندتایی")
+            putExtra(Intent.EXTRA_SUBJECT, "گزارش خطای همزاد")
             // Binder transactions cap at ~1 MB; keep the shared text well below it.
             putExtra(Intent.EXTRA_TEXT, ErrorReport.tail(text, 90_000))
         }

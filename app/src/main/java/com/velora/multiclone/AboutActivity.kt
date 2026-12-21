@@ -15,13 +15,16 @@ class AboutActivity : AppCompatActivity() {
         setContentView(R.layout.activity_about)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: ""
-        findViewById<TextView>(R.id.about_version).text = getString(R.string.about_version, version)
+        findViewById<TextView>(R.id.about_version).text = getString(R.string.about_version, com.velora.multiclone.core.PersianDigits.toPersian(version))
         findViewById<TextView>(R.id.about_credits).movementMethod = LinkMovementMethod.getInstance()
         findViewById<MaterialButton>(R.id.about_license).setOnClickListener {
             showAsset(getString(R.string.about_license_button), "licenses/apache-2.0.txt")
         }
         findViewById<MaterialButton>(R.id.about_notice).setOnClickListener {
             showAsset(getString(R.string.about_notice_button), "licenses/NOTICE.txt")
+        }
+        findViewById<MaterialButton>(R.id.about_font).setOnClickListener {
+            showAsset(getString(R.string.about_font_button), "licenses/vazirmatn-ofl.txt")
         }
     }
 

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Google Play triangle (four colours), shown on a copy whose slot has Google Play services. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="18dp" android:height="18dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FF00D7FE" android:pathData="M3.6,1.8C3.3,2.1 3.1,2.6 3.1,3.3v17.4c0,0.7 0.2,1.2 0.5,1.5l0.1,0.1 9.7,-9.7v-0.2L3.7,1.7 3.6,1.8z"/>
+    <path android:fillColor="#FFFFCE00" android:pathData="M16.6,15.9l-3.2,-3.2v-0.2l3.2,-3.2 0.1,0 3.8,2.2c1.1,0.6 1.1,1.6 0,2.2l-3.8,2.2 -0.1,0z"/>
+    <path android:fillColor="#FFFF3A44" android:pathData="M16.7,15.8L13.4,12.5 3.6,22.2c0.4,0.4 1,0.4 1.7,0.1l11.4,-6.5"/>
+    <path android:fillColor="#FF48FF48" android:pathData="M16.7,9.3L5.3,2.8C4.6,2.4 4,2.5 3.6,2.9l9.8,9.7 3.3,-3.3z"/>
+</vector>
