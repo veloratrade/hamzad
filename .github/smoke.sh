@@ -5,8 +5,8 @@ set -u
 OUT=smoke-out; mkdir -p $OUT
 adb wait-for-device
 adb shell getprop ro.build.version.sdk | tee $OUT/sdk.txt
-adb install -r -g app/build/outputs/apk/debug/MultiClone-*-debug.apk 2>&1 | tee $OUT/install.txt
-adb install -r smoketarget/build/outputs/apk/debug/smoketarget-debug.apk 2>&1 | tee -a $OUT/install.txt
+adb install -r -g apks/host.apk 2>&1 | tee $OUT/install.txt
+adb install -r apks/probe.apk 2>&1 | tee -a $OUT/install.txt
 adb shell dumpsys package com.velora.multiclone | grep -E "targetSdk|versionName" | tee $OUT/host.txt
 adb logcat -c
 adb shell am start -W -n com.velora.multiclone/.MainActivity | tee $OUT/main.txt
