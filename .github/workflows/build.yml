@@ -1,0 +1,93 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Unit tests
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace :clonecore:test :Bcore:testDebugUnitTest
+
+      - name: Test summary
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob, re
+          total = fail = 0
+          for mod in ["clonecore/build/test-results/test", "Bcore/build/test-results/testDebugUnitTest"]:
+              t = f = 0
+              for x in glob.glob(mod + "/*.xml"):
+                  s = open(x, encoding="utf-8").read()
+                  m = re.search(r'tests="(\d+)"[^>]*?failures="(\d+)"[^>]*?errors="(\d+)"', s) or re.search(r'tests="(\d+)".*?failures="(\d+)".*?errors="(\d+)"', s)
+                  if m:
+                      t += int(m[1]); f += int(m[2]) + int(m[3])
+              print(f"{mod}: {t} tests, {f} failed")
+              total += t; fail += f
+          print(f"TOTAL: {total} tests, {fail} failed")
+          PY
+
+      - name: Decode signing key
+        env:
+          MC_KEYSTORE_B64: ${{ secrets.MC_KEYSTORE_B64 }}
+        run: |
+          test -n "$MC_KEYSTORE_B64" || { echo "MC_KEYSTORE_B64 secret missing"; exit 1; }
+          echo "$MC_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "MC_STORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+
+      - name: Build signed release APK
+        env:
+          MC_STORE_PASSWORD: ${{ secrets.MC_STORE_PASSWORD }}
+          MC_KEY_ALIAS: ${{ secrets.MC_KEY_ALIAS }}
+          MC_KEY_PASSWORD: ${{ secrets.MC_KEY_PASSWORD }}
+        run: ./gradlew --no-daemon --stacktrace :app:assembleRelease
+
+      - name: Verify signature
+        id: apk
+        run: |
+          APK=$(ls app/build/outputs/apk/release/MultiClone-*.apk | head -1)
+          BT=$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)
+          "$ANDROID_HOME/build-tools/$BT/apksigner" verify --verbose --print-certs "$APK"
+          "$ANDROID_HOME/build-tools/$BT/aapt2" dump badging "$APK" | grep -E "^package:|sdkVersion|native-code" || true
+          ls -l "$APK"; sha256sum "$APK"
+          echo "path=$APK" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MultiClone-apk
+          path: ${{ steps.apk.outputs.path }}
+          retention-days: 30
+
+      - name: Publish pre-release (once per version)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(sed -n 's/.*versionName "\(.*\)".*/\1/p' app/build.gradle | head -1)
+          if gh release view "v$V" >/dev/null 2>&1; then
+            echo "Release v$V already exists; not touching it."
+          else
+            NOTES=docs/release-$V.md
+            [ -f "$NOTES" ] || NOTES=/dev/null
+            gh release create "v$V" "${{ steps.apk.outputs.path }}" \
+              --prerelease --target "$GITHUB_SHA" \
+              --title "چندتایی $V" --notes-file "$NOTES"
+          fi

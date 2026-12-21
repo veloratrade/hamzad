@@ -1,0 +1,29 @@
+package com.velora.multiclone
+
+import android.app.Activity
+import android.os.Bundle
+import android.widget.Toast
+import com.velora.multiclone.core.Clone
+
+/** Target of a home-screen shortcut: starts one clone, then closes. */
+class LaunchCloneActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val pkg = intent.getStringExtra(Shortcuts.EXTRA_PKG)
+        val slot = intent.getIntExtra(Shortcuts.EXTRA_SLOT, -1)
+        if (pkg.isNullOrEmpty() || slot < 0) {
+            finish(); return
+        }
+        val clone = Clone(pkg, slot, Engine.appLabel(this, pkg))
+        Engine.run({
+            if (!Engine.isInstalled(pkg, slot)) null else Engine.launch(clone)
+        }) { result ->
+            when (result.getOrNull()) {
+                true -> Unit
+                null -> Toast.makeText(applicationContext, R.string.clone_missing, Toast.LENGTH_LONG).show()
+                false -> Toast.makeText(applicationContext, R.string.launch_failed, Toast.LENGTH_LONG).show()
+            }
+            finish()
+        }
+    }
+}

@@ -1,0 +1,17 @@
+MultiClone («چندتایی»)
+Copyright 2026 Velora
+
+The app module (app/) and clonecore/ are original code.
+
+The virtualization engine (Bcore/, black-reflection/, compiler/) is taken from
+Blacks-BlackBox by Black00Z (https://github.com/Black00Z/Blacks-BlackBox, Apache-2.0),
+which builds on NewBlackbox (ALEX5402), BlackBox (FBlackBox / niunaijun) and VirtualApp (asLody),
+and bundles Dobby (jmpews), xDL (hexhacking), BlackReflection (CodingGay) and FreeReflection (tiann).
+Licensed under the Apache License 2.0 (see LICENSE).
+
+Changes made to the engine in this repository:
+- Remote log upload (LogSender → logs-sender-api.vercel.app) is disabled; no default chat id.
+- IPackageManager getInstalledPackages/getInstalledApplications fall back to the real call when
+  the OS no longer returns ParceledListSlice (Android 17 / API 37), ported from
+  BlackBoxReborn "Fix 9" by fdavids77 (https://github.com/fdavids77/BlackBoxReborn, Apache-2.0).
+- Release build of Bcore is not minified.

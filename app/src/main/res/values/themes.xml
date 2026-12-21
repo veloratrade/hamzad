@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.MultiClone" parent="Theme.Material3.DayNight">
+        <item name="colorPrimary">#5B4BDB</item>
+        <item name="colorSecondary">#00A88E</item>
+    </style>
+
+    <style name="Theme.MultiClone.Transparent" parent="Theme.MultiClone">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
+</resources>

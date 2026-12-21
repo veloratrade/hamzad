@@ -1,0 +1,14 @@
+plugins {
+    alias(libs.plugins.android.application) apply false
+    alias(libs.plugins.android.library) apply false
+    alias(libs.plugins.jetbrains.kotlin.android) apply false
+    alias(libs.plugins.jetbrains.kotlin.jvm) apply false
+}
+
+ext {
+    compileSdkVersion = 35
+    // The virtualization engine needs targetSdk 28: Android applies the soft hidden-API
+    // policy to apps targeting 28, which is what keeps the engine working on Android 15–17.
+    targetSdkVersion = 28
+    minSdk = 26
+}

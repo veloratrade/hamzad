@@ -1,0 +1,84 @@
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.jetbrains.kotlin.android)
+}
+
+def env = System.getenv()
+def releaseStoreFile = env["MC_STORE_FILE"]
+def releaseSigningConfigured = releaseStoreFile != null && !releaseStoreFile.isEmpty()
+
+android {
+    namespace 'com.velora.multiclone'
+    compileSdk rootProject.ext.compileSdkVersion
+    ndkVersion = "28.2.13676358"
+
+    defaultConfig {
+        applicationId "com.velora.multiclone"
+        minSdk rootProject.ext.minSdk
+        //noinspection ExpiredTargetSdkVersion: required by the virtualization engine (see root build.gradle)
+        targetSdk rootProject.ext.targetSdkVersion
+        versionCode 1
+        versionName "0.1.0"
+        ndk {
+            // 64-bit games + 32-bit games
+            abiFilters 'arm64-v8a', 'armeabi-v7a'
+        }
+    }
+
+    signingConfigs {
+        if (releaseSigningConfigured) {
+            release {
+                storeFile file(releaseStoreFile)
+                storePassword env["MC_STORE_PASSWORD"]
+                keyAlias env["MC_KEY_ALIAS"]
+                keyPassword env["MC_KEY_PASSWORD"]
+                enableV1Signing true
+                enableV2Signing true
+                enableV3Signing true
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            if (releaseSigningConfigured) {
+                signingConfig signingConfigs.release
+            }
+            // The engine is reflection-heavy; shrinking is off on purpose.
+            minifyEnabled false
+            shrinkResources false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_21
+        targetCompatibility JavaVersion.VERSION_21
+    }
+    kotlinOptions {
+        jvmTarget = '21'
+    }
+    packaging {
+        jniLibs {
+            useLegacyPackaging true
+        }
+    }
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+    applicationVariants.configureEach { variant ->
+        variant.outputs.configureEach { output ->
+            output.outputFileName = "MultiClone-${variant.versionName}${variant.buildType.name == 'release' ? '' : '-' + variant.buildType.name}.apk"
+        }
+    }
+}
+
+dependencies {
+    implementation project(':Bcore')
+    implementation project(':clonecore')
+    implementation libs.appcompat
+    implementation libs.material
+    implementation libs.recyclerview
+    implementation libs.core.ktx
+    testImplementation libs.junit
+}

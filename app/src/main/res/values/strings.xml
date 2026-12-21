@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">چندتایی</string>
+    <string name="pick_title">انتخاب برنامه</string>
+    <string name="add_clone">افزودن نسخه</string>
+    <string name="empty">هنوز نسخه‌ای نساخته‌اید.\nروی «افزودن نسخه» بزنید، بازی یا برنامه را انتخاب کنید و تعداد را بنویسید.</string>
+    <string name="launch">اجرا</string>
+    <string name="shortcut">میانبر</string>
+    <string name="delete">حذف</string>
+    <string name="cancel">انصراف</string>
+    <string name="ok">باشه</string>
+    <string name="add">افزودن</string>
+    <string name="more">یکی بیشتر</string>
+    <string name="less">یکی کمتر</string>
+    <string name="search_hint">جست‌وجوی برنامه</string>
+    <string name="game_tag">بازی · %1$s</string>
+    <string name="count_title">چند نسخه از «%1$s»؟</string>
+    <string name="count_label">تعداد</string>
+    <string name="count_hint">هر نسخه داده و حساب جداگانه دارد. در هر بار حداکثر %1$s نسخه.</string>
+    <string name="adding_title">در حال ساخت نسخه‌ها</string>
+    <string name="adding_message">%1$s نسخه از «%2$s» ساخته می‌شود. چند لحظه صبر کنید…</string>
+    <string name="added_title">انجام شد</string>
+    <string name="added_partial_title">کامل انجام نشد</string>
+    <string name="launching">در حال باز کردن %1$s…</string>
+    <string name="launch_failed">این نسخه باز نشد. چندتایی را کامل ببندید و دوباره امتحان کنید؛ بعضی بازی‌ها اجرا در محیط مجازی را نمی‌پذیرند.</string>
+    <string name="clone_missing">این نسخه دیگر وجود ندارد.</string>
+    <string name="delete_title">حذف «%1$s»؟</string>
+    <string name="delete_message">همه‌ی داده‌ها و حساب این نسخه پاک می‌شود و قابل برگشت نیست. برنامه‌ی اصلی و نسخه‌های دیگر دست نمی‌خورند.</string>
+    <string name="deleted">«%1$s» حذف شد.</string>
+    <string name="delete_failed">حذف انجام نشد: %1$s</string>
+    <string name="shortcut_requested">درخواست میانبر فرستاده شد؛ اگر صفحه‌ی تأیید آمد، «افزودن» را بزنید.</string>
+    <string name="shortcut_failed">لانچر گوشی اجازه‌ی ساخت میانبر نداد.</string>
+    <string name="shortcut_unsupported">لانچر این گوشی میانبر را پشتیبانی نمی‌کند.</string>
+    <string name="shortcut_removed">این نسخه حذف شده است.</string>
+    <string name="engine_error">موتور چندتایی آماده نشد: %1$s</string>
+</resources>
