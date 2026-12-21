@@ -634,6 +634,34 @@ public final class HostIdentity {
         }
     };
 
+    // ---------------------------------------------------------------- 0.2.6 round 2: installer
+
+    /** installerAnswer: "return an empty ParceledListSlice". */
+    public static final Object INSTALLER_EMPTY_LIST = new Object();
+
+    /**
+     * IPackageInstaller calls from a copy (see IPackageManagerProxy.GetPackageInstaller). Pure.
+     * Returns null when the call goes to the real installer unchanged (no copy package in it),
+     * INSTALLER_EMPTY_LIST for getMySessions of a copy's package, or a SecurityException to throw
+     * for every other call that names a copy's package (create / abandon / uninstall / ...):
+     * nothing is installed or removed on the phone on behalf of a copy, and the real system
+     * never sees a copy's package with the host uid.
+     */
+    public static Object installerAnswer(String method, Object[] args, String hostPkg, VirtualPackages virtual) {
+        if (args == null || method == null) return null;
+        String copyPkg = null;
+        for (Object a : args) {
+            if (a instanceof String && !a.equals(hostPkg) && looksLikePackage((String) a)
+                    && virtual.isVirtual((String) a)) {
+                copyPkg = (String) a;
+                break;
+            }
+        }
+        if (copyPkg == null) return null;
+        if ("getMySessions".equals(method)) return INSTALLER_EMPTY_LIST;
+        return new SecurityException("Installer sessions are not available inside a copy (" + method + ")");
+    }
+
     // ---------------------------------------------------------------- reflection helpers
 
     private static Field findField(Class<?> c, String name) {

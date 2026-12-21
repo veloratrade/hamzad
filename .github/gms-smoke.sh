@@ -150,6 +150,9 @@ list_check() {
   echo "$name: ${LIST_LINE:-no LIST line}"
 }
 
+# host_uid : the host's Linux uid (dumpsys says userId= up to API 33, appId= from API 34)
+host_uid() { timeout 30 adb shell dumpsys package $HOST | grep -m1 -oE "(userId|appId)=[0-9]+" | cut -d= -f2 | tr -d '\r'; }
+
 # gms_procs <phase> <gate|info> : 30 s after the copy started, GMS must run inside the copy and
 # nothing may crash: no FATAL EXCEPTION in any process of the host (main, :black, :pN copies),
 # no "does not belong to" (0.2.3: AttributionSource / callingPackage of the copy sent to the
@@ -160,7 +163,9 @@ gms_procs() {
   timeout 90 adb logcat -d -v threadtime > $f
   timeout 30 adb shell ps -A -o USER,PID,NAME 2>/dev/null > $OUT/$name-gms-ps.txt || true
   local dnb fatal gpids alive=0 p
-  dnb=$(grep -c "does not belong to" $f)
+  # only refusals about the host uid (the copies); other apps' system noise is not ours
+  local huid; huid=$(host_uid)
+  if [ -n "$huid" ]; then dnb=$(grep "does not belong to" $f | grep -c "$huid"); else dnb=$(grep -c "does not belong to" $f); fi
   fatal=$(grep -A3 "FATAL EXCEPTION" $f | grep -c "Process: $HOST")
   gpids=$(grep -oE "MultiCloneProc.*BIND pkg=com.google.android.gms .* pid=[0-9]+" $f | grep -oE "pid=[0-9]+" | cut -d= -f2 | sort -u | tr '\n' ' ')
   for p in $gpids; do awk -v id="$p" '$2==id {f=1} END {exit !f}' $OUT/$name-gms-ps.txt && alive=$((alive+1)); done
@@ -229,6 +234,9 @@ gms_procs upgrade gate
 # ---- io: downloads, MediaStore and share inside the upgraded copy
 io_check() {
   local name=$1 f=$OUT/$1-logcat.txt ok=1
+  # a fresh copy process: the probe starts IoProbe from onCreate (with the copy's activity
+  # still on top from the previous phase, the launch only brought it to front, run 50904969398)
+  timeout 30 adb shell am force-stop $HOST
   launch_copy $name --ez io true
   for i in $(seq 1 30); do
     sleep 5
@@ -253,7 +261,7 @@ io_check io
 # ---- soak: GMS keeps running in the copy for SOAK_SECS; list + launch keep working
 soak() {
   local name=$1 secs=${SOAK_SECS:-360} ok=1 f=$OUT/$1-logcat.txt
-  local huid; huid=$(timeout 30 adb shell dumpsys package $HOST | grep -m1 -oE "userId=[0-9]+" | cut -d= -f2 | tr -d '\r')
+  local huid; huid=$(host_uid)
   adb logcat -c
   timeout $((secs + 400)) adb logcat -v threadtime,uid > $f 2>/dev/null &
   local LC=$!

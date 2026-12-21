@@ -838,6 +838,45 @@ public class IPackageManagerProxy extends BinderInvocationStub {
         }
     }
 
+    /**
+     * 0.2.6 round 2 (emulator GMS smoke, API 33-37: "Finsky: Error getting sessions ...
+     * Package com.android.vending does not belong to <host uid>", "Couldn't create session for
+     * com.google.android.gms"). Play Store in a copy uses PackageInstaller with ITS package as
+     * the installer, and the real PackageInstallerService checks that package against the host
+     * uid. The real system's installer never holds sessions of a copy, and a copy must not create
+     * installs on the phone, so calls that name a copy's package are answered here
+     * (HostIdentity.installerAnswer): its own sessions = none, creating one = refused locally.
+     */
+    @ProxyMethod("getPackageInstaller")
+    public static class GetPackageInstaller extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            Object real = method.invoke(who, args);
+            if (real == null || BActivityThread.getAppConfig() == null) return real;
+            try {
+                Class<?>[] ifaces = top.niunaijun.blackbox.utils.MethodParameterUtils.getAllInterface(real.getClass());
+                return java.lang.reflect.Proxy.newProxyInstance(real.getClass().getClassLoader(), ifaces,
+                        (proxy, m, a) -> {
+                            Object local = top.niunaijun.blackbox.utils.HostIdentity.installerAnswer(
+                                    m.getName(), a, BlackBoxCore.getHostPkg(),
+                                    top.niunaijun.blackbox.utils.HostIdentity.RUNTIME);
+                            if (local == top.niunaijun.blackbox.utils.HostIdentity.INSTALLER_EMPTY_LIST) {
+                                return ParceledListSliceCompat.create(new ArrayList<>());
+                            }
+                            if (local instanceof SecurityException) throw (SecurityException) local;
+                            try {
+                                return m.invoke(real, a);
+                            } catch (java.lang.reflect.InvocationTargetException e) {
+                                throw e.getCause() != null ? e.getCause() : e;
+                            }
+                        });
+            } catch (Throwable t) {
+                Slog.w(TAG, "PackageInstaller wrap failed: " + t);
+                return real;
+            }
+        }
+    }
+
     @ProxyMethod("getInstallerPackageName")
     public static class GetInstallerPackageName extends MethodHook {
         @Override

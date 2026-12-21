@@ -200,4 +200,23 @@ public class HostIdentityCallerTest {
         assertFalse(HostIdentity.isOwnSideUid(1000, HOST_UID, v));
         assertFalse(HostIdentity.isOwnSideUid(HARK, HOST_UID, null));
     }
+
+    // ---- PackageInstaller from a copy (Play Store: "Error getting sessions ... does not belong")
+
+    @Test
+    public void installerCallsNamingACopyAreAnsweredInTheCopy() {
+        HostIdentity.VirtualPackages v = p -> p.equals("com.android.vending") || p.equals("com.google.android.gms");
+        String host = "com.velora.multiclone";
+        assertTrue(HostIdentity.installerAnswer("getMySessions", new Object[]{"com.android.vending", 0}, host, v)
+                == HostIdentity.INSTALLER_EMPTY_LIST);
+        Object create = HostIdentity.installerAnswer("createSession",
+                new Object[]{null, "com.android.vending", null, 0}, host, v);
+        assertTrue(create instanceof SecurityException);
+        assertFalse(((SecurityException) create).getMessage().contains("does not belong"));
+        // the host's own calls and calls without a package go to the real installer
+        assertNull(HostIdentity.installerAnswer("getMySessions", new Object[]{host, 0}, host, v));
+        assertNull(HostIdentity.installerAnswer("getAllSessions", new Object[]{0}, host, v));
+        assertNull(HostIdentity.installerAnswer("getSessionInfo", new Object[]{12}, host, v));
+        assertNull(HostIdentity.installerAnswer("getMySessions", null, host, v));
+    }
 }
