@@ -66,10 +66,41 @@ public class BActivityManagerService extends IBActivityManagerService.Stub imple
         if (processRecord == null) {
             throw new RuntimeException("Unable to create process " + providerInfo.name);
         }
+        // 0.2.6 round 4: the copy process that hosts the provider may be frozen by the system's
+        // cached-app freezer (API 34+); a binder call into it then fails with BR_FROZEN_REPLY
+        // (DeadObjectException "Transaction failed on small parcel", run 50921586829 API 34,
+        // 75x at IBActivityThread$Stub$Proxy.acquireContentProviderClient). The system's own
+        // provider path holds a provider connection on the hosting process while it hands the
+        // provider out, which raises it out of the cached state and unfreezes it: do the same
+        // with the stub provider of that process for the duration of the call.
+        android.content.ContentProviderClient pin = pinProcess(processRecord);
         try {
             return processRecord.bActivityThread.acquireContentProviderClient(providerInfo);
         } catch (Throwable t) {
-            t.printStackTrace();
+            Slog.w(TAG, "MultiCloneProv acquire " + providerInfo.authority + " in " + providerInfo.processName
+                    + " failed (pinned=" + (pin != null) + "): " + t);
+            return null;
+        } finally {
+            if (pin != null) {
+                try {
+                    pin.close();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+    }
+
+    // a provider connection from the engine to the stub provider of a copy process: keeps that
+    // process out of the cached (frozen) state while the engine calls into it.
+    static android.content.ContentProviderClient pinProcess(ProcessRecord record) {
+        try {
+            String authority = record.getProviderAuthority();
+            if (authority == null) {
+                return null;
+            }
+            return BlackBoxCore.getContext().getContentResolver().acquireUnstableContentProviderClient(authority);
+        } catch (Throwable t) {
+            Slog.w(TAG, "MultiCloneProv pin p" + record.bpid + " failed: " + t);
             return null;
         }
     }

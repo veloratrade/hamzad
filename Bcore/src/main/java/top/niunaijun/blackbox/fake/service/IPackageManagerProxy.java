@@ -222,7 +222,7 @@ public class IPackageManagerProxy extends BinderInvocationStub {
                     return info;
                 }
                 // Last resort: behave like "not installed" rather than crashing the caller with NPE.
-                throw new PackageManager.NameNotFoundException(packageName);
+                return null; // 0.2.6 round 3: IPackageManager answers null for an unknown package (the app side turns it into NameNotFoundException); a checked exception out of this AIDL proxy reached apps as UndeclaredThrowableException
             }
 
             if (AppSystemEnv.isOpenPackage(packageName)) {
@@ -230,7 +230,7 @@ public class IPackageManagerProxy extends BinderInvocationStub {
                 return method.invoke(who, args);
             }
 
-            throw new PackageManager.NameNotFoundException(packageName);
+            return null; // 0.2.6 round 3: IPackageManager answers null for an unknown package (the app side turns it into NameNotFoundException); a checked exception out of this AIDL proxy reached apps as UndeclaredThrowableException
         }
 
         private Object tryHostInstallSourceInfo(Object who, Method method, Object[] args) {
@@ -297,7 +297,7 @@ public class IPackageManagerProxy extends BinderInvocationStub {
                 MethodParameterUtils.replaceUserIdIfNeeded(args, 3);
                 return method.invoke(who, args);
             }
-            throw new PackageManager.NameNotFoundException(packageName);
+            throw new IllegalArgumentException("Unknown package: " + packageName); // 0.2.6 round 3: what the real service throws
         }
     }
 
@@ -315,7 +315,7 @@ public class IPackageManagerProxy extends BinderInvocationStub {
                 MethodParameterUtils.replaceUserIdIfNeeded(args, 3);
                 return method.invoke(who, args);
             }
-            throw new PackageManager.NameNotFoundException(packageName);
+            throw new IllegalArgumentException("Unknown package: " + packageName); // 0.2.6 round 3: what the real service throws
         }
     }
 
@@ -332,7 +332,7 @@ public class IPackageManagerProxy extends BinderInvocationStub {
                 MethodParameterUtils.replaceUserIdIfNeeded(args, args.length - 1);
                 return method.invoke(who, args);
             }
-            throw new PackageManager.NameNotFoundException(packageName);
+            throw new IllegalArgumentException("Unknown package: " + packageName); // 0.2.6 round 3: was NameNotFoundException -> UndeclaredThrowableException, FATAL in Play Store of a copy (CI API 33)
         }
     }
 
@@ -350,8 +350,10 @@ public class IPackageManagerProxy extends BinderInvocationStub {
                 MethodParameterUtils.replaceUserIdIfNeeded(args, args.length - 1);
                 return method.invoke(who, args);
             }
-            throw new PackageManager.NameNotFoundException(
-                    componentName != null ? componentName.flattenToString() : null);
+            // 0.2.6 round 3: what the real service throws (a checked NameNotFoundException out of
+            // this AIDL proxy reached apps as UndeclaredThrowableException)
+            throw new IllegalArgumentException("Unknown component: "
+                    + (componentName != null ? componentName.flattenToString() : null));
         }
     }
 
@@ -511,14 +513,14 @@ public class IPackageManagerProxy extends BinderInvocationStub {
                 if (applicationInfo != null) {
                     return applicationInfo.uid;
                 }
-                throw new PackageManager.NameNotFoundException(packageName);
+                return -1; // 0.2.6 round 3: IPackageManager answers -1 for an unknown package
             }
 
             if (BlackBoxCore.getHostPkg().equals(packageName) || AppSystemEnv.isOpenPackage(packageName)) {
                 MethodParameterUtils.replaceUserIdIfNeeded(args, args.length - 1);
                 return method.invoke(who, args);
             }
-            throw new PackageManager.NameNotFoundException(packageName);
+            return -1; // 0.2.6 round 3: IPackageManager answers -1 for an unknown package
         }
     }
 
@@ -835,6 +837,51 @@ public class IPackageManagerProxy extends BinderInvocationStub {
             return p != null && p.length > 0 ? p[0] : null;
         } catch (Throwable t) {
             return null;
+        }
+    }
+
+    /**
+     * 0.2.6 round 2 (emulator GMS smoke, API 33-37: "Finsky: Error getting sessions ...
+     * Package com.android.vending does not belong to <host uid>", "Couldn't create session for
+     * com.google.android.gms"). Play Store in a copy uses PackageInstaller with ITS package as
+     * the installer, and the real PackageInstallerService checks that package against the host
+     * uid. The real system's installer never holds sessions of a copy, and a copy must not create
+     * installs on the phone, so calls that name a copy's package are answered here
+     * (HostIdentity.installerAnswer): its own sessions = none, creating one = refused locally.
+     */
+    @ProxyMethod("getPackageInstaller")
+    public static class GetPackageInstaller extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            Object real = method.invoke(who, args);
+            // 0.2.6 round 3: CI run 50914963812 still showed getMySessions of Play Store in a copy
+            // going straight to IPackageInstaller$Stub$Proxy (no wrapper in the stack). The
+            // installer is cached per PackageManager, so one fetched before this process had its
+            // AppConfig stayed unwrapped: it is now wrapped in every copy process (the wrapper
+            // answers locally only for calls naming a copy's package), and each wrap is logged.
+            if (real == null || java.lang.reflect.Proxy.isProxyClass(real.getClass())) return real;
+            Slog.i(TAG, "MultiCloneInstaller WRAP in " + BActivityThread.getAppProcessName());
+            try {
+                Class<?>[] ifaces = top.niunaijun.blackbox.utils.MethodParameterUtils.getAllInterface(real.getClass());
+                return java.lang.reflect.Proxy.newProxyInstance(real.getClass().getClassLoader(), ifaces,
+                        (proxy, m, a) -> {
+                            Object local = top.niunaijun.blackbox.utils.HostIdentity.installerAnswer(
+                                    m.getName(), a, BlackBoxCore.getHostPkg(),
+                                    top.niunaijun.blackbox.utils.HostIdentity.RUNTIME);
+                            if (local == top.niunaijun.blackbox.utils.HostIdentity.INSTALLER_EMPTY_LIST) {
+                                return ParceledListSliceCompat.create(new ArrayList<>());
+                            }
+                            if (local instanceof SecurityException) throw (SecurityException) local;
+                            try {
+                                return m.invoke(real, a);
+                            } catch (java.lang.reflect.InvocationTargetException e) {
+                                throw e.getCause() != null ? e.getCause() : e;
+                            }
+                        });
+            } catch (Throwable t) {
+                Slog.w(TAG, "PackageInstaller wrap failed: " + t);
+                return real;
+            }
         }
     }
 

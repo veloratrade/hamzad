@@ -97,7 +97,19 @@ launch_copy() {
   timeout 60 adb shell am start -W -n $HOST/.MainActivity > $OUT/$name-main.txt 2>&1 || true
   sleep 8
   shot $OUT/$name-main.png
-  timeout 30 adb shell am start -n $HOST/.SmokeActivity --es pkg $PKG "$@"
+  # Google Play images sometimes drop adb for a moment while Play Store updates Google Play
+  # services in the background (run 50906854321, API 35: "adb: device offline", the launch
+  # command never reached the device). Only an am start that did not reach the device is sent
+  # again; a launch that ran is never retried.
+  local st
+  adb wait-for-device
+  if ! st=$(timeout 30 adb shell am start -n $HOST/.SmokeActivity --es pkg $PKG "$@" 2>&1) || echo "$st" | grep -qiE "device offline|no devices|error: closed"; then
+    echo "$name: am start did not reach the device ($st), once more"
+    sleep 10; adb wait-for-device
+    timeout 30 adb shell am start -n $HOST/.SmokeActivity --es pkg $PKG "$@"
+  else
+    echo "$st"
+  fi
   wait_started 240 || echo "$name: no TARGET_STARTED"
   sleep 3
   timeout 30 adb shell screencap -p /sdcard/s.png && timeout 30 adb pull /sdcard/s.png $OUT/$name-screen.png >/dev/null
@@ -150,6 +162,9 @@ list_check() {
   echo "$name: ${LIST_LINE:-no LIST line}"
 }
 
+# host_uid : the host's Linux uid (dumpsys says userId= up to API 33, appId= from API 34)
+host_uid() { timeout 30 adb shell dumpsys package $HOST | grep -m1 -oE "(userId|appId)=[0-9]+" | cut -d= -f2 | tr -d '\r'; }
+
 # gms_procs <phase> <gate|info> : 30 s after the copy started, GMS must run inside the copy and
 # nothing may crash: no FATAL EXCEPTION in any process of the host (main, :black, :pN copies),
 # no "does not belong to" (0.2.3: AttributionSource / callingPackage of the copy sent to the
@@ -160,11 +175,32 @@ gms_procs() {
   timeout 90 adb logcat -d -v threadtime > $f
   timeout 30 adb shell ps -A -o USER,PID,NAME 2>/dev/null > $OUT/$name-gms-ps.txt || true
   local dnb fatal gpids alive=0 p
-  dnb=$(grep -c "does not belong to" $f)
+  # only refusals about the host uid (the copies); other apps' system noise is not ours
+  local huid; huid=$(host_uid)
+  if [ -n "$huid" ]; then dnb=$(grep "does not belong to" $f | grep -c "$huid"); else dnb=$(grep -c "does not belong to" $f); fi
   fatal=$(grep -A3 "FATAL EXCEPTION" $f | grep -c "Process: $HOST")
   gpids=$(grep -oE "MultiCloneProc.*BIND pkg=com.google.android.gms .* pid=[0-9]+" $f | grep -oE "pid=[0-9]+" | cut -d= -f2 | sort -u | tr '\n' ' ')
   for p in $gpids; do awk -v id="$p" '$2==id {f=1} END {exit !f}' $OUT/$name-gms-ps.txt && alive=$((alive+1)); done
-  local missing; missing=$(grep -cE "GooglePlayServicesUtil.*(missing|out of date|is invalid|disabled)" $f)
+  # "missing/out of date" counts only from the host's processes (the copies). The phone's own
+  # Play Store logs the same line when it self-updated past the image's Play services (run
+  # 50921586829: API 33/35/36 pids of com.android.vending/u0a1xx, not the host). A copy line
+  # "out of date ... found N" where N is a versionCode of the Play services installed on the
+  # device means the copy saw the real installed Play services and only the (self-updated)
+  # Play Store wants a newer one: environment, reported as info. Anything else fails.
+  local huser hpids gvers missing envOld=0 nativeOld
+  huser=$(awk -v h="$HOST" '$3==h {print $1; exit}' $OUT/$name-gms-ps.txt)
+  hpids=$( { grep -oE "Start proc [0-9]+:$HOST[:/]" $f | grep -oE "[0-9]+"; [ -n "$huser" ] && awk -v u="$huser" '$1==u {print $2}' $OUT/$name-gms-ps.txt; } | sort -u | tr '\n' ' ')
+  gvers=$(timeout 30 adb shell dumpsys package com.google.android.gms | grep -oE "versionCode=[0-9]+" | cut -d= -f2 | sort -u | tr -d '\r' | tr '\n' ' ')
+  grep -E "GooglePlayServicesUtil.*(missing|out of date|is invalid|disabled)" $f > $OUT/$name-gms-missing.txt || true
+  awk -v P=" $hpids" '{ if (index(P, " " $3 " ") || index(P, " " $4 " ")) print }' $OUT/$name-gms-missing.txt > $OUT/$name-gms-missing-copy.txt
+  nativeOld=$(( $(wc -l < $OUT/$name-gms-missing.txt) - $(wc -l < $OUT/$name-gms-missing-copy.txt) ))
+  missing=0
+  while IFS= read -r l; do
+    local found; found=$(echo "$l" | grep -oE "out of date .* found [0-9]+" | grep -oE "[0-9]+$")
+    if [ -n "$found" ] && echo " $gvers " | grep -q " $found "; then envOld=$((envOld+1)); else missing=$((missing+1)); fi
+  done < $OUT/$name-gms-missing-copy.txt
+  echo "---- $name: Play services missing/out-of-date lines: copy=$missing copy-env(found=installed ${gvers% })=$envOld phone's own apps=$nativeOld"
+  head -5 $OUT/$name-gms-missing.txt || true
   local wake; wake=$(grep -oE "MCSMOKE.*WAKE .*" $f | tail -1 | sed 's/^.*MCSMOKE *: //')
   echo "---- $name: does-not-belong / FATAL lines"
   grep -B2 -A12 -E "does not belong to|FATAL EXCEPTION" $f | head -80 || true
@@ -175,7 +211,7 @@ gms_procs() {
   [ "$alive" -gt 0 ] || { echo "$name: no GMS process of the copy alive after 30 s (pids: ${gpids:-none})"; ok=0; }
   [ "$missing" = 0 ] || { echo "$name: copy logged Google Play services missing/out of date"; ok=0; }
   echo "$wake" | grep -q "gservices=ERR:SecurityException" && { echo "$name: Gservices read refused (SecurityException)"; ok=0; }
-  res "$name gms30s doesNotBelong=$dnb hostCrashes=$fatal gmsPids=[${gpids% }] gmsAlive=$alive gmsMissingLog=$missing ${wake:-WAKE?}"
+  res "$name gms30s doesNotBelong=$dnb hostCrashes=$fatal gmsPids=[${gpids% }] gmsAlive=$alive gmsMissingLog=$missing gmsOutdatedEnv=$envOld nativeOutdated=$nativeOld ${wake:-WAKE?}"
   if [ "$mode" = gate ]; then
     if [ $ok = 1 ]; then res "$name gms30s PASS"; else res "$name gms30s FAIL"; RESULT=1; fi
   else
@@ -207,10 +243,50 @@ install_host apks/host-v0.2.4i.apk 0.2.4
 list_check v024i-list
 res "v024i (info) list after upgrade 0.2.3->0.2.4i: ${LIST_LINE:-none}"
 
+# ---- io: downloads, MediaStore and share inside the upgraded copy
+io_check() {
+  local name=$1 mode=${2:-gate} f=$OUT/$1-logcat.txt ok=1
+  # a fresh copy process: the probe starts IoProbe from onCreate (with the copy's activity
+  # still on top from the previous phase, the launch only brought it to front, run 50904969398)
+  timeout 30 adb shell am force-stop $HOST
+  launch_copy $name --ez io true
+  for i in $(seq 1 30); do
+    sleep 5
+    timeout 30 adb logcat -d -s MCSMOKE:I > $OUT/$name-io.txt
+    grep -q "MCSMOKE.*IO dm=" $OUT/$name-io.txt && grep -q "SHARE_READ" $OUT/$name-io.txt && break
+  done
+  sleep 3
+  timeout 90 adb logcat -d -v threadtime > $f
+  local io; io=$(grep -oE "MCSMOKE.*IO dm=.*" $f | tail -1 | sed 's/^.*MCSMOKE *: //')
+  local sr; sr=$(grep -oE "MCSMOKE.*SHARE_READ.*" $f | tail -1 | sed 's/^.*MCSMOKE *: //')
+  echo "---- $name: $io / $sr"; grep -E "MultiCloneShare|DownloadManager|DownloadProvider|FileProvider|SecurityException" $f | head -20 || true
+  echo "$io" | grep -q "dm=OK:" || { echo "$name: DownloadManager download failed"; ok=0; }
+  echo "$io" | grep -q "http=OK:" || { echo "$name: HttpURLConnection download to Download failed"; ok=0; }
+  echo "$io" | grep -q "media=OK:" || { echo "$name: MediaStore insert/read failed"; ok=0; }
+  echo "$io" | grep -q "pdf=OK:" || { echo "$name: MediaStore.Downloads insert of a .pdf (IS_PENDING) failed"; ok=0; }
+  echo "$io" | grep -q "apk=OK:" || { echo "$name: MediaStore.Downloads insert of an .apk failed"; ok=0; }
+  # every file must be in the phone's real public Download folder (what the user's Files app shows)
+  timeout 30 adb shell ls -l /sdcard/Download/ 2>/dev/null | tr -d '\r' > $OUT/$name-download-dir.txt || true
+  local files fn vis=0 nf=0; files=$(echo "$io" | grep -oE "files=[^ ]+" | cut -d= -f2 | tr ',' ' ')
+  for fn in $files; do
+    nf=$((nf+1))
+    if awk -v n="$fn" '$NF==n && $5>0 {f=1} END {exit !f}' $OUT/$name-download-dir.txt; then vis=$((vis+1)); else echo "$name: $fn not in the phone's /sdcard/Download (or empty)"; ok=0; fi
+  done
+  [ $nf -gt 0 ] || { echo "$name: no file list from the probe"; ok=0; }
+  res "$name phone /sdcard/Download has $vis/$nf of the copy's files"
+  echo "$io" | grep -q "share=SENT" && echo "$sr" | grep -q "SHARE_READ ok" || { echo "$name: shared file not readable by the real app"; ok=0; }
+  [ $COPY_OK = 1 ] || { echo "$name: the copy did not start"; ok=0; }
+  res "$name ${io:-IO?} | ${sr:-SHARE_READ?}"
+  if [ "$mode" = info ]; then res "$name (info) $([ $ok = 1 ] && echo clean || echo problems)"; return 0; fi
+  if [ $ok = 1 ]; then res "$name PASS"; else res "$name FAIL"; RESULT=1; fi
+}
+
 # ---- v025i: the interim 0.2.5 now on the owner's phone (0b35649, vc8) over 0.2.4i
 install_host apks/host-v0.2.5i.apk 0.2.5
 list_check v025i-list
 res "v025i (info) list after upgrade 0.2.4i->0.2.5i: ${LIST_LINE:-none}"
+# the downloads of the 0.2.5 the owner runs (phone report: downloads do not work in a copy)
+io_check v025io info
 
 # ---- upgrade: current host over 0.2.5i (0.2.2 -> 0.2.3 -> 0.2.4i -> 0.2.5i -> current); the 0.2.2 copy must be listed and launch
 install_host apks/host.apk "$CUR_VER"
@@ -227,33 +303,13 @@ check_gms upgrade
 gms_procs upgrade gate
 
 # ---- io: downloads, MediaStore and share inside the upgraded copy
-io_check() {
-  local name=$1 f=$OUT/$1-logcat.txt ok=1
-  launch_copy $name --ez io true
-  for i in $(seq 1 30); do
-    sleep 5
-    timeout 30 adb logcat -d -s MCSMOKE:I > $OUT/$name-io.txt
-    grep -q "MCSMOKE.*IO dm=" $OUT/$name-io.txt && grep -q "SHARE_READ" $OUT/$name-io.txt && break
-  done
-  sleep 3
-  timeout 90 adb logcat -d -v threadtime > $f
-  local io; io=$(grep -oE "MCSMOKE.*IO dm=.*" $f | tail -1 | sed 's/^.*MCSMOKE *: //')
-  local sr; sr=$(grep -oE "MCSMOKE.*SHARE_READ.*" $f | tail -1 | sed 's/^.*MCSMOKE *: //')
-  echo "---- $name: $io / $sr"; grep -E "MultiCloneShare|DownloadManager|DownloadProvider|FileProvider|SecurityException" $f | head -20 || true
-  echo "$io" | grep -q "dm=OK:" || { echo "$name: DownloadManager download failed"; ok=0; }
-  echo "$io" | grep -q "http=OK:" || { echo "$name: HttpURLConnection download to Download failed"; ok=0; }
-  echo "$io" | grep -q "media=OK:" || { echo "$name: MediaStore insert/read failed"; ok=0; }
-  echo "$io" | grep -q "share=SENT" && echo "$sr" | grep -q "SHARE_READ ok" || { echo "$name: shared file not readable by the real app"; ok=0; }
-  [ $COPY_OK = 1 ] || { echo "$name: the copy did not start"; ok=0; }
-  res "$name ${io:-IO?} | ${sr:-SHARE_READ?}"
-  if [ $ok = 1 ]; then res "$name PASS"; else res "$name FAIL"; RESULT=1; fi
-}
 io_check io
+
 
 # ---- soak: GMS keeps running in the copy for SOAK_SECS; list + launch keep working
 soak() {
   local name=$1 secs=${SOAK_SECS:-360} ok=1 f=$OUT/$1-logcat.txt
-  local huid; huid=$(timeout 30 adb shell dumpsys package $HOST | grep -m1 -oE "userId=[0-9]+" | cut -d= -f2 | tr -d '\r')
+  local huid; huid=$(host_uid)
   adb logcat -c
   timeout $((secs + 400)) adb logcat -v threadtime,uid > $f 2>/dev/null &
   local LC=$!

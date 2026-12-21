@@ -37,6 +37,18 @@ public class IWifiManagerProxy extends BinderInvocationStub {
         return false;
     }
 
+    /**
+     * 0.2.6 round 2 (emulator GMS smoke API 35: FATAL in the copy's GMS, WifiManager
+     * .getConnectionInfo -> "Package com.google.android.gms does not belong to <host uid>").
+     * IWifiManager names its caller with (callingPackage, callingFeatureId) strings: the host
+     * package with no feature tag, like every other call leaving a copy (HostIdentity).
+     */
+    @Override
+    public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+        top.niunaijun.blackbox.utils.HostIdentity.sanitizeCallingPackageCall(method, args);
+        return super.invoke(proxy, method, args);
+    }
+
     @ProxyMethod("getConnectionInfo")
     public static class GetConnectionInfo extends MethodHook {
         

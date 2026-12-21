@@ -163,7 +163,13 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
             requireInstalledPackage(componentName.getPackageName(), userId);
             synchronized (mPackages) {
                 if (!componentExists(componentName)) {
-                    throw new IllegalArgumentException("Unknown component " + componentName);
+                    // 0.2.6 round 2 (emulator GMS smoke: FATAL "Unknown component
+                    // com.android.vending/...SystemUpdateActivityAlias" in the copy's Play
+                    // Store, every start). The component resolver does not know every
+                    // component the running code does (activity-aliases; components of a newer
+                    // Google build the copy's process already runs). The state is kept, as for
+                    // a known component, instead of crashing the copy.
+                    Slog.w(TAG, "setComponentEnabledSetting: component not in the resolver, state kept: " + componentName);
                 }
             }
             int oldState = mEnabledSettings.getComponentState(componentName, userId);
@@ -181,11 +187,9 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
             throw new IllegalArgumentException("Component name is required");
         }
         requireInstalledPackage(componentName.getPackageName(), userId);
-        synchronized (mPackages) {
-            if (!componentExists(componentName)) {
-                throw new IllegalArgumentException("Unknown component " + componentName);
-            }
-        }
+        // 0.2.6 round 2: a component missing from the resolver answers its kept state (DEFAULT
+        // when never set) instead of IllegalArgumentException (FATAL in the copy's GMS:
+        // "Unknown component com.google.android.gms/...cast.activity.SecurePairingActivity").
         return mEnabledSettings.getComponentState(componentName, userId);
     }
 
