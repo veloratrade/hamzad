@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="settings_backup_hint">نسخه‌ی پشتیبان کلون‌ها در Google Drive و بازگرداندن آن</string>
     <string name="backup_menu">پشتیبان‌گیری و بازیابی</string>
     <string name="backup_title">پشتیبان‌گیری و بازیابی</string>
     <string name="backup_intro">از نسخه‌ها و داده‌هایشان در گوگل درایو خودتان نسخه‌ی پشتیبان بگیرید و روی گوشی دیگر یا بعد از نصب دوباره برگردانید. فقط با حساب گوگل وارد شوید؛ بقیه خودکار است.</string>

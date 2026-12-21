@@ -170,6 +170,10 @@ class AdvancedSettingsActivity : HzScreen() {
         row(p, gold(R.drawable.hz_ic_google), getString(R.string.google_services), getString(R.string.settings_google_hint), sw) {
             sw.isChecked = SettingsMenu.toggleGoogle(this)
         }
+        // #5 (0.2.7): Google Drive backup / restore, same row style as the others
+        row(p, gold(R.drawable.hz_ic_db), getString(R.string.backup_menu), getString(R.string.settings_backup_hint)) {
+            startActivity(Intent(this, com.velora.multiclone.backup.BackupActivity::class.java))
+        }
         row(p, gold(R.drawable.hz_ic_bug), getString(R.string.report), getString(R.string.settings_report_hint)) { ReportDialog.open(this) }
         row(p, gold(R.drawable.hz_ic_info), getString(R.string.about), getString(R.string.settings_about_hint)) {
             startActivity(Intent(this, AboutActivity::class.java))
