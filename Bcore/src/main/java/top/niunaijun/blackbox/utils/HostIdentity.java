@@ -470,9 +470,19 @@ public final class HostIdentity {
             return -1;
         }
         if (c == null) return -1;
-        return resolveHostCaller(android.os.Binder.getCallingPid(), android.os.Process.myPid(),
-                top.niunaijun.blackbox.core.system.user.BUserHandle.getAppId(c.buid), ENGINE_PIDS);
+        int pid = android.os.Binder.getCallingPid();
+        int me = android.os.Process.myPid();
+        int r = resolveHostCaller(pid, me, top.niunaijun.blackbox.core.system.user.BUserHandle.getAppId(c.buid), ENGINE_PIDS);
+        if (r < 0 && pid > 0 && pid != me && sMissLogged.size() < 64 && sMissLogged.add(pid)) {
+            // once per pid: a host-uid caller the engine does not know (host main / engine
+            // process, or a copy process not registered yet); the old per-process answer is used
+            Slog.w(TAG, "MultiCloneCaller MISS pid=" + pid + " in " + c.processName
+                    + " -> callingBUid " + c.callingBUid);
+        }
+        return r;
     }
+
+    private static final Set<Integer> sMissLogged = java.util.Collections.newSetFromMap(new ConcurrentHashMap<>());
 
     // ---------------------------------------------------------------- 0.2.6 round 2: AppOps
 
@@ -660,6 +670,34 @@ public final class HostIdentity {
         if (copyPkg == null) return null;
         if ("getMySessions".equals(method)) return INSTALLER_EMPTY_LIST;
         return new SecurityException("Installer sessions are not available inside a copy (" + method + ")");
+    }
+
+    // ---------------------------------------------------------------- 0.2.6 round 2: permissions
+
+    /**
+     * checkPermission(perm, pid, uid) from a copy about a COPY's uid (Google Play services in a
+     * copy checking its caller, the cloned app: "uid 10001 does not have any of
+     * [ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION]", emulator GMS smoke API 35). The real
+     * system knows no app with that number (or a different one), so it is asked about the host
+     * uid, whose permissions are the ones every copy actually runs with. Pure: returns the uid to
+     * ask the real system about.
+     */
+    public static int permissionCheckUid(int uid, int hostUid, int ownUid, VirtualUids virtualUids) {
+        if (uid == hostUid) return uid;
+        if (uid == ownUid && isAppUid(uid)) return hostUid;
+        if (isAppUid(uid) && virtualUids != null && virtualUids.isVirtualUid(uid)) return hostUid;
+        return uid;
+    }
+
+    /**
+     * MediaStore collections that are the phone's real ones inside a copy (0.2.5: the public
+     * Download folder is the real one): content://media/<volume>/downloads[/...]. Pure, on the
+     * URI path. Images / video / audio stay in the copy's own gallery.
+     */
+    public static boolean isRealMediaPath(String path) {
+        if (path == null) return false;
+        String[] seg = path.startsWith("/") ? path.substring(1).split("/") : path.split("/");
+        return seg.length >= 2 && "downloads".equals(seg[1]);
     }
 
     // ---------------------------------------------------------------- reflection helpers

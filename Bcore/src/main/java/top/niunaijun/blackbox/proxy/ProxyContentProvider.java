@@ -32,6 +32,10 @@ public class ProxyContentProvider extends ContentProvider {
 
             Bundle bundle = new Bundle();
             BundleCompat.putBinder(bundle, "_Black_|_client_", BlackBoxCore.currentActivityThread());
+            // 0.2.6 round 2: the engine keys per-call caller identity on this pid
+            // (HostIdentity.resolveHostCaller); a lookup by process name can find the dying
+            // previous process of the same stub slot.
+            bundle.putInt("_Black_|_pid_", android.os.Process.myPid());
             return bundle;
         }
         return super.call(method, arg, extras);

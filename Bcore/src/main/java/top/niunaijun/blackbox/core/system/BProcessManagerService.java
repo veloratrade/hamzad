@@ -144,7 +144,9 @@ public class BProcessManagerService implements ISystemService {
                 mPidsSelfLocked.remove(app);
                 app = null;
             } else {
-                app.pid = getPid(BlackBoxCore.getContext(), ProxyManifest.getProcessName(app.bpid));
+                if (app.pid <= 0) {
+                    app.pid = getPid(BlackBoxCore.getContext(), ProxyManifest.getProcessName(app.bpid));
+                }
                 top.niunaijun.blackbox.utils.ProcessGuard.BACKOFF.started(
                         top.niunaijun.blackbox.utils.ProcessGuard.key(userId, packageName, processName),
                         top.niunaijun.blackbox.utils.ProcessGuard.now());
@@ -215,7 +217,9 @@ public class BProcessManagerService implements ISystemService {
         bundle.putParcelable(AppConfig.KEY, appConfig);
         Bundle init = ProviderCall.callSafely(record.getProviderAuthority(), "_Black_|_init_process_", null, bundle);
         IBinder appThread = BundleCompat.getBinder(init, "_Black_|_client_");
-        record.pid = getPid(BlackBoxCore.getContext(), ProxyManifest.getProcessName(record.bpid));
+        int reportedPid = init == null ? -1 : init.getInt("_Black_|_pid_", -1);
+        record.pid = reportedPid > 0 ? reportedPid
+                : getPid(BlackBoxCore.getContext(), ProxyManifest.getProcessName(record.bpid));
         if (appThread == null || !appThread.isBinderAlive()) {
             record.kill();
             return false;

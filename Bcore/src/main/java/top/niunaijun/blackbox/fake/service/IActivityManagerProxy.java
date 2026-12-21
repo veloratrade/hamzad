@@ -47,6 +47,7 @@ import top.niunaijun.blackbox.fake.frameworks.BPackageManager;
 import top.niunaijun.blackbox.fake.hook.ClassInvocationStub;
 import top.niunaijun.blackbox.fake.hook.MethodHook;
 import top.niunaijun.blackbox.fake.hook.ProxyMethod;
+import top.niunaijun.blackbox.fake.hook.ProxyMethods;
 import top.niunaijun.blackbox.fake.hook.ScanClass;
 import top.niunaijun.blackbox.fake.service.base.PkgMethodProxy;
 import top.niunaijun.blackbox.fake.service.context.providers.ContentProviderStub;
@@ -228,6 +229,19 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                 }
 
                 if ("media".equals(auth)) {
+                    // 0.2.6 round 2: the real MediaStore too, for the copy's Downloads (the
+                    // phone's real Download folder since 0.2.5); see VirtualMediaProviderStub.
+                    IInterface realMedia = null;
+                    try {
+                        Object realHolder = method.invoke(who, args);
+                        if (realHolder != null) {
+                            realMedia = BuildCompat.isOreo()
+                                    ? BRContentProviderHolderOreo.get(realHolder).provider()
+                                    : BRIActivityManagerContentProviderHolder.get(realHolder).provider();
+                        }
+                    } catch (Throwable t) {
+                        Slog.w(TAG, "real MediaStore not available to the copy: " + t);
+                    }
                     args[authIndex] = ProxyManifest.getMediaProviderAuthority();
                     content = method.invoke(who, args);
                     if (content != null) {
@@ -243,7 +257,7 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                                 ? BRContentProviderHolderOreo.get(content).provider()
                                 : BRIActivityManagerContentProviderHolder.get(content).provider();
                         if (provider != null) {
-                            IInterface wrapped = new VirtualMediaProviderStub().wrapper(provider, BlackBoxCore.getHostPkg());
+                            IInterface wrapped = new VirtualMediaProviderStub().wrapper(provider, BlackBoxCore.getHostPkg(), realMedia);
                             if (BuildCompat.isOreo()) {
                                 BRContentProviderHolderOreo.get(content)._set_provider(wrapped);
                             } else {
@@ -1081,11 +1095,20 @@ public class IActivityManagerProxy extends ClassInvocationStub {
         }
     }
 
-    @ProxyMethod("checkPermission")
+    @ProxyMethods({"checkPermission", "checkPermissionForDevice"})
     public static class checkPermission extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             MethodParameterUtils.replaceLastUid(args);
+            // 0.2.6 round 2: a copy's uid (also another copy's, e.g. GMS checking its caller)
+            // is asked about as the host uid (HostIdentity.permissionCheckUid).
+            // (permission, pid, uid[, deviceId]): the uid is always the third argument
+            if (args != null && args.length >= 3 && args[2] instanceof Integer
+                    && BActivityThread.getAppConfig() != null) {
+                args[2] = top.niunaijun.blackbox.utils.HostIdentity.permissionCheckUid((Integer) args[2],
+                        BlackBoxCore.getHostUid(), BActivityThread.getBAppId(),
+                        top.niunaijun.blackbox.utils.HostIdentity.RUNTIME_UIDS);
+            }
             String permission = (String) args[0];
             if (permission.equals(Manifest.permission.ACCOUNT_MANAGER)
                     || permission.equals(Manifest.permission.SEND_SMS)) {

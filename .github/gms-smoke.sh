@@ -97,7 +97,19 @@ launch_copy() {
   timeout 60 adb shell am start -W -n $HOST/.MainActivity > $OUT/$name-main.txt 2>&1 || true
   sleep 8
   shot $OUT/$name-main.png
-  timeout 30 adb shell am start -n $HOST/.SmokeActivity --es pkg $PKG "$@"
+  # Google Play images sometimes drop adb for a moment while Play Store updates Google Play
+  # services in the background (run 50906854321, API 35: "adb: device offline", the launch
+  # command never reached the device). Only an am start that did not reach the device is sent
+  # again; a launch that ran is never retried.
+  local st
+  adb wait-for-device
+  if ! st=$(timeout 30 adb shell am start -n $HOST/.SmokeActivity --es pkg $PKG "$@" 2>&1) || echo "$st" | grep -qiE "device offline|no devices|error: closed"; then
+    echo "$name: am start did not reach the device ($st), once more"
+    sleep 10; adb wait-for-device
+    timeout 30 adb shell am start -n $HOST/.SmokeActivity --es pkg $PKG "$@"
+  else
+    echo "$st"
+  fi
   wait_started 240 || echo "$name: no TARGET_STARTED"
   sleep 3
   timeout 30 adb shell screencap -p /sdcard/s.png && timeout 30 adb pull /sdcard/s.png $OUT/$name-screen.png >/dev/null
