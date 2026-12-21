@@ -206,7 +206,24 @@ public class BActivityThread extends IBActivityThread.Stub {
         if (!BActivityThread.currentActivityThread().isInit()) {
             BActivityThread.currentActivityThread().bindApplication(serviceInfo.packageName, serviceInfo.processName);
         }
-        ClassLoader classLoader = BRLoadedApk.get(mBoundApplication.info).getClassLoader();
+        // 0.2.5 (phone report 0.2.4): the bind could arrive before the process was bound (NPE on
+        // AppBindData.info -> "Unable to bind to service", FATAL), or for another package than
+        // the one this process runs (Play Store services sent into the Google Play services
+        // process -> ClassNotFoundException with GMS's class loader). Both now fail only this
+        // service; the process and its other services keep running.
+        AppBindData bound = mBoundApplication;
+        if (bound == null || bound.info == null) {
+            Slog.w(TAG, "createService " + serviceInfo.name + ": process not bound yet, refusing");
+            return null;
+        }
+        String boundPkg = bound.appInfo != null ? bound.appInfo.packageName : null;
+        if (boundPkg != null && serviceInfo.packageName != null && !boundPkg.equals(serviceInfo.packageName)
+                && !top.niunaijun.blackbox.utils.ProcessGuard.sharesProcess(boundPkg, serviceInfo.packageName)) {
+            Slog.w(TAG, "createService " + serviceInfo.packageName + "/" + serviceInfo.name
+                    + " routed into the process of " + boundPkg + ", refusing");
+            return null;
+        }
+        ClassLoader classLoader = BRLoadedApk.get(bound.info).getClassLoader();
         Service service;
         try {
             service = (Service) classLoader.loadClass(serviceInfo.name).newInstance();

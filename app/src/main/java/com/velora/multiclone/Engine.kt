@@ -118,6 +118,25 @@ object Engine {
         return CloneList.sorted(out)
     }
 
+    /**
+     * 0.2.5: the copies saved on disk, read without the engine server (PersistedClones). Used
+     * to show the list at once and whenever the server does not answer, so copies never vanish
+     * from the screen because ":black" is busy or restarting. Any thread; never throws.
+     */
+    fun listClonesFromDisk(context: Context): List<Clone> = runCatching {
+        val out = ArrayList<Clone>()
+        for ((pkg, slots) in top.niunaijun.blackbox.core.system.pm.PersistedClones.read()) {
+            if (GmsPolicy.isGooglePackage(pkg) || GmsCore.isGoogleAppOrService(pkg)) continue
+            for (slot in slots) out += Clone(pkg, slot, appLabel(context, pkg), CloneLabels.get(pkg, slot))
+        }
+        CloneList.sorted(out)
+    }.onFailure { CrashLog.record("listClonesFromDisk", it) }.getOrDefault(emptyList())
+
+    /** Slots that have Google Play services on disk (for the card chip without the server). */
+    fun googleSlotsFromDisk(): Set<Int> = runCatching {
+        top.niunaijun.blackbox.core.system.pm.PersistedClones.read()["com.google.android.gms"]?.toSet() ?: emptySet()
+    }.getOrDefault(emptySet())
+
     /** Creates [count] new independent copies of [pkg]. Call on the engine thread. */
     fun addClones(context: Context, pkg: String, count: Int): AddReport {
         val label = appLabel(context, pkg)

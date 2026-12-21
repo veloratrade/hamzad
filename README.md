@@ -1,12 +1,21 @@
-# چندتایی (MultiClone)
+# همزاد (Velora Hamzad)
+
+Formerly «چندتایی» (MultiClone). Display name since 0.2.4: «همزاد» / "Velora Hamzad"; the
+applicationId stays `com.velora.multiclone` (same signing key, same data), so it installs over
+every earlier version.
 
 Android app (Persian, RTL) that runs several independent copies of an installed app or game —
 like Parallel Space / App Cloner — mainly to play one game with several accounts.
 
 **How it works for the user:** «افزودن نسخه» → pick an installed app → type or step the number
 (e.g. ۳) → «افزودن». Each copy lives in its own virtual user, so data, accounts and saves are
-separate. The main screen lists every copy with «اجرا», «میانبر» (pinned home-screen shortcut with
-the copy number on the icon) and «حذف».
+separate. The main screen (0.2.4: `design/mockups/hamzad-ui.png`) lists every copy as a glass card
+(app icon + copy number, «در حال اجرا», Google Play chip when its slot has Google Play services);
+tap a card = copy detail («جزئیات همزاد», `design/mockups/ui-detail-dark.png`: name/rename,
+«اجرا», Google services, notifications, home-screen shortcut, storage used, «حذف نسخه»), tap the
+icon = «اجرا», ⋮ = «تغییر نام» / «میانبر» / «حذف», ⚙ = settings (Google services in copies,
+«گزارش خطا», «درباره»). Icon and branding: `branding/` (launcher icon = black background, no frame,
+themed monochrome icon). Font: Vazirmatn (SIL OFL 1.1), Persian digits.
 
 ## Structure
 | Module | What |
@@ -47,6 +56,12 @@ as a normal app must get `GoogleApiAvailability` SUCCESS; a copy made by 0.2.1 (
 0.2.2 bug, SERVICE_MISSING), the same copy after upgrading to the current host, a relaunch, a new
 copy and a clean install must all get SUCCESS with the same GMS / Play Store signing certificate
 as the phone's.
+
+Screenshots (0.2.4, information only, never a gate): smoke.sh captures the main screen with the
+copy listed for the previous host (0.2.1, right after phase `v021`) and for the current build
+(after `upgrade`), plus the current build's copy detail screen (debug-only `ScreenSmokeActivity`),
+at density 130 (≈394 dp, the mockups' width); `.github/screens.sh` puts them side by side with
+`design/mockups` → artifact `screens-api<N>` (`compare-main-api<N>.png`, `compare-detail-api<N>.png`).
 
 Google Play services in copies (0.2.3): `GmsPolicy.plan` (clonecore) is the only decision of
 which Google packages a slot gets — GSF, GMS, Play Store, each installed on its own; only a missing

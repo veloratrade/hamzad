@@ -78,8 +78,33 @@ ui_dump() {
   timeout 30 adb pull /sdcard/ui.xml "$1" >/dev/null 2>&1 || echo "" > "$1"
 }
 
-# ui_lists_copy <file> : main screen shows the probe copy and no list error
-ui_lists_copy() { grep -q "text=\"$PKG\"" "$1" && ! grep -q "id/list_error_text" "$1"; }
+# ui_lists_copy <file> : main screen shows the probe copy and no list error. 0.2.4's card no
+# longer prints the package as text; its app icon carries it as content-desc.
+ui_lists_copy() { grep -qE "text=\"$PKG\"|content-desc=\"$PKG\"" "$1" && ! grep -q "id/list_error_text" "$1"; }
+
+# shot <file> : screenshot of what is on screen now (adb exec-out screencap)
+shot() { timeout 30 adb exec-out screencap -p > "$1" 2>/dev/null; [ -s "$1" ] || rm -f "$1"; }
+
+# Screenshots for the 0.2.4 UI comparison (info only, never a gate). The emulator is 320x640 at
+# 160 dpi (320 dp wide); the mockups are drawn for a ~392 dp wide phone, so the screenshots are
+# taken at density 130 (≈394 dp wide) and the density is reset afterwards.
+SHOTS=$OUT/screens; mkdir -p $SHOTS
+density_mockup() { timeout 20 adb shell wm density 130 >/dev/null 2>&1; sleep 3; }
+density_reset() { timeout 20 adb shell wm density reset >/dev/null 2>&1; sleep 3; }
+# capture_main <tag> : main screen (list loaded) as <tag>-main.png + its view tree
+# (from the home screen, like bgwait; if a copy's screen is still on top of the main screen in
+# its task, --activity-clear-top brings the main screen back)
+capture_main() {
+  go_home; sleep 3
+  density_mockup
+  timeout 60 adb shell am start -W -n $HOST/.MainActivity >/dev/null 2>&1; sleep 10
+  ui_dump $SHOTS/$1-main-ui.xml
+  if ! grep -q "id/main_root\|id/list\"" $SHOTS/$1-main-ui.xml; then
+    timeout 60 adb shell am start -W --activity-clear-top -n $HOST/.MainActivity >/dev/null 2>&1; sleep 10
+    ui_dump $SHOTS/$1-main-ui.xml
+  fi
+  shot $SHOTS/$1-main.png
+}
 
 # freeze_info <tag> : how Android ranks/freezes ":black" right now (informational)
 freeze_info() {
@@ -249,6 +274,10 @@ fi
 if [ -z "${OLD_SLOT:-}" ]; then res "no older host made a copy on API $SDK: upgrade/kill tests have nothing to keep"; RESULT=1; fi
 echo "upgrade baseline copy: slot=${OLD_SLOT:-none} runs=${PREV_RUNS:-none}"
 res "v021 (info) launch $([ $PHASE_OK = 1 ] && echo PASS || echo FAIL) runs=$(probe_field v021 runs)"
+# before (0.2.1, the previous host): main screen with the copy listed; 0.2.1 has no detail screen
+capture_main before
+density_reset
+res "screens (info) before: main $( [ -s $SHOTS/before-main.png ] && echo captured || echo MISSING ), copy listed: $(ui_lists_copy $SHOTS/before-main-ui.xml && echo yes || echo no)"
 go_home; sleep 45
 adb logcat -c
 freeze_info v021bg
@@ -269,6 +298,21 @@ run_phase upgrade
 check_old_copy upgrade
 gms_seen upgrade; [ $GMS_OK = 1 ] || { echo "upgraded copy does not see Google Play services"; CHECK_OK=0; }
 verdict upgrade $CHECK_OK
+
+# ---- screens (info): the current host's main screen with the copy, then its detail screen
+echo "======== phase screens"
+capture_main after
+adb logcat -c
+timeout 30 adb shell am start -n $HOST/.ScreenSmokeActivity --es pkg $PKG --ei slot "${OLD_SLOT:-0}" >/dev/null 2>&1
+sleep 8
+shot $SHOTS/after-detail.png
+ui_dump $SHOTS/after-detail-ui.xml
+# back to the list (the detail screen must not stay on top for the next phases)
+timeout 20 adb shell input keyevent KEYCODE_BACK; sleep 3
+ui_dump $SHOTS/after-back-ui.xml
+grep -q "id/detail_run" $SHOTS/after-back-ui.xml && { timeout 20 adb shell input keyevent KEYCODE_BACK; sleep 2; }
+density_reset
+res "screens (info) after: main $( [ -s $SHOTS/after-main.png ] && echo captured || echo MISSING ), copy listed: $(ui_lists_copy $SHOTS/after-main-ui.xml && echo yes || echo no); detail $( [ -s $SHOTS/after-detail.png ] && echo captured || echo MISSING ), opened: $(grep -q 'id/detail_run' $SHOTS/after-detail-ui.xml && echo yes || echo no)"
 
 # ---- bgwait: background long enough to be cached/frozen, then reopen
 echo "======== phase bgwait"

@@ -122,17 +122,20 @@ public class IActivityManagerProxy extends ClassInvocationStub {
             Slog.w(TAG, "ActivityManager invoke: SecurityException in " + methodName + ", returning safe default", e);
             
             
-            if (methodName.startsWith("set") || methodName.startsWith("update")) {
-                return null; 
-            } else if (methodName.startsWith("get") || methodName.startsWith("query")) {
-                return null; 
-            } else if (methodName.startsWith("start") || methodName.startsWith("bind")) {
-                return false; 
-            } else if (methodName.startsWith("stop") || methodName.startsWith("unbind")) {
-                return true; 
-            } else {
-                return null; 
+            // 0.2.5: the fallback always has the method's return type (0.2.4 returned null for
+            // getUidProcessState -> int unboxing NPE in GMS, crash loop every ~6 s).
+            if ("getUidProcessState".equals(methodName)) {
+                return 2; // ActivityManager.PROCESS_STATE_TOP: the copy's own uid is the host's
             }
+            Object fallback;
+            if (methodName.startsWith("start") || methodName.startsWith("bind")) {
+                fallback = false;
+            } else if (methodName.startsWith("stop") || methodName.startsWith("unbind")) {
+                fallback = true;
+            } else {
+                fallback = null;
+            }
+            return top.niunaijun.blackbox.utils.SafeReturn.coerce(method, fallback);
         } catch (Exception e) {
             Slog.e(TAG, "ActivityManager invoke: Unexpected error in " + method.getName(), e);
             return super.invoke(proxy, method, args);
@@ -211,7 +214,24 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                     return content;
                 }
 
-                if (auth.equals("settings")
+                // 0.2.5 (phone report 0.2.4): when Google Play services / Play Store / GSF are
+                // installed in this copy's slot, their providers (e.g. GMS's AppDoctorProvider)
+                // are the copy's own and must resolve inside the engine; sending them to the
+                // phone's real GMS failed ("Permission Denial: opening provider ... AppDoctor").
+                // Only a Google authority with no provider in the slot still goes to the phone.
+                boolean googleAuth = ((String) auth).contains("com.google.android.gms")
+                        || ((String) auth).contains("com.android.vending")
+                        || ((String) auth).contains("com.google.android.gsf")
+                        || auth.equals("com.google.android.gms.chimera");
+                boolean googleInSlot = false;
+                if (googleAuth) {
+                    try {
+                        googleInSlot = BlackBoxCore.getBPackageManager().resolveContentProvider(
+                                (String) auth, GET_META_DATA, BActivityThread.getUserId()) != null;
+                    } catch (Throwable ignored) {
+                    }
+                }
+                if (!googleInSlot && (auth.equals("settings")
                         || auth.equals("media")
                         || auth.equals("telephony")
                         || ((String) auth).contains("com.google.android.gms")
@@ -219,7 +239,7 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                         || ((String) auth).contains("com.google.android.gsf")
                         || auth.equals("com.google.android.gms.chimera")
                         || auth.equals("com.huawei.android.launcher.settings")
-                        || auth.equals("com.hihonor.android.launcher.settings")) {
+                        || auth.equals("com.hihonor.android.launcher.settings"))) {
                     content = method.invoke(who, args);
                     ContentProviderDelegate.update(content, (String) auth);
                     return content;
@@ -242,6 +262,10 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                                         providerInfo.packageName,
                                         providerInfo.processName,
                                         BActivityThread.getUserId());
+                        if (appConfig == null) {
+                            // provider's process could not start now (e.g. crash-loop backoff)
+                            return null;
+                        }
                         if (appConfig.bpid != BActivityThread.getAppPid()) {
                             providerBinder = BlackBoxCore.getBActivityManager()
                                     .acquireContentProviderClient(providerInfo);

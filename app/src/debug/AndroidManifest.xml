@@ -11,5 +11,10 @@
             android:name=".RenameSmokeActivity"
             android:exported="true"
             android:theme="@style/Theme.MultiClone.Transparent" />
+        <!-- Debug builds only (0.2.4+): opens the copy detail screen for the smoke screenshots. -->
+        <activity
+            android:name=".ScreenSmokeActivity"
+            android:exported="true"
+            android:theme="@style/Theme.MultiClone.Transparent" />
     </application>
 </manifest>

@@ -47,7 +47,11 @@ public abstract class ClassInvocationStub implements InvocationHandler, IInjectH
         if (mBase == null) {
             return;
         }
-        mProxyInvocation = Proxy.newProxyInstance(mBase.getClass().getClassLoader(), MethodParameterUtils.getAllInterface(mBase.getClass()), this);
+        // 0.2.5: every result is checked against the method's return type (SafeReturn), so a
+        // hook's fallback can never be null for an int/boolean or a Boolean for an object.
+        final ClassInvocationStub self = this;
+        mProxyInvocation = Proxy.newProxyInstance(mBase.getClass().getClassLoader(), MethodParameterUtils.getAllInterface(mBase.getClass()),
+                (proxy, method, args) -> top.niunaijun.blackbox.utils.SafeReturn.coerce(method, self.invoke(proxy, method, args)));
         if (!onlyProxy) {
             inject(mBase, mProxyInvocation);
         }
@@ -116,6 +120,7 @@ public abstract class ClassInvocationStub implements InvocationHandler, IInjectH
         // 0.2.4: an AttributionSource leaving a copy always names the host package + host uid
         // (HostIdentity), whatever service or provider it goes to and whether a hook exists.
         top.niunaijun.blackbox.utils.HostIdentity.sanitizeAttributionArgs(args);
+        top.niunaijun.blackbox.utils.HostIdentity.sanitizeSelfUidArgs(method, args);
         MethodHook methodHook = mMethodHookMap.get(method.getName());
         if (methodHook == null || !methodHook.isEnable()) {
             try {
@@ -125,12 +130,42 @@ public abstract class ClassInvocationStub implements InvocationHandler, IInjectH
             }
         }
 
-        Object result = methodHook.beforeHook(mBase, method, args);
-        if (result != null) {
+        // 0.2.5: a bug inside a hook (NPE, wrong cast, index, missing framework member on a
+        // new Android) must not kill the copy's process: the call then goes to the original
+        // service unchanged. Exceptions of the real call (RemoteException, SecurityException,
+        // ...) and the ones a hook throws on purpose are passed on as before.
+        Object[] original = args == null ? null : args.clone();
+        try {
+            Object result = methodHook.beforeHook(mBase, method, args);
+            if (result != null) {
+                return result;
+            }
+            result = methodHook.hook(mBase, method, args);
+            result = methodHook.afterHook(result);
             return result;
+        } catch (Throwable t) {
+            if (!isHookBug(t)) {
+                throw t;
+            }
+            top.niunaijun.blackbox.utils.Slog.w("ClassInvocationStub", "hook " + methodHook.getClass().getName()
+                    + " failed (" + t + "), calling the original " + method.getName());
+            try {
+                return method.invoke(mBase, original);
+            } catch (java.lang.reflect.InvocationTargetException e) {
+                throw e.getCause() != null ? e.getCause() : e;
+            }
         }
-        result = methodHook.hook(mBase, method, args);
-        result = methodHook.afterHook(result);
-        return result;
+    }
+
+    /** A failure of the hook's own code, not of the service it called. */
+    static boolean isHookBug(Throwable t) {
+        if (t instanceof java.lang.reflect.InvocationTargetException) return false;
+        return t instanceof NullPointerException
+                || t instanceof ClassCastException
+                || t instanceof IndexOutOfBoundsException
+                || t instanceof NoSuchFieldError
+                || t instanceof NoSuchMethodError
+                || t instanceof AbstractMethodError
+                || t instanceof NoClassDefFoundError;
     }
 }

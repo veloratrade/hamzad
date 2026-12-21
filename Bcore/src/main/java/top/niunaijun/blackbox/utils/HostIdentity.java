@@ -243,6 +243,67 @@ public final class HostIdentity {
         return false;
     }
 
+    /**
+     * 0.2.5: system calls about "my own uid" from a copy. Inside a copy Process.myUid() is the
+     * copy's virtual uid, so ConnectivityManager.getNetworkInfo -> getNetworkInfoForUid(virtual)
+     * and ActivityManager.getUidImportance -> getUidProcessState(virtual) asked about ANOTHER uid,
+     * which needs NETWORK_STACK / PACKAGE_USAGE_STATS: SecurityException (Cronet in Play Store,
+     * downloads in copies) and the null-unboxing crash loop in Google Play services (phone
+     * reports 0.2.4). For these methods an int argument equal to the copy's virtual uid is
+     * replaced by the host uid, which is what the real system sees as the caller anyway.
+     */
+    public static final Set<String> UID_SELF_METHODS = Collections.unmodifiableSet(new java.util.HashSet<>(
+            java.util.Arrays.asList(
+                    "getNetworkInfoForUid", "getActiveNetworkForUid", "getActiveNetworkInfoForUid",
+                    "isUidNetworkingBlocked", "isUidRestrictedOnMeteredNetworks", "getUidProcessState",
+                    "getUidProcessCapabilities", "getRestrictBackgroundStatusByCaller",
+                    "getUidPolicy", "isUidForeground", "getMultipathPreference")));
+
+    /** Returns how many arguments were changed. Pure: [virtualUids] are the copy's uids. */
+    public static int rewriteSelfUidArgs(String methodName, Object[] args, int[] virtualUids, int hostUid) {
+        if (args == null || methodName == null || !UID_SELF_METHODS.contains(methodName)) return 0;
+        int n = 0;
+        for (int i = 0; i < args.length; i++) {
+            if (!(args[i] instanceof Integer)) continue;
+            int v = (Integer) args[i];
+            if (v == hostUid || v < android.os.Process.FIRST_APPLICATION_UID) continue;
+            for (int vu : virtualUids) {
+                if (vu > 0 && vu != hostUid && v == vu) {
+                    args[i] = hostUid;
+                    n++;
+                    break;
+                }
+            }
+        }
+        return n;
+    }
+
+    public static void sanitizeSelfUidArgs(Method method, Object[] args) {
+        if (args == null || method == null || !UID_SELF_METHODS.contains(method.getName())) return;
+        try {
+            int host = hostUid();
+            int buid = -1, appId = -1;
+            try {
+                top.niunaijun.blackbox.entity.AppConfig c = top.niunaijun.blackbox.BlackBoxCore.getAppConfig();
+                if (c != null) buid = c.buid;
+            } catch (Throwable ignored) {
+            }
+            try {
+                appId = top.niunaijun.blackbox.app.BActivityThread.getBAppId();
+            } catch (Throwable ignored) {
+            }
+            int fake = -1;
+            try {
+                fake = android.system.Os.getuid(); // hooked inside a copy: the copy's virtual uid
+            } catch (Throwable ignored) {
+            }
+            rewriteSelfUidArgs(method.getName(), args, new int[]{buid, appId, fake}, host);
+            rewriteCallingPackages(method.getParameterTypes(), args, hostPkg(), RUNTIME);
+        } catch (Throwable t) {
+            Slog.w(TAG, "uid rewrite failed: " + t);
+        }
+    }
+
     /** A call to a content provider (real or another copy's): host identity for the caller. */
     public static void sanitizeProviderCall(Method method, Object[] args) {
         if (args == null) return;

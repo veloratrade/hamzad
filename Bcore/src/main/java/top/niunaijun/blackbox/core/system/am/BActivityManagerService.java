@@ -363,6 +363,14 @@ public class BActivityManagerService extends IBActivityManagerService.Stub imple
 
     @Override
     public int startActivityWithResult(Intent intent, int userId) {
+        // 0.2.5: the user opening a copy lifts that copy's crash-loop backoff (ProcessGuard).
+        try {
+            String pkg = intent.getComponent() != null ? intent.getComponent().getPackageName() : intent.getPackage();
+            if (pkg != null) {
+                top.niunaijun.blackbox.utils.ProcessGuard.BACKOFF.reset(userId + "/" + pkg + "/");
+            }
+        } catch (Throwable ignored) {
+        }
         UserSpace userSpace = getOrCreateSpaceLocked(userId);
         synchronized (userSpace.mStack) {
             return userSpace.mStack.startActivityLocked(userId, intent, null, null, null, -1, -1, null);

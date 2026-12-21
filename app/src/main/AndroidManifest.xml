@@ -10,7 +10,7 @@
         android:name=".MultiCloneApp"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.MultiClone"
@@ -19,7 +19,8 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTop">
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.Hamzad">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -31,6 +32,13 @@
             android:exported="false"
             android:label="@string/pick_title"
             android:parentActivityName=".MainActivity" />
+
+        <!-- «جزئیات همزاد»: one copy (0.2.4). -->
+        <activity
+            android:name=".CopyDetailActivity"
+            android:exported="false"
+            android:parentActivityName=".MainActivity"
+            android:theme="@style/Theme.Hamzad.Detail" />
 
         <activity
             android:name=".AboutActivity"

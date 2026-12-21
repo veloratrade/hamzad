@@ -60,7 +60,17 @@ object EngineLink {
 
         override fun onServiceDisconnected(name: ComponentName?) = serverGone("disconnected")
 
-        override fun onBindingDied(name: ComponentName?) = serverGone("binding died")
+        override fun onBindingDied(name: ComponentName?) {
+            serverGone("binding died")
+            // 0.2.5: after onBindingDied Android never restarts the binding by itself; without
+            // a new bind ":black" lost its importance for good (cached -> frozen/killed) and the
+            // list stayed unreadable. The main process binds again.
+            if (kind == Kind.MAIN) rebind("binding died")
+        }
+
+        override fun onNullBinding(name: ComponentName?) {
+            Log.w(TAG, "engine server null binding (${kind})")
+        }
     }
 
     private fun serverGone(why: String) {
@@ -77,6 +87,17 @@ object EngineLink {
         }
     }
 
+    @Volatile private var bindContext: Context? = null
+
+    /** Main process: drop the old binding and bind again (starts ":black" if it is gone). */
+    fun rebind(why: String) {
+        val ctx = bindContext ?: return
+        Log.w(TAG, "rebinding engine server ($why)")
+        runCatching { ctx.unbindService(connection) }
+        bound = false
+        bind(ctx)
+    }
+
     /** Call first thing in Application.attachBaseContext, before the engine starts. */
     fun attach(base: Context) {
         val name = processName(base)
@@ -91,6 +112,7 @@ object EngineLink {
 
     private fun bind(context: Context) {
         if (bound) return
+        bindContext = context
         bound = runCatching {
             context.bindService(
                 Intent(context, KeepAliveService::class.java),
@@ -119,6 +141,13 @@ object EngineLink {
                 val killed = killServer()
                 steps += "restart:black(pids=$killed)"
                 SystemClock.sleep(800)
+                // 0.2.5: no ":black" at all (phone: pids=[] and every poke failed) -> bind
+                // again, which makes Android start it, then give it time to load.
+                if (kind == Kind.MAIN) {
+                    rebind("server not answering")
+                    steps += "rebind"
+                    SystemClock.sleep(1500)
+                }
             }
             val poked = withTimeout(6000) { BlackBoxCore.get().pokeServerProcess() } == true
             steps += "poke=$poked"

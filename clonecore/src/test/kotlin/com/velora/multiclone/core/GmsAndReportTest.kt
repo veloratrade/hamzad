@@ -90,7 +90,7 @@ class ErrorReportTest {
 
     @Test fun buildHasSections() {
         val r = ErrorReport.build(mapOf("نسخه" to "0.1.1"), "boom", "stack1", "log1")
-        assertTrue(r.startsWith("گزارش خطای چندتایی"))
+        assertTrue(r.startsWith("گزارش خطای همزاد"))
         assertTrue(r.contains("نسخه: 0.1.1"))
         assertTrue(r.contains("خطای راه‌اندازی موتور"))
         assertTrue(r.contains("stack1"))
