@@ -1,0 +1,281 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copy detail («جزئیات همزاد»), laid out after design/mockups/ui-detail-dark.png. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fitsSystemWindows="true"
+    android:layoutDirection="rtl"
+    android:orientation="vertical">
+
+    <ScrollView
+        android:id="@+id/detail_scroll"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:overScrollMode="never"
+        android:paddingBottom="16dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingLeft="22dp"
+            android:paddingRight="22dp"
+            tools:ignore="RtlHardcoded">
+
+            <TextView
+                android:id="@+id/detail_title"
+                style="@style/HzText.Bold"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:gravity="start"
+                android:text="@string/detail_title"
+                android:textColor="@color/hz_detail_title"
+                android:textSize="23sp" />
+
+            <!-- icon with its purple glow and the gold copy number -->
+            <FrameLayout
+                android:id="@+id/detail_icon_box"
+                android:layout_width="match_parent"
+                android:layout_height="172dp"
+                android:layout_marginTop="10dp">
+
+                <View
+                    android:id="@+id/detail_glow"
+                    android:layout_width="280dp"
+                    android:layout_height="220dp"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no" />
+
+                <FrameLayout
+                    android:layout_width="150dp"
+                    android:layout_height="150dp"
+                    android:layout_gravity="center"
+                    android:layoutDirection="ltr">
+
+                    <ImageView
+                        android:id="@+id/detail_icon"
+                        android:layout_width="124dp"
+                        android:layout_height="124dp"
+                        android:layout_gravity="left|bottom"
+                        android:layout_marginLeft="13dp"
+                        android:layout_marginBottom="13dp"
+                        android:scaleType="fitCenter" />
+
+                    <TextView
+                        android:id="@+id/detail_badge"
+                        style="@style/HzText.Bold"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:layout_gravity="left|top"
+                        android:layout_marginLeft="103dp"
+                        android:layout_marginTop="5dp"
+                        android:background="@drawable/bg_badge_gold"
+                        android:gravity="center"
+                        android:textColor="@color/hz_on_badge_gold"
+                        android:textSize="20sp"
+                        tools:text="۲" />
+                </FrameLayout>
+            </FrameLayout>
+
+            <!-- name: tap (or ✎) = «تغییر نام» -->
+            <LinearLayout
+                android:id="@+id/detail_name_row"
+                android:layout_width="match_parent"
+                android:layout_height="64dp"
+                android:background="@drawable/bg_detail_field"
+                android:clickable="true"
+                android:contentDescription="@string/detail_rename"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="20dp"
+                android:paddingEnd="20dp">
+
+                <TextView
+                    android:id="@+id/detail_name"
+                    style="@style/HzText"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:gravity="start"
+                    android:maxLines="1"
+                    android:textAlignment="viewStart"
+                    android:textColor="@color/hz_text"
+                    android:textSize="24sp"
+                    tools:text="تلگرام کاری" />
+
+                <ImageView
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:layout_marginStart="12dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_edit"
+                    android:tint="@color/hz_row_icon" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/detail_run"
+                style="@style/HzText.Bold"
+                android:layout_width="match_parent"
+                android:layout_height="60dp"
+                android:layout_marginTop="20dp"
+                android:background="@drawable/bg_run_button"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="@string/launch"
+                android:textSize="20sp" />
+
+            <TextView
+                style="@style/HzText.Bold"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="30dp"
+                android:gravity="start"
+                android:text="@string/detail_settings"
+                android:textColor="@color/hz_detail_section"
+                android:textSize="22sp" />
+
+            <!-- سرویس‌های گوگل -->
+            <LinearLayout
+                android:id="@+id/detail_google_row"
+                style="@style/HzDetailRow"
+                android:layout_marginTop="16dp">
+
+                <TextView
+                    style="@style/HzDetailRowText"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:text="@string/detail_google" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/detail_google"
+                    style="@style/HzSwitch"
+                    android:contentDescription="@string/detail_google" />
+            </LinearLayout>
+
+            <!-- اعلان‌ها -->
+            <LinearLayout
+                android:id="@+id/detail_notifications_row"
+                style="@style/HzDetailRow">
+
+                <TextView
+                    style="@style/HzDetailRowText"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:text="@string/detail_notifications" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/detail_notifications"
+                    style="@style/HzSwitch"
+                    android:contentDescription="@string/detail_notifications" />
+            </LinearLayout>
+
+            <!-- میانبر -->
+            <LinearLayout
+                android:id="@+id/detail_shortcut"
+                style="@style/HzDetailRow">
+
+                <ImageView
+                    style="@style/HzDetailRowIcon"
+                    android:src="@drawable/ic_arrow_right" />
+
+                <TextView
+                    style="@style/HzDetailRowText"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_marginStart="10dp"
+                    android:text="@string/detail_shortcut" />
+            </LinearLayout>
+
+            <!-- فضای مصرفی -->
+            <LinearLayout
+                android:id="@+id/detail_storage_row"
+                style="@style/HzDetailRow"
+                android:clickable="false"
+                android:focusable="false">
+
+                <ImageView
+                    style="@style/HzDetailRowIcon"
+                    android:src="@drawable/ic_storage_chart" />
+
+                <TextView
+                    android:id="@+id/detail_storage"
+                    style="@style/HzDetailRowText"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_marginStart="10dp"
+                    android:text="@string/detail_storage_loading" />
+            </LinearLayout>
+
+            <!-- حذف نسخه -->
+            <LinearLayout
+                android:id="@+id/detail_delete"
+                style="@style/HzDetailRow">
+
+                <TextView
+                    style="@style/HzDetailRowText"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:text="@string/detail_delete"
+                    android:textColor="@color/hz_danger"
+                    android:textStyle="bold" />
+
+                <ImageView
+                    style="@style/HzDetailRowIcon"
+                    android:src="@drawable/ic_delete_outline"
+                    android:tint="@color/hz_danger" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+
+    <!-- bottom bar: همزاد (selected) · تنظیمات · راهنما -->
+    <LinearLayout
+        android:id="@+id/detail_nav"
+        android:layout_width="match_parent"
+        android:layout_height="64dp"
+        android:background="@color/hz_nav_bg"
+        android:orientation="horizontal">
+
+        <LinearLayout android:id="@+id/nav_home" style="@style/HzNavItem">
+            <FrameLayout
+                android:layout_width="56dp"
+                android:layout_height="30dp"
+                android:background="@drawable/bg_nav_pill">
+                <ImageView
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_home"
+                    android:tint="@color/hz_nav_selected" />
+            </FrameLayout>
+            <TextView style="@style/HzNavLabel" android:text="@string/nav_home" android:textColor="@color/hz_nav_selected" android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/nav_settings" style="@style/HzNavItem">
+            <ImageView
+                android:layout_width="22dp"
+                android:layout_height="30dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_settings_outline"
+                android:tint="@color/hz_nav_normal" />
+            <TextView style="@style/HzNavLabel" android:text="@string/settings" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/nav_help" style="@style/HzNavItem">
+            <ImageView
+                android:layout_width="22dp"
+                android:layout_height="30dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_help_outline"
+                android:tint="@color/hz_nav_normal" />
+            <TextView style="@style/HzNavLabel" android:text="@string/help" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

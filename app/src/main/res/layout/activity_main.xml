@@ -1,79 +1,207 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Main screen, laid out after design/mockups/hamzad-ui.png (sizes in dp measured on the mockup,
+     392 dp wide). Absolute left/right on purpose: the mockup puts the gear on the left and the
+     title + logo on the right. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/main_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:layoutDirection="rtl"
-    android:fitsSystemWindows="true">
+    android:fitsSystemWindows="true"
+    android:layoutDirection="rtl">
 
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/list"
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:clipToPadding="false"
-        android:paddingTop="8dp"
-        android:paddingBottom="96dp"
-        tools:listitem="@layout/item_clone" />
+        android:orientation="vertical">
 
-    <TextView
-        android:id="@+id/empty"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center"
-        android:gravity="center"
-        android:padding="32dp"
-        android:text="@string/empty"
-        android:textAppearance="?attr/textAppearanceBodyLarge"
-        android:visibility="gone" />
-
-    <!-- Shown only when the engine could not be asked for the list (copies are not lost). -->
-    <LinearLayout
-        android:id="@+id/list_error"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center"
-        android:gravity="center"
-        android:orientation="vertical"
-        android:padding="32dp"
-        android:visibility="gone">
-
-        <TextView
-            android:id="@+id/list_error_text"
+        <!-- header: ⚙ left, «همزاد» + logo right -->
+        <FrameLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center"
-            android:text="@string/list_error"
-            android:textAppearance="?attr/textAppearanceBodyLarge" />
+            android:layout_height="56dp"
+            android:layout_marginTop="25dp"
+            android:layoutDirection="ltr">
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/list_retry"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="@string/retry" />
+            <ImageButton
+                android:id="@+id/settings"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_gravity="left|center_vertical"
+                android:layout_marginLeft="8dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/settings"
+                android:padding="12dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_settings_outline"
+                android:tint="#E6FFFFFF" />
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/list_report"
-            style="?attr/borderlessButtonStyle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/report" />
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:layout_gravity="right"
+                android:layout_marginRight="20dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/title"
+                    style="@style/HzText.Bold"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginRight="10dp"
+                    android:text="@string/app_name"
+                    android:textSize="30sp" />
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical">
+
+                    <ImageView
+                        android:id="@+id/logo"
+                        android:layout_width="38dp"
+                        android:layout_height="26dp"
+                        android:contentDescription="@string/app_name_en"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/hz_symbol" />
+
+                    <TextView
+                        style="@style/HzText"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="@string/brand_caption"
+                        android:textColor="@color/hz_text_caption"
+                        android:textSize="13sp" />
+                </LinearLayout>
+            </LinearLayout>
+        </FrameLayout>
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/list"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipToPadding="false"
+                android:fadingEdgeLength="96dp"
+                android:overScrollMode="never"
+                android:paddingTop="39dp"
+                android:paddingBottom="112dp"
+                android:requiresFadingEdge="vertical"
+                tools:listitem="@layout/item_clone" />
+
+            <TextView
+                android:id="@+id/empty"
+                style="@style/HzText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:gravity="center"
+                android:lineSpacingMultiplier="1.3"
+                android:padding="32dp"
+                android:text="@string/empty"
+                android:textColor="@color/hz_text_dim"
+                android:textSize="16sp"
+                android:visibility="gone" />
+
+            <!-- Shown only when the engine could not be asked for the list (copies are not lost). -->
+            <LinearLayout
+                android:id="@+id/list_error"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:padding="32dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/list_error_text"
+                    style="@style/HzText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:lineSpacingMultiplier="1.3"
+                    android:text="@string/list_error"
+                    android:textColor="@color/hz_text_dim"
+                    android:textSize="16sp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/list_retry"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="@string/retry" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/list_report"
+                    style="?attr/borderlessButtonStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/report"
+                    android:textColor="@color/hz_text_dim" />
+            </LinearLayout>
+
+            <ProgressBar
+                android:id="@+id/loading"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:indeterminateTint="@color/hz_gold"
+                android:visibility="gone" />
+        </FrameLayout>
     </LinearLayout>
 
-    <ProgressBar
-        android:id="@+id/loading"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center"
-        android:visibility="gone" />
+    <!-- «+ افزودن نسخه»: gold pill bottom-right with its glow -->
+    <View
+        android:id="@+id/add_glow"
+        android:layout_width="300dp"
+        android:layout_height="150dp"
+        android:layout_gravity="bottom|right"
+        android:layout_marginRight="-44dp"
+        android:layout_marginBottom="-25dp"
+        android:importantForAccessibility="no"
+        tools:ignore="RtlHardcoded" />
 
-    <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
+    <LinearLayout
         android:id="@+id/add"
         android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom|center_horizontal"
-        android:layout_margin="24dp"
-        android:text="@string/add_clone"
-        app:icon="@drawable/ic_add"
-        xmlns:app="http://schemas.android.com/apk/res-auto" />
+        android:layout_height="60dp"
+        android:layout_gravity="bottom|right"
+        android:layout_marginRight="16dp"
+        android:layout_marginBottom="20dp"
+        android:background="@drawable/bg_fab_gold"
+        android:clickable="true"
+        android:contentDescription="@string/add_clone"
+        android:elevation="6dp"
+        android:focusable="true"
+        android:gravity="center"
+        android:layoutDirection="rtl"
+        android:minWidth="180dp"
+        android:orientation="horizontal"
+        android:paddingLeft="28dp"
+        android:paddingRight="28dp"
+        tools:ignore="RtlHardcoded">
+
+        <ImageView
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_add"
+            android:tint="@color/hz_on_gold" />
+
+        <TextView
+            style="@style/HzText.Bold"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:text="@string/add_clone"
+            android:textColor="@color/hz_on_gold"
+            android:textSize="18sp" />
+    </LinearLayout>
 </FrameLayout>
