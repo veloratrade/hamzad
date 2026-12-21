@@ -138,7 +138,7 @@ freeze_test() {
 # list_only <name> : asks the engine for the list (SmokeActivity listonly); writes $name-logcat.txt
 list_only() {
   local name=$1
-  timeout 30 adb shell am start -n $HOST/.SmokeActivity --ez listonly true >/dev/null 2>&1
+  timeout 30 adb shell am start --activity-clear-task -n $HOST/.SmokeActivity --ez listonly true >/dev/null 2>&1
   for i in $(seq 1 30); do
     sleep 2
     if timeout 30 adb logcat -d -s MCSMOKE:I | grep -qE "LIST n=|LIST_ERROR"; then break; fi
@@ -158,7 +158,7 @@ run_phase() {
   timeout 60 adb shell am start -W -n $HOST/.MainActivity > $OUT/$name-main.txt 2>&1 || echo "(am start -W timed out or failed)" >> $OUT/$name-main.txt
   sleep 12
   ui_dump $OUT/$name-ui.xml
-  timeout 30 adb shell am start -n $HOST/.SmokeActivity --es pkg $PKG "$@"
+  timeout 30 adb shell am start --activity-clear-task -n $HOST/.SmokeActivity --es pkg $PKG "$@"
   for i in $(seq 1 36); do
     sleep 5
     if timeout 30 adb logcat -d -s MCSMOKE:I | grep -q "TARGET_STARTED"; then break; fi
@@ -333,7 +333,7 @@ verdict fresh $OK
 names() { # names <tag> [am args...] : RenameSmokeActivity, waits for its NAMES line
   local tag=$1; shift
   adb logcat -c
-  timeout 30 adb shell am start -n $HOST/.RenameSmokeActivity --es pkg $PKG "$@" >/dev/null 2>&1
+  timeout 30 adb shell am start --activity-clear-task -n $HOST/.RenameSmokeActivity --es pkg $PKG "$@" >/dev/null 2>&1
   for i in $(seq 1 30); do sleep 2; timeout 30 adb logcat -d -s MCSMOKE:I | grep -qE "NAMES" && break; done
   timeout 90 adb logcat -d -v threadtime > $OUT/$tag-logcat.txt
   grep MCSMOKE $OUT/$tag-logcat.txt | sed 's/^.*MCSMOKE *: //'
@@ -356,7 +356,7 @@ ui_dump $OUT/renamekept-ui.xml
 grep -q "text=\"$RN\"" $OUT/renamekept-ui.xml || { echo "rename: main screen does not show $RN"; OK=0; }
 # recents label of the renamed copy (info)
 adb logcat -c
-timeout 30 adb shell am start -n $HOST/.SmokeActivity --es pkg $PKG >/dev/null 2>&1
+timeout 30 adb shell am start --activity-clear-task -n $HOST/.SmokeActivity --es pkg $PKG >/dev/null 2>&1
 for i in $(seq 1 24); do sleep 5; timeout 30 adb logcat -d -s MCSMOKE:I | grep -q TARGET_STARTED && break; done
 sleep 2
 timeout 60 adb shell dumpsys activity recents 2>/dev/null | tr -d '\r' > $OUT/rename-recents.txt

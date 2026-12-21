@@ -46,6 +46,20 @@ final class ApksBundleExtractor {
         }
     }
 
+    /**
+     * Whether an install source must go through the .apks bundle path.
+     * A system package (Google Play services, Play Store, ...) is installed from the phone's own
+     * installed code path: base.apk plus the phone's splitSourceDirs, never a bundle. A base.apk
+     * that Play Store updated can carry .apk files of its own as assets, so sniffing its entries
+     * misreads it as a bundle; only a source actually named .apks counts for a system install.
+     */
+    static boolean treatAsBundle(File file, boolean systemInstall) {
+        if (!systemInstall) {
+            return isBundle(file);
+        }
+        return file != null && file.getName().toLowerCase(Locale.ROOT).endsWith(".apks");
+    }
+
     static boolean isBundle(File file) {
         if (file == null) {
             return false;

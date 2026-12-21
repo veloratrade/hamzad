@@ -98,6 +98,21 @@ public class ApksBundleExtractorTest {
         }
     }
 
+    @Test
+    public void playUpdatedSystemBaseApkWithApkAssetsIsNotABundle() throws Exception {
+        // Google Play services updated by Play Store: /data/app/.../base.apk embeds .apk assets.
+        File base = createArchive("base.apk",
+                new ArchiveEntry("AndroidManifest.xml", new byte[]{1}),
+                new ArchiveEntry("assets/module_a.apk", new byte[]{2}),
+                new ArchiveEntry("assets/module_b.apk", new byte[]{3}));
+
+        assertFalse(ApksBundleExtractor.treatAsBundle(base, true));
+        // A user-picked file with the same content is still read as a bundle.
+        assertTrue(ApksBundleExtractor.treatAsBundle(base, false));
+        assertTrue(ApksBundleExtractor.treatAsBundle(createArchive("x.apks",
+                new ArchiveEntry("base.apk", new byte[]{1})), true));
+    }
+
     private ApksBundleExtractor.Limits testLimits(int maxApkCount, int maxArchiveEntries,
                                                    long maxBytes) {
         return new ApksBundleExtractor.Limits(

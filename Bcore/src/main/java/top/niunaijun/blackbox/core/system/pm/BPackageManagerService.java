@@ -1323,7 +1323,7 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
                 return result.installError("install source is null");
             }
 
-            if (ApksBundleExtractor.isBundle(stagedFile)) {
+            if (ApksBundleExtractor.treatAsBundle(stagedFile, option.isFlag(InstallOption.FLAG_SYSTEM))) {
                 if (option.isFlag(InstallOption.FLAG_SYSTEM)) {
                     return result.installError("Split APK bundles cannot be installed as system packages.");
                 }
