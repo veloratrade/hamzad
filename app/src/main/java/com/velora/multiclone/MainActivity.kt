@@ -196,8 +196,6 @@ class MainActivity : AppCompatActivity() {
             else getString(R.string.nav_notifications) + "، " + getString(R.string.badge_unread, text)
     }
 
-    private var refreshGen = 0
-
     private fun refresh() {
         val gen = ++refreshGen
         listError.visibility = View.GONE
