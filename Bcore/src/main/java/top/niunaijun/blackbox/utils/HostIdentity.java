@@ -314,6 +314,41 @@ public final class HostIdentity {
             Slog.w(TAG, "provider caller rewrite failed: " + t);
         }
         sanitizeAttributionArgs(args);
+        try {
+            for (Object a : args) {
+                if (a instanceof android.content.ContentValues) {
+                    rewritePackageValues((android.content.ContentValues) a, hostPkg(), RUNTIME);
+                } else if (a instanceof android.content.ContentValues[]) {
+                    for (android.content.ContentValues v : (android.content.ContentValues[]) a) {
+                        rewritePackageValues(v, hostPkg(), RUNTIME);
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            Slog.w(TAG, "content values rewrite failed: " + t);
+        }
+    }
+
+    /**
+     * 0.2.5: columns in which a provider of the phone expects the CALLER's package:
+     * DownloadManager's "notificationpackage" (checked against the calling uid, decides the
+     * app-private destination folder) and MediaStore's "owner_package_name". A copy's package
+     * there is replaced by the host's. Returns how many values changed.
+     */
+    public static final String[] PACKAGE_COLUMNS = {"notificationpackage", "owner_package_name"};
+
+    public static int rewritePackageValues(android.content.ContentValues v, String hostPkg, VirtualPackages virtual) {
+        if (v == null) return 0;
+        int n = 0;
+        for (String col : PACKAGE_COLUMNS) {
+            if (!v.containsKey(col)) continue;
+            Object o = v.get(col);
+            if (o instanceof String && !o.equals(hostPkg) && virtual.isVirtual((String) o)) {
+                v.put(col, hostPkg);
+                n++;
+            }
+        }
+        return n;
     }
 
     /** A call to a system service that names its caller with String arguments. */

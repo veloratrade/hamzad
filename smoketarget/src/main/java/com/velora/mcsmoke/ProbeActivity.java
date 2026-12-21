@@ -70,6 +70,12 @@ public class ProbeActivity extends Activity {
         }
         Log.i(TAG, sb.toString());
         wakeGoogle();
+        // 0.2.5: downloads / MediaStore / share from inside the copy (only when asked, so the
+        // other smoke phases keep their timing).
+        if (getIntent() != null && getIntent().getBooleanExtra("io", false) || new File(getFilesDir(), "io-once").exists()) {
+            new File(getFilesDir(), "io-once").delete();
+            IoProbe.start(this);
+        }
         TextView tv = new TextView(this);
         tv.setText(sb.toString());
         setContentView(tv);

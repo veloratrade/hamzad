@@ -27,3 +27,18 @@ versionCode 8 چون ۰.۲.۴ (vc7) روی گوشی مالک نصب است. من
 ### هنوز باز (در CI و گزارش نهایی)
 - دانلود/اشتراک‌گذاری داخل نسخه‌ها، AdServices، «Calling uid ... doesn't match source uid» بین دو
   پروسهٔ نسخه، تست ۵–۱۰ دقیقه‌ای.
+
+### دانلود و اشتراک‌گذاری داخل نسخه‌ها (گزارش مالک)
+- **DownloadManager و فایل‌های انتخاب‌شده:** providerهای سیستمی گوشی («downloads»، اسناد
+  externalstorage/media/downloads، photo picker و هر provider برنامهٔ سیستمی که داخل موتور نصب نیست)
+  داخل نسخه به هیچ چیز نمی‌رسیدند → enqueue و بازکردن فایل انتخاب‌شده شکست می‌خورد. حالا به provider
+  واقعی گوشی می‌روند (با هویت همزاد). ستون notificationpackage / owner_package_name هم نام همزاد می‌گیرد.
+- **پوشه‌های مشترک:** Download، Documents، DCIM، Movies، Music، Recordings، Ringtones (مثل Pictures)
+  داخل نسخه همان پوشه‌های واقعی گوشی‌اند؛ قبلاً دانلودِ نوشته‌شده توسط سیستم در Download واقعی بود ولی
+  نسخه آن را در sdcard خصوصی خودش می‌جست.
+- **ارسال/اشتراک:** URIهای FileProvider خود برنامهٔ داخل نسخه، وقتی intent به برنامهٔ واقعی می‌رود
+  (data، EXTRA_STREAM، ClipData، chooser)، به FileProvider همزاد برای همان فایل تبدیل و مجوز خواندن
+  داده می‌شوند (OutgoingUris).
+- CI: داخل نسخه دانلود با DownloadManager و HttpURLConnection به Download، درج MediaStore، و ACTION_SEND
+  به یک Activity واقعی (ShareSinkActivity، فقط debug) که فایل را می‌خواند؛ و soak شش‌دقیقه‌ای GMS.
+- ارتقا در CI: 0.2.2 → 0.2.3 → 0.2.4 موقت (3f36732) → 0.2.5.

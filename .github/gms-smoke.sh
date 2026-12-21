@@ -12,6 +12,14 @@
 #   upgrade : current host over 0.2.3: the 0.2.2 copy is listed (engine list, no re-add),
 #             launches, GMS available, and for 30 s: GMS runs in the copy, no copy-process
 #             crash, no "does not belong to <uid>"                                      (gate)
+#   v024i   : the interim 0.2.4 (3f36732, the owner's phone) over 0.2.3                  (info)
+#   io      : inside the upgraded copy: DownloadManager + HttpURLConnection download to the
+#             public Download folder, MediaStore insert, ACTION_SEND of a FileProvider file to
+#             a real (host-side) activity that reads it                                 (gate)
+#   soak    : GMS + Play Store run in the copy for SOAK_SECS (default 360 s); every 60 s the
+#             copies list must still be read and the host + engine processes alive; then the
+#             copy launches again. Fails on any FATAL / ANR / "does not belong" /
+#             DeadObjectException / engine timeout / host or engine process death      (gate)
 #   relaunch: launch the same copy again                                                 (gate)
 #   fresh   : add a new copy on the upgraded host and launch it                          (gate)
 #   clean   : uninstall, fresh install of the current host, clone + launch + 30 s GMS    (gate)
@@ -183,7 +191,12 @@ gms_procs v023 info
 list_check v023-list2
 res "v023 (info) list after GMS ran under 0.2.3: ${LIST_LINE:-none}"
 
-# ---- upgrade: current host over 0.2.3; the 0.2.2 copy must be listed and launch
+# ---- v024i: the interim 0.2.4 the owner installed (3f36732) over 0.2.3
+install_host apks/host-v0.2.4i.apk 0.2.4
+list_check v024i-list
+res "v024i (info) list after upgrade 0.2.3->0.2.4i: ${LIST_LINE:-none}"
+
+# ---- upgrade: current host over 0.2.4i (0.2.2 -> 0.2.3 -> 0.2.4i -> current); the 0.2.2 copy must be listed and launch
 install_host apks/host.apk "$CUR_VER"
 list_check upgrade-list
 if echo "$LIST_LINE" | grep -q "^LIST n=" && echo "$LIST_LINE" | grep -qE "$PKG@${OLD_SLOT:-x}([, ]|$)"; then
@@ -196,6 +209,92 @@ grep -q "MCSMOKE.*ADD created" $OUT/upgrade-logcat.txt && { echo "upgrade had to
 [ -n "${OLD_SLOT:-}" ] && ! grep -q "GMSAFTER slot=$OLD_SLOT " $OUT/upgrade-logcat.txt && { echo "upgrade did not launch the old copy (slot $OLD_SLOT)"; COPY_OK=0; }
 check_gms upgrade
 gms_procs upgrade gate
+
+# ---- io: downloads, MediaStore and share inside the upgraded copy
+io_check() {
+  local name=$1 f=$OUT/$1-logcat.txt ok=1
+  launch_copy $name --ez io true
+  for i in $(seq 1 30); do
+    sleep 5
+    timeout 30 adb logcat -d -s MCSMOKE:I > $OUT/$name-io.txt
+    grep -q "MCSMOKE.*IO dm=" $OUT/$name-io.txt && grep -q "SHARE_READ" $OUT/$name-io.txt && break
+  done
+  sleep 3
+  timeout 90 adb logcat -d -v threadtime > $f
+  local io; io=$(grep -oE "MCSMOKE.*IO dm=.*" $f | tail -1 | sed 's/^.*MCSMOKE *: //')
+  local sr; sr=$(grep -oE "MCSMOKE.*SHARE_READ.*" $f | tail -1 | sed 's/^.*MCSMOKE *: //')
+  echo "---- $name: $io / $sr"; grep -E "MultiCloneShare|DownloadManager|DownloadProvider|FileProvider|SecurityException" $f | head -20 || true
+  echo "$io" | grep -q "dm=OK:" || { echo "$name: DownloadManager download failed"; ok=0; }
+  echo "$io" | grep -q "http=OK:" || { echo "$name: HttpURLConnection download to Download failed"; ok=0; }
+  echo "$io" | grep -q "media=OK:" || { echo "$name: MediaStore insert/read failed"; ok=0; }
+  echo "$io" | grep -q "share=SENT" && echo "$sr" | grep -q "SHARE_READ ok" || { echo "$name: shared file not readable by the real app"; ok=0; }
+  [ $COPY_OK = 1 ] || { echo "$name: the copy did not start"; ok=0; }
+  res "$name ${io:-IO?} | ${sr:-SHARE_READ?}"
+  if [ $ok = 1 ]; then res "$name PASS"; else res "$name FAIL"; RESULT=1; fi
+}
+io_check io
+
+# ---- soak: GMS keeps running in the copy for SOAK_SECS; list + launch keep working
+soak() {
+  local name=$1 secs=${SOAK_SECS:-360} ok=1 f=$OUT/$1-logcat.txt
+  local huid; huid=$(timeout 30 adb shell dumpsys package $HOST | grep -m1 -oE "userId=[0-9]+" | cut -d= -f2 | tr -d '\r')
+  adb logcat -c
+  timeout $((secs + 400)) adb logcat -v threadtime,uid > $f 2>/dev/null &
+  local LC=$!
+  local lists=0 listok=0 deaths=0 t=0 mainpid blackpid
+  pidof_() { timeout 20 adb shell pidof "$1" 2>/dev/null | tr -d '\r' | awk '{print $1}'; }
+  mainpid=$(pidof_ $HOST); blackpid=$(pidof_ $HOST:black)
+  echo "$name: host uid=$huid main=$mainpid black=$blackpid for ${secs}s"
+  while [ $t -lt $secs ]; do
+    sleep 60; t=$((t + 60))
+    local m b; m=$(pidof_ $HOST); b=$(pidof_ $HOST:black)
+    [ -n "$b" ] && [ "$b" = "$blackpid" ] || { [ -n "$blackpid" ] && { echo "$name t=${t}s: engine :black pid $blackpid -> ${b:-none}"; deaths=$((deaths+1)); }; blackpid=$b; }
+    [ -n "$m" ] && [ "$m" = "$mainpid" ] || { [ -n "$mainpid" ] && { echo "$name t=${t}s: host main pid $mainpid -> ${m:-none}"; deaths=$((deaths+1)); }; mainpid=$m; }
+    local before; before=$(grep -c "MCSMOKE.*LIST n=" $f)
+    timeout 30 adb shell am start -n $HOST/.SmokeActivity --ez listonly true >/dev/null 2>&1
+    lists=$((lists+1))
+    for i in $(seq 1 12); do sleep 5; [ "$(grep -c 'MCSMOKE.*LIST n=' $f)" -gt "$before" ] && break; done
+    local line; line=$(grep -oE "MCSMOKE.*(LIST n=|LIST_ERROR).*" $f | tail -1 | sed 's/^.*MCSMOKE *: //')
+    if [ "$(grep -c 'MCSMOKE.*LIST n=' $f)" -gt "$before" ] && echo "$line" | grep -q "$PKG@"; then listok=$((listok+1)); else echo "$name t=${t}s: list not read / copy missing: ${line:-none}"; fi
+    timeout 30 adb shell ps -A -o USER,PID,NAME 2>/dev/null | grep -ciE "gms|vending" | sed "s/^/$name t=${t}s google procs: /"
+  done
+  # the copy still launches after the soak
+  # (the probe activity may still be on top, then it gets no new onCreate: the engine's
+  # LAUNCH result=true counts as well as a new TARGET_STARTED)
+  local before; before=$(grep -cE "TARGET_STARTED|LAUNCH result=true" $f)
+  timeout 30 adb shell am start -n $HOST/.SmokeActivity --es pkg $PKG >/dev/null 2>&1
+  local relaunched=0
+  for i in $(seq 1 36); do sleep 5; [ "$(grep -cE 'TARGET_STARTED|LAUNCH result=true' $f)" -gt "$before" ] && { relaunched=1; break; }; done
+  sleep 5
+  kill $LC 2>/dev/null; wait $LC 2>/dev/null
+  # counts over the whole soak (lines of the host's Linux uid, i.e. main, :black and every copy process)
+  local own=$OUT/$name-own.txt
+  if [ -n "$huid" ]; then awk -v u="$huid" '$3==u || $3=="u0_a"(u-10000) {print}' $f > $own; else cp $f $own; fi
+  [ -s $own ] || cp $f $own
+  local fatal anr dnb dead eng crashloop backoff uidmm
+  fatal=$(grep -c "FATAL EXCEPTION" $own)
+  anr=$(grep -cE "ANR in $HOST|Input dispatching timed out.*$HOST|ANR in com\.google|Application Not Responding: $HOST" $f)
+  dnb=$(grep -c "does not belong to" $own)
+  dead=$(grep -c "DeadObjectException" $own)
+  eng=$(grep -cE "engine server not answering|EngineUnreachable|server check failed" $own)
+  crashloop=$(grep -c "MultiCloneProc CRASHLOOP" $f)
+  backoff=$(grep -c "MultiCloneProc BACKOFF" $f)
+  uidmm=$(grep -c "doesn't match source uid" $own)
+  local died; died=$(grep -cE "Process $HOST(:black)? \(pid [0-9]+\) has died|Killing [0-9]+:$HOST(:black)?/" $f)
+  echo "---- $name: FATAL / ANR / does-not-belong / DeadObject (first 120 lines)"
+  grep -B2 -A14 -E "FATAL EXCEPTION|ANR in|does not belong to|DeadObjectException" $own | head -120 || true
+  [ "$fatal" = 0 ] || { echo "$name: $fatal FATAL EXCEPTION"; ok=0; }
+  [ "$anr" = 0 ] || { echo "$name: $anr ANR"; ok=0; }
+  [ "$dnb" = 0 ] || { echo "$name: $dnb does-not-belong"; ok=0; }
+  [ "$dead" = 0 ] || { echo "$name: $dead DeadObjectException"; ok=0; }
+  [ "$eng" = 0 ] || { echo "$name: $eng engine timeouts"; ok=0; }
+  [ "$deaths" = 0 ] && [ "$died" = 0 ] || { echo "$name: host/engine process died (pid changes=$deaths, logged=$died)"; ok=0; }
+  [ "$listok" = "$lists" ] || { echo "$name: list read $listok/$lists"; ok=0; }
+  [ "$relaunched" = 1 ] || { echo "$name: copy did not launch after the soak"; ok=0; }
+  res "$name soak${secs}s fatal=$fatal anr=$anr doesNotBelong=$dnb deadObject=$dead engineTimeout=$eng hostDeaths=$((deaths+died)) list=$listok/$lists relaunch=$relaunched crashloopBackoffs=$crashloop backoffRefusals=$backoff uidMismatch(info)=$uidmm"
+  if [ $ok = 1 ]; then res "$name PASS"; else res "$name FAIL"; RESULT=1; fi
+}
+soak soak
 
 # ---- relaunch: same copy again (Google packages already in its slot)
 timeout 30 adb shell am force-stop $HOST

@@ -189,7 +189,8 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                 ProviderInfo openHostProviderInfo = BlackBoxCore.getPackageManager()
                         .resolveContentProvider((String) auth, GET_META_DATA);
                 if (openHostProviderInfo != null
-                        && AppSystemEnv.isOpenPackage(openHostProviderInfo.packageName)) {
+                        && (AppSystemEnv.isOpenPackage(openHostProviderInfo.packageName)
+                        || top.niunaijun.blackbox.utils.SystemProviders.isPhoneSystemProvider(openHostProviderInfo))) {
                     // Default Samsung Health behavior should not use the phone's Samsung Account
                     // app/provider. Allow it only when the per-app fallback toggle is enabled.
                     try {

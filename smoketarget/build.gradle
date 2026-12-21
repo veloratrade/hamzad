@@ -23,4 +23,6 @@ android {
 dependencies {
     // The probe asks GoogleApiAvailability exactly like apps that need Google Play services.
     implementation 'com.google.android.gms:play-services-base:18.5.0'
+    // 0.2.5 smoke: FileProvider for the share test (IoProbe).
+    implementation 'androidx.core:core:1.13.1'
 }
