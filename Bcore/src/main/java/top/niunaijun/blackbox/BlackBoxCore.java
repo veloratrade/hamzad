@@ -109,7 +109,7 @@ public class BlackBoxCore extends ClientConfiguration {
         }
     }
     private ProcessType mProcessType;
-    private final Map<String, IBinder> mServices = new HashMap<>();
+    private final Map<String, IBinder> mServices = new java.util.concurrent.ConcurrentHashMap<>();
     private Thread.UncaughtExceptionHandler mExceptionHandler;
     private ClientConfiguration mClientConfiguration;
     private final List<AppLifecycleCallback> mAppLifecycleCallbacks = new ArrayList<>();
@@ -1210,6 +1210,49 @@ public class BlackBoxCore extends ClientConfiguration {
 
     public List<BUserInfo> getUsers() {
         return BUserManager.get().getUsers();
+    }
+
+    // ---- MultiClone: strict queries + server recovery (see app Engine / EngineLink) ----
+
+    /** Users of the engine; throws EngineServerException when the server could not be asked. */
+    public List<BUserInfo> getUsersStrict() {
+        return BUserManager.get().getUsersStrict();
+    }
+
+    public List<ApplicationInfo> getInstalledApplicationsStrict(int flags, int userId) {
+        return getBPackageManager().getInstalledApplicationsStrict(flags, userId);
+    }
+
+    public boolean isInstalledStrict(String packageName, int userId) {
+        return getBPackageManager().isInstalledStrict(packageName, userId);
+    }
+
+    /**
+     * Forgets every cached server binder (this class's map and every BlackManager), so the next
+     * call fetches fresh ones through the server's provider. Needed when the server is alive but
+     * stopped answering: its old binders still look alive, so nothing else refreshes them.
+     */
+    public void resetServiceConnections() {
+        synchronized (mServices) {
+            mServices.clear();
+        }
+        top.niunaijun.blackbox.fake.frameworks.BlackManager.clearAllServiceCaches();
+        Slog.w(TAG, "Engine server connections reset");
+    }
+
+    /**
+     * Calls the server's provider once. Acquiring the provider makes Android start the server
+     * process when it is gone and raises it out of the cached/frozen state while the call runs.
+     */
+    public boolean pokeServerProcess() {
+        try {
+            Bundle b = new Bundle();
+            b.putString("_B_|_server_name_", "test");
+            return ProviderCall.callSafely(ProxyManifest.getBindProvider(), "VM", null, b) != null;
+        } catch (Throwable t) {
+            Slog.w(TAG, "pokeServerProcess failed: " + t);
+            return false;
+        }
     }
 
     public BUserInfo createUser(int userId) {

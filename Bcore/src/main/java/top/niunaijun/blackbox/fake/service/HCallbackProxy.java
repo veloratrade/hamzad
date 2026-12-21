@@ -101,19 +101,36 @@ public class HCallbackProxy implements IInjectHook, Handler.Callback {
     }
 
     private Object getLaunchActivityItem(Object clientTransaction) {
-        List<Object> mActivityCallbacks = BRClientTransaction.get(clientTransaction).mActivityCallbacks();
-
-        if (mActivityCallbacks == null) {
-            Slog.e(TAG, "mActivityCallbacks is null for clientTransaction: " + clientTransaction);
+        List<Object> items = BRClientTransaction.get(clientTransaction).mActivityCallbacks();
+        if (items == null) {
+            // Android 15+ keeps every item in mTransactionItems; mActivityCallbacks is null for
+            // lifecycle-only transactions (Stop/Destroy/Resume...), which carry no launch. Look
+            // there too so a launch item is never missed, and do not log lifecycle-only ones as
+            // errors (0.2.1 reports were full of "mActivityCallbacks is null" for DestroyActivityItem).
+            items = transactionItems(clientTransaction);
+        }
+        if (items == null) {
             return null;
         }
-
-        for (Object obj : mActivityCallbacks) {
-            if (BRLaunchActivityItem.getRealClass().getName().equals(obj.getClass().getCanonicalName())) {
+        String launchClass = BRLaunchActivityItem.getRealClass().getName();
+        for (Object obj : items) {
+            if (obj != null && launchClass.equals(obj.getClass().getName())) {
                 return obj;
             }
         }
         return null;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Object> transactionItems(Object clientTransaction) {
+        try {
+            java.lang.reflect.Field f = clientTransaction.getClass().getDeclaredField("mTransactionItems");
+            f.setAccessible(true);
+            Object v = f.get(clientTransaction);
+            return v instanceof List ? (List<Object>) v : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     private boolean handleLaunchActivity(Object client) {

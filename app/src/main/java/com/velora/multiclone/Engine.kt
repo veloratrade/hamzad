@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
+import android.os.RemoteException
 import android.util.Log
 import com.velora.multiclone.core.AddReport
 import com.velora.multiclone.core.Clone
@@ -14,6 +15,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import top.niunaijun.blackbox.BlackBoxCore
+import top.niunaijun.blackbox.core.EngineServerException
 import top.niunaijun.blackbox.core.GmsCore
 
 /** All engine calls go through one background thread; results come back on the UI thread. */
@@ -22,18 +24,50 @@ object Engine {
     private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "multiclone-engine") }
     private val main = Handler(Looper.getMainLooper())
 
-    fun <T> run(task: () -> T, done: (Result<T>) -> Unit) {
+    /**
+     * Runs [task] on the engine thread. Before it, the engine server is checked with a real
+     * query and recovered when it does not answer (EngineLink.ensureServer), so a task never
+     * runs against a dead or frozen server. [retryOnServerError] re-runs a task that failed on a
+     * server error once more after another recovery: only for read-only tasks (listing,
+     * checking), never for adding, deleting or launching.
+     */
+    fun <T> run(task: () -> T, done: (Result<T>) -> Unit) = run(false, task, done)
+
+    fun <T> read(task: () -> T, done: (Result<T>) -> Unit) = run(true, task, done)
+
+    private fun <T> run(retryOnServerError: Boolean, task: () -> T, done: (Result<T>) -> Unit) {
         worker.execute {
             val result = try {
                 MultiCloneApp.initError?.let { throw EngineUnavailable(it) }
                 waitForServices()
-                Result.success(task())
+                EngineLink.ensureServer()
+                Result.success(
+                    try {
+                        task()
+                    } catch (t: Throwable) {
+                        if (!retryOnServerError || !isServerError(t)) throw t
+                        Log.w(TAG, "engine task hit a server error, recovering and retrying once", t)
+                        EngineLink.ensureServer()
+                        task()
+                    }
+                )
             } catch (t: Throwable) { // Errors too (e.g. NoSuchMethodError on a new Android)
                 Result.failure(t)
             }
             result.exceptionOrNull()?.let { CrashLog.record("engine task failed", it) }
             main.post { done(result) }
         }
+    }
+
+    /** True when [t] (or a cause) means the engine server could not be asked. */
+    fun isServerError(t: Throwable?): Boolean {
+        var c = t
+        var depth = 0
+        while (c != null && depth++ < 10) {
+            if (c is EngineServerException || c is EngineUnreachable || c is RemoteException) return true
+            c = c.cause
+        }
+        return false
     }
 
     /** The engine's server process starts lazily; wait briefly for it on first use. */
@@ -43,6 +77,9 @@ object Engine {
             .onFailure { latch.countDown() }
         latch.await(8, TimeUnit.SECONDS)
     }
+
+    /** The engine server process does not answer even after recovery; nothing was changed. */
+    class EngineUnreachable(message: String) : IllegalStateException(message)
 
     /** The engine did not start in this process; carries the start-up error. */
     class EngineUnavailable(cause: Throwable) :
@@ -57,13 +94,16 @@ object Engine {
         pkg
     }
 
-    /** Every installed copy, across all virtual user slots. Call on the engine thread. */
+    /**
+     * Every installed copy, across all virtual user slots. Call on the engine thread.
+     * Throws when the engine server could not be asked: an unreachable server must never read
+     * as "no copies" (0.2.1 showed an empty list then, and adding would have reused slot 0).
+     */
     fun listClones(context: Context): List<Clone> {
         val out = ArrayList<Clone>()
-        val users = core().users ?: emptyList()
+        val users = core().usersStrict
         for (user in users) {
-            val apps = runCatching { core().getInstalledApplications(0, user.id) }
-                .getOrNull() ?: continue
+            val apps = core().getInstalledApplicationsStrict(0, user.id)
             for (ai in apps) {
                 if (ai?.packageName == null) continue
                 // Google services installed into a slot for its copies are not copies themselves.
@@ -131,13 +171,14 @@ object Engine {
     fun delete(context: Context, clone: Clone) {
         runCatching { core().stopPackage(clone.packageName, clone.slot) }
         core().uninstallPackageAsUser(clone.packageName, clone.slot)
-        val left = listClones(context).count { it.slot == clone.slot }
+        // Unknown (server error after the uninstall): keep Google services rather than guess.
+        val left = runCatching { listClones(context) }.getOrNull()?.count { it.slot == clone.slot } ?: return
         if (GmsPolicy.removeAfterDelete(left)) {
             runCatching { if (core().isInstallGms(clone.slot)) core().uninstallGms(clone.slot) }
                 .onFailure { CrashLog.record("uninstallGms(${clone.slot})", it) }
         }
     }
 
-    fun isInstalled(pkg: String, slot: Int): Boolean =
-        runCatching { core().isInstalled(pkg, slot) }.getOrDefault(false)
+    /** Throws when the server could not be asked (a shortcut must not report a live copy as gone). */
+    fun isInstalled(pkg: String, slot: Int): Boolean = core().isInstalledStrict(pkg, slot)
 }

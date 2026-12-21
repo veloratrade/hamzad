@@ -599,6 +599,39 @@ public class BPackageManager extends BlackManager<IBPackageManagerService> {
         return new InstallResult().installError("Remote exception during install");
     }
 
+    /** MultiClone: throws {@link top.niunaijun.blackbox.core.EngineServerException} instead of answering "none". */
+    public List<ApplicationInfo> getInstalledApplicationsStrict(int flags, int userId) {
+        IBPackageManagerService service = getService();
+        if (service == null) {
+            throw new top.niunaijun.blackbox.core.EngineServerException("package_manager unavailable");
+        }
+        try {
+            List<ApplicationInfo> apps = service.getInstalledApplications(flags, userId);
+            if (apps == null) {
+                throw new top.niunaijun.blackbox.core.EngineServerException("package_manager returned null");
+            }
+            return apps;
+        } catch (RemoteException e) {
+            clearServiceCache();
+            throw new top.niunaijun.blackbox.core.EngineServerException(
+                    "package_manager getInstalledApplications failed", e);
+        }
+    }
+
+    /** MultiClone: throws instead of answering "not installed" when the server could not be asked. */
+    public boolean isInstalledStrict(String packageName, int userId) {
+        IBPackageManagerService service = getService();
+        if (service == null) {
+            throw new top.niunaijun.blackbox.core.EngineServerException("package_manager unavailable");
+        }
+        try {
+            return service.isInstalled(packageName, userId);
+        } catch (RemoteException e) {
+            clearServiceCache();
+            throw new top.niunaijun.blackbox.core.EngineServerException("package_manager isInstalled failed", e);
+        }
+    }
+
     public List<ApplicationInfo> getInstalledApplications(int flags, int userId) {
         try {
             return getService().getInstalledApplications(flags, userId);

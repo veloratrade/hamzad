@@ -6,6 +6,7 @@ import android.os.RemoteException;
 import java.util.Collections;
 import java.util.List;
 
+import top.niunaijun.blackbox.core.EngineServerException;
 import top.niunaijun.blackbox.core.system.ServiceManager;
 import top.niunaijun.blackbox.core.system.user.BUserInfo;
 import top.niunaijun.blackbox.core.system.user.IBUserManagerService;
@@ -82,6 +83,28 @@ public class BUserManager extends BlackManager<IBUserManagerService> {
             }
         } catch (RemoteException e) {
             throw new IllegalStateException("Failed to delete user " + userId, e);
+        }
+    }
+
+    /**
+     * MultiClone: like {@link #getUsers()} but never answers "no users" when the engine server
+     * could not be asked; throws {@link EngineServerException} instead. getUsers() returns an
+     * empty list on any binder failure, which the UI showed as "no copies".
+     */
+    public List<BUserInfo> getUsersStrict() {
+        IBUserManagerService service = getService();
+        if (service == null) {
+            throw new EngineServerException("user_manager unavailable");
+        }
+        try {
+            List<BUserInfo> users = service.getUsers();
+            if (users == null) {
+                throw new EngineServerException("user_manager returned null");
+            }
+            return users;
+        } catch (RemoteException e) {
+            clearServiceCache();
+            throw new EngineServerException("user_manager getUsers failed", e);
         }
     }
 

@@ -1,20 +1,25 @@
 #!/usr/bin/env bash
 # Emulator smoke test (x86_64 debug builds, see .github/workflows/build.yml).
-#   old      : install the v0.1.1 host (apks/host-v0.1.1.apk) + the probe app, clone the probe, launch the copy
-#   v020     : install the v0.2.0 host over it and try once (informational: 0.2.0 is the broken release
-#              users installed; its result does not count)
-#   upgrade  : install the current host over that (adb install -r); the 0.1.1 copy must still be
-#              listed and launch
-#   fresh    : on the upgraded host, add a new copy and launch it
-#   clean    : uninstall, install the current host fresh, clone + launch
-# A phase passes when the probe logs TARGET_STARTED in that phase and the pid it logs is a live
-# process owned by the host's Linux user (i.e. the copy runs inside MultiClone, not as the
-# separately installed probe, which has its own user). The process name is only logged: the
-# engine renames copies to the app's package, but Android 9's ps may still show "<host>:pN".
-# Data check: the probe keeps a run counter in its own files dir (runs=N). After the upgrade the
-# 0.1.1 copy must report runs>=2 (its private data survived 0.2.0 and the update); a new copy
-# must report runs=1 (copies do not share data).
-# Every host install must print Success and leave the expected versionName installed.
+#   old      : v0.1.1 host + the probe app, clone the probe, launch the copy            (info)
+#   v020     : v0.2.0 host over it, started once (the broken release)                    (info)
+#   v021     : v0.2.1 host over it, launch the copy; then leave the app in the background,
+#              wait, and list again: 0.2.1 lost the list on a real phone this way        (info)
+#   upgrade  : current host over 0.2.1 (adb install -r); the old copy must be listed, launch,
+#              and its private data must have survived                                   (gate)
+#   bgwait   : app in the background long enough for Android to cache/freeze the engine
+#              server, then reopen: copies listed on screen + via the engine             (gate)
+#   killbg   : app in the background, the engine server process (":black") is killed, app is
+#              reopened: copy listed on screen, launches, data intact                    (gate)
+#   killfg   : main screen in front, ":black" killed, list asked right away              (gate)
+#   freeze   : ":black" frozen with `am freeze --sticky` (when the platform has it), list asked;
+#              shows how the app recovers from a server that does not answer             (info)
+#   fresh    : on the upgraded host, add a new copy and launch it (own empty data)      (gate)
+#   clean    : uninstall, install the current host fresh, clone + launch                (gate)
+# A launch passes when the probe logs TARGET_STARTED and the pid it logs is a live process of
+# the host's Linux user (the copy runs inside MultiClone, not as the separately installed
+# probe). Data check: the probe keeps a run counter in its own files dir (runs=N); every launch
+# of the old copy must show a higher count than the one before (its data survived), a new copy
+# must start at runs=1. Every host install must print Success and the expected versionName.
 set -u
 OUT=smoke-out; mkdir -p $OUT
 PKG=com.velora.mcsmoke
@@ -22,6 +27,8 @@ HOST=com.velora.multiclone
 RESULT=0
 adb wait-for-device
 adb shell getprop ro.build.version.sdk | tee $OUT/sdk.txt
+SDK=$(tr -d '\r' < $OUT/sdk.txt)
+adb shell getprop ro.build.version.release | tee $OUT/release.txt
 # Bigger log buffer: a crash-looping copy can otherwise push the MCSMOKE lines out of a phase's log.
 adb logcat -G 16M || true
 adb install -r apks/probe.apk 2>&1 | tee $OUT/install.txt
@@ -29,30 +36,87 @@ adb install -r apks/probe.apk 2>&1 | tee $OUT/install.txt
 host_info() { timeout 60 adb shell dumpsys package $HOST | grep -E "targetSdk|versionName|versionCode" | head -3 | tr -s ' ' | tee -a $OUT/host.txt; }
 CUR_VER=$(sed -n 's/.*versionName "\(.*\)".*/\1/p' app/build.gradle | head -1)
 
+res() { echo "$*" | tee -a $OUT/result.txt; }
+
 # install_host <apk> <expected versionName> : adb install -r (over the previous host), must succeed
 install_host() {
   local log; log=$(timeout 240 adb install -r -g "$1" 2>&1); echo "$log" | tee -a $OUT/install.txt
   local ver; ver=$(timeout 60 adb shell dumpsys package $HOST | grep -m1 -oE "versionName=[^ ]+" | cut -d= -f2 | tr -d '\r')
   host_info
   if echo "$log" | grep -q "^Success" && [ "$ver" = "$2" ]; then
-    echo "install $1 -> $ver OK" | tee -a $OUT/result.txt
+    res "install $1 -> $ver OK"
   else
-    echo "install $1 FAIL (expected $2, installed ${ver:-none})" | tee -a $OUT/result.txt; RESULT=1
+    res "install $1 FAIL (expected $2, installed ${ver:-none})"; RESULT=1
   fi
 }
 
 # probe_field <phase> <field> : value of field=... in the phase's (last) TARGET_STARTED line
 probe_field() { grep "MCSMOKE.*TARGET_STARTED" $OUT/$1-logcat.txt | tail -1 | grep -oE " $2=[^ ]*" | cut -d= -f2; }
 
-# run_phase <name> [extra am args...]
+black_pid() { timeout 20 adb shell pidof $HOST:black 2>/dev/null | tr -d '\r' | awk '{print $1}'; }
+alive() { [ -n "$1" ] && [ "$(timeout 20 adb shell "[ -d /proc/$1 ] && echo y || echo n" | tr -d '\r')" = y ]; }
+go_home() { timeout 20 adb shell input keyevent KEYCODE_HOME; }
+
+# ui_dump <file> : the screen's view tree (main screen checks)
+ui_dump() {
+  timeout 40 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+  timeout 30 adb pull /sdcard/ui.xml "$1" >/dev/null 2>&1 || echo "" > "$1"
+}
+
+# ui_lists_copy <file> : main screen shows the probe copy and no list error
+ui_lists_copy() { grep -q "text=\"$PKG\"" "$1" && ! grep -q "id/list_error_text" "$1"; }
+
+# freeze_info <tag> : how Android ranks/freezes ":black" right now (informational)
+freeze_info() {
+  local p; p=$(black_pid)
+  {
+    echo "== $1 black pid=${p:-none}"
+    if [ -n "$p" ]; then
+      local uid; uid=$(timeout 20 adb shell stat -c %u /proc/$p 2>/dev/null | tr -d '\r')
+      echo "cgroup.freeze: $(timeout 20 adb shell su 0 cat /sys/fs/cgroup/uid_$uid/pid_$p/cgroup.freeze 2>&1 | tr -d '\r')"
+      timeout 20 adb shell cat /proc/$p/status 2>/dev/null | grep -E "^State" | tr -d '\r'
+      timeout 20 adb shell cat /proc/$p/oom_score_adj 2>/dev/null | sed 's/^/oom_score_adj: /' | tr -d '\r'
+    fi
+    timeout 60 adb shell dumpsys activity processes 2>/dev/null | tr -d '\r' > $OUT/$1-procs.txt
+    grep -n -A12 "$HOST:black" $OUT/$1-procs.txt | grep -iE "black|frozen|freez|oom|adj|procState" | head -20
+  } | tee -a $OUT/freeze.txt
+}
+
+# kill_black <tag> : SIGKILL the engine server process; prints how
+kill_black() {
+  local p; p=$(black_pid)
+  if [ -z "$p" ]; then echo "$1: no :black process to kill"; return 1; fi
+  timeout 20 adb shell su 0 kill -9 $p >/dev/null 2>&1
+  sleep 1
+  if alive $p; then timeout 20 adb shell run-as $HOST kill -9 $p >/dev/null 2>&1; sleep 1; fi
+  if alive $p; then echo "$1: could not kill :black pid $p"; return 1; fi
+  echo "$1: killed :black pid $p"
+  return 0
+}
+
+# list_only <name> : asks the engine for the list (SmokeActivity listonly); writes $name-logcat.txt
+list_only() {
+  local name=$1
+  timeout 30 adb shell am start -n $HOST/.SmokeActivity --ez listonly true >/dev/null 2>&1
+  for i in $(seq 1 30); do
+    sleep 2
+    if timeout 30 adb logcat -d -s MCSMOKE:I | grep -qE "LIST n=|LIST_ERROR"; then break; fi
+  done
+  timeout 90 adb logcat -d -v threadtime > $OUT/$name-logcat.txt
+  echo "---- MCSMOKE ($name)"; grep MCSMOKE $OUT/$name-logcat.txt | sed 's/^.*MCSMOKE *: //' || true
+  grep -E "MultiCloneLink|MultiCloneCrash|Transaction failed because process frozen|FAILED BINDER" $OUT/$name-logcat.txt | head -20 || true
+}
+listed_old() { grep -qE "MCSMOKE.*LIST n=[0-9]+ .*$PKG@$OLD_SLOT" $OUT/$1-logcat.txt; }
+
+# run_phase <name> [extra am args...] : main screen, then SmokeActivity (list, add if none, launch)
 run_phase() {
   local name=$1; shift
   echo "======== phase $name"
   adb logcat -c
-  # -W can wait forever on Android 9 once a copy's activity sits in the host's task (seen in CI):
-  # bound every adb call so a hang fails the phase instead of the whole job.
+  # Bound every adb call so a hang fails the phase instead of the whole job.
   timeout 60 adb shell am start -W -n $HOST/.MainActivity > $OUT/$name-main.txt 2>&1 || echo "(am start -W timed out or failed)" >> $OUT/$name-main.txt
   sleep 12
+  ui_dump $OUT/$name-ui.xml
   timeout 30 adb shell am start -n $HOST/.SmokeActivity --es pkg $PKG "$@"
   for i in $(seq 1 36); do
     sleep 5
@@ -61,11 +125,11 @@ run_phase() {
   sleep 3
   timeout 30 adb shell screencap -p /sdcard/s.png && timeout 30 adb pull /sdcard/s.png $OUT/$name-screen.png >/dev/null
   timeout 90 adb logcat -d -v threadtime > $OUT/$name-logcat.txt
-  timeout 30 adb shell ps -A -o USER,PID,NAME 2>/dev/null | grep -i velora > $OUT/$name-ps.txt || timeout 30 adb shell ps | grep -i velora > $OUT/$name-ps.txt || true
+  timeout 30 adb shell ps -A -o USER,PID,NAME 2>/dev/null | grep -i velora > $OUT/$name-ps.txt || true
   echo "---- MCSMOKE"; grep MCSMOKE $OUT/$name-logcat.txt | sed 's/^.*MCSMOKE *: //' || true
   echo "---- FATAL / engine errors"
   grep -A25 "FATAL EXCEPTION" $OUT/$name-logcat.txt | head -80 || true
-  grep -E "MultiCloneCrash|MultiCloneApp|MultiCloneEngine" $OUT/$name-logcat.txt | head -40 || true
+  grep -E "MultiCloneCrash|MultiCloneApp|MultiCloneEngine|MultiCloneLink" $OUT/$name-logcat.txt | head -40 || true
   echo "---- processes"; cat $OUT/$name-ps.txt
   # The engine renames a copy's process to the app's own package name, so a copy shows up as a
   # process named $PKG owned by the host's Linux user (the real probe app has its own user).
@@ -82,52 +146,124 @@ run_phase() {
 }
 
 verdict() { # verdict <name> <ok>
-  if [ "$2" = 1 ]; then echo "$1 PASS" | tee -a $OUT/result.txt; else echo "$1 FAIL" | tee -a $OUT/result.txt; RESULT=1; fi
+  if [ "$2" = 1 ]; then res "$1 PASS"; else res "$1 FAIL"; RESULT=1; fi
+}
+
+# check_old_copy <phase> : old copy listed, not re-added, launched, data counter went up
+check_old_copy() {
+  local name=$1; local ok=$PHASE_OK
+  if listed_old $name; then echo "old copy $PKG@$OLD_SLOT listed"; else echo "old copy NOT listed"; ok=0; fi
+  grep -q "MCSMOKE.*ADD created" $OUT/$name-logcat.txt && { echo "$name had to re-add the copy"; ok=0; }
+  grep -q "MCSMOKE.*SLOT $OLD_SLOT " $OUT/$name-logcat.txt || { echo "$name did not launch the old copy (slot $OLD_SLOT)"; ok=0; }
+  local runs; runs=$(probe_field $name runs)
+  if [ -n "$runs" ] && [ "${PREV_RUNS:-0}" -ge 1 ] 2>/dev/null && [ "$runs" -gt "$PREV_RUNS" ] 2>/dev/null; then
+    echo "old copy's private data intact (runs $PREV_RUNS -> $runs)"; PREV_RUNS=$runs
+  else
+    echo "old copy's private data NOT kept (runs=${runs:-none}, before ${PREV_RUNS:-none})"; ok=0
+  fi
+  CHECK_OK=$ok
 }
 
 # ---- old (0.1.1)
 install_host apks/host-v0.1.1.apk 0.1.1
 run_phase old
 OLD_OK=$PHASE_OK
-# The old release's own result is reported but does not decide this build.
-echo "old (info, v0.1.1) $([ $OLD_OK = 1 ] && echo PASS || echo FAIL)" | tee -a $OUT/result.txt
+res "old (info, v0.1.1) $([ $OLD_OK = 1 ] && echo PASS || echo FAIL)"
 OLD_SLOT=$(grep -oE "MCSMOKE.*SLOT [0-9]+" $OUT/old-logcat.txt | grep -oE "[0-9]+$" | head -1)
-OLD_RUNS=$(probe_field old runs)
-echo "old copy slot: ${OLD_SLOT:-none} runs=${OLD_RUNS:-none}"
+PREV_RUNS=$(probe_field old runs)
+echo "old copy slot: ${OLD_SLOT:-none} runs=${PREV_RUNS:-none}"
+[ "$OLD_OK" = 1 ] && [ -n "${OLD_SLOT:-}" ] || { OLD_SLOT=""; res "old (info) 0.1.1 made no copy on API $SDK; the 0.2.1 copy is the upgrade baseline"; }
 
 # ---- v0.2.0 over it (what users did); informational only
 install_host apks/host-v0.2.0.apk 0.2.0
 run_phase v020
-echo "v020 (info) $([ $PHASE_OK = 1 ] && echo PASS || echo FAIL)" | tee -a $OUT/result.txt
+res "v020 (info) $([ $PHASE_OK = 1 ] && echo PASS || echo FAIL)"
 grep -q "Unsafe uninstall journal directory" $OUT/v020-logcat.txt \
-  && echo "v020 (info) reproduced the 0.2.0 engine start failure (Unsafe uninstall journal directory)" | tee -a $OUT/result.txt
+  && res "v020 (info) reproduced the 0.2.0 engine start failure (Unsafe uninstall journal directory)"
 
-# ---- upgrade (current over 0.1.1 -> 0.2.0)
+# ---- v0.2.1 over it (the release on the owner's phone); informational only
+install_host apks/host-v0.2.1.apk 0.2.1
+run_phase v021
+if [ $PHASE_OK = 1 ]; then
+  if [ -z "${OLD_SLOT:-}" ]; then
+    OLD_SLOT=$(grep -oE "MCSMOKE.*SLOT [0-9]+" $OUT/v021-logcat.txt | grep -oE "[0-9]+$" | head -1)
+  fi
+  if grep -qE "MCSMOKE.*SLOT ${OLD_SLOT:-x} " $OUT/v021-logcat.txt; then
+    r=$(probe_field v021 runs); [ -n "$r" ] && PREV_RUNS=$r
+  fi
+fi
+if [ -z "${OLD_SLOT:-}" ]; then res "no older host made a copy on API $SDK: upgrade/kill tests have nothing to keep"; RESULT=1; fi
+echo "upgrade baseline copy: slot=${OLD_SLOT:-none} runs=${PREV_RUNS:-none}"
+res "v021 (info) launch $([ $PHASE_OK = 1 ] && echo PASS || echo FAIL) runs=$(probe_field v021 runs)"
+go_home; sleep 45
+adb logcat -c
+freeze_info v021bg
+list_only v021bg
+if listed_old v021bg; then res "v021bg (info) 0.2.1 still listed the copy after 45 s in background"
+elif grep -qE "MCSMOKE.*LIST n=0" $OUT/v021bg-logcat.txt; then res "v021bg (info) 0.2.1 listed NO copies after background (owner's bug reproduced)"
+else res "v021bg (info) 0.2.1 list: $(grep -oE 'LIST.*' $OUT/v021bg-logcat.txt | tail -1)"; fi
+
+# ---- upgrade (current over 0.1.1 -> 0.2.0 -> 0.2.1)
 install_host apks/host.apk "$CUR_VER"
 run_phase upgrade
-OK=$PHASE_OK
-SDK=$(tr -d '\r' < $OUT/sdk.txt)
-if [ "$OLD_OK" != 1 ] && [ "$SDK" -lt 29 ] 2>/dev/null; then
-  # 0.1.1 itself cannot clone on Android 9 (same data-dir alias bug), so there is no old copy to keep.
-  echo "upgrade SKIP (0.1.1 could not make a copy on API $SDK)" | tee -a $OUT/result.txt
-elif [ "$OLD_OK" != 1 ]; then
-  # On API 29+ 0.1.1 has always made a copy; without one the upgrade path is not tested at all.
-  echo "0.1.1 made no copy on API $SDK, upgrade path untested"; verdict upgrade 0
+check_old_copy upgrade
+verdict upgrade $CHECK_OK
+
+# ---- bgwait: background long enough to be cached/frozen, then reopen
+echo "======== phase bgwait"
+go_home; sleep 45
+adb logcat -c
+freeze_info bgwait
+timeout 60 adb shell am start -W -n $HOST/.MainActivity >/dev/null 2>&1; sleep 10
+ui_dump $OUT/bgwait-ui.xml
+list_only bgwait
+OK=1
+ui_lists_copy $OUT/bgwait-ui.xml && echo "main screen lists the copy" || { echo "main screen does not list the copy"; OK=0; }
+listed_old bgwait || { echo "engine list misses the old copy"; OK=0; }
+verdict bgwait $OK
+
+# ---- killbg: kill the engine server while the app is in the background, then reopen
+echo "======== phase killbg (prepare)"
+go_home; sleep 15
+KB=$(kill_black killbg); echo "$KB" | tee -a $OUT/result.txt
+KILLED=0; echo "$KB" | grep -q "killed :black" && KILLED=1
+sleep 5
+echo "black after kill (auto-restart by binding): $(black_pid)" | tee -a $OUT/result.txt
+run_phase killbg
+check_old_copy killbg
+OK=$CHECK_OK
+[ $KILLED = 1 ] || OK=0
+ui_lists_copy $OUT/killbg-ui.xml && echo "main screen lists the copy after the kill" || { echo "main screen does not list the copy after the kill"; OK=0; }
+verdict killbg $OK
+
+# ---- killfg: kill the engine server while the main screen is in front, list right away
+echo "======== phase killfg"
+timeout 60 adb shell am start -W -n $HOST/.MainActivity >/dev/null 2>&1; sleep 8
+adb logcat -c
+KF=$(kill_black killfg); echo "$KF" | tee -a $OUT/result.txt
+OK=1; echo "$KF" | grep -q "killed :black" || OK=0
+list_only killfg
+listed_old killfg || { echo "list after the kill misses the old copy"; OK=0; }
+sleep 3; timeout 60 adb shell am start -W -n $HOST/.MainActivity >/dev/null 2>&1; sleep 6
+ui_dump $OUT/killfg-ui.xml
+ui_lists_copy $OUT/killfg-ui.xml && echo "main screen lists the copy" || { echo "main screen does not list the copy"; OK=0; }
+verdict killfg $OK
+
+# ---- freeze (info): a server that is alive but does not answer
+echo "======== phase freeze (info)"
+go_home; sleep 3
+adb logcat -c
+FZ=$(timeout 30 adb shell am freeze --sticky $HOST:black 2>&1 | tr -d '\r')
+echo "am freeze: ${FZ:-ok}"
+if echo "$FZ" | grep -qiE "unknown|error|exception|usage"; then
+  res "freeze (info) SKIP: am freeze not available on API $SDK"
 else
-  if [ -n "${OLD_SLOT:-}" ] && grep -qE "MCSMOKE.*LIST n=[0-9]+ .*$PKG@$OLD_SLOT" $OUT/upgrade-logcat.txt; then
-    echo "old copy $PKG@$OLD_SLOT still listed after upgrade"
-  else
-    echo "old copy NOT listed after upgrade"; OK=0
-  fi
-  grep -q "MCSMOKE.*ADD created" $OUT/upgrade-logcat.txt && { echo "upgrade phase had to re-add the copy"; OK=0; }
-  grep -q "MCSMOKE.*SLOT $OLD_SLOT " $OUT/upgrade-logcat.txt || { echo "upgrade did not launch the old copy (slot $OLD_SLOT)"; OK=0; }
-  RUNS=$(probe_field upgrade runs)
-  if [ -n "$RUNS" ] && [ "${OLD_RUNS:-0}" -ge 1 ] 2>/dev/null && [ "$RUNS" -gt "$OLD_RUNS" ] 2>/dev/null; then
-    echo "old copy's private data survived the upgrade (runs $OLD_RUNS under 0.1.1 -> $RUNS now)"
-  else
-    echo "old copy's private data NOT kept (runs=${RUNS:-none}, under 0.1.1 it was ${OLD_RUNS:-none})"; OK=0
-  fi
-  verdict upgrade $OK
+  freeze_info freeze
+  list_only freeze
+  timeout 30 adb shell am unfreeze --sticky $HOST:black >/dev/null 2>&1 || true
+  grep -q "Transaction failed because process frozen" $OUT/freeze-logcat.txt && res "freeze (info) platform logged 'Transaction failed because process frozen'"
+  if listed_old freeze; then res "freeze (info) PASS: list read while :black was frozen ($(grep -oE 'engine server recovered.*' $OUT/freeze-logcat.txt | head -1))"
+  else res "freeze (info) FAIL: $(grep -oE 'LIST.*' $OUT/freeze-logcat.txt | tail -1)"; fi
 fi
 
 # ---- fresh copy on the upgraded host
@@ -146,6 +282,6 @@ grep -qE "MCSMOKE.*ADD created=\[[0-9]" $OUT/clean-logcat.txt || { echo "no copy
 [ "$(probe_field clean runs)" = 1 ] || { echo "clean install copy has stale data (runs=$(probe_field clean runs), expected 1)"; OK=0; }
 verdict clean $OK
 
-echo "======== results (API $(cat $OUT/sdk.txt | tr -d '\r'))"; cat $OUT/result.txt
+echo "======== results (API $SDK)"; cat $OUT/result.txt
 [ $RESULT = 0 ] && echo "SMOKE PASS" || echo "SMOKE FAIL"
 exit $RESULT

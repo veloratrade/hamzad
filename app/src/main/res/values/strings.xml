@@ -32,6 +32,8 @@
     <string name="shortcut_failed">لانچر گوشی اجازه‌ی ساخت میانبر نداد.</string>
     <string name="shortcut_unsupported">لانچر این گوشی میانبر را پشتیبانی نمی‌کند.</string>
     <string name="shortcut_removed">این نسخه حذف شده است.</string>
+    <string name="list_error">فهرست نسخه‌ها الان خوانده نشد، ولی نسخه‌ها و داده‌هایشان سر جایشان هستند.\n«تلاش دوباره» را بزنید؛ اگر باز نشد، چندتایی را کامل ببندید و دوباره باز کنید.</string>
+    <string name="retry">تلاش دوباره</string>
     <string name="engine_error">موتور چندتایی آماده نشد: %1$s</string>
     <string name="error_title">مشکلی پیش آمد</string>
     <string name="engine_init_title">موتور چندتایی راه‌اندازی نشد</string>

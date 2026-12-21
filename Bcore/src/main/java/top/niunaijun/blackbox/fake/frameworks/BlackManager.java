@@ -5,6 +5,11 @@ import android.os.IInterface;
 import android.util.Log;
 
 import java.lang.reflect.ParameterizedType;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -26,6 +31,26 @@ public abstract class BlackManager<Service extends IInterface> {
     private static final AtomicInteger globalServiceFailureCount = new AtomicInteger(0);
     private static final long GLOBAL_FAILURE_RESET_INTERVAL_MS = 30000; 
     private static long lastGlobalFailureReset = 0;
+
+    // MultiClone: every manager registers itself so the main process can drop all cached
+    // server binders at once when the engine server stops answering (see clearAllServiceCaches).
+    private static final Set<BlackManager<?>> sAllManagers =
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
+
+    protected BlackManager() {
+        sAllManagers.add(this);
+    }
+
+    /** Drops every manager's cached server binder and failure back-off (MultiClone recovery). */
+    public static void clearAllServiceCaches() {
+        List<BlackManager<?>> all;
+        synchronized (sAllManagers) {
+            all = new ArrayList<>(sAllManagers);
+        }
+        for (BlackManager<?> m : all) {
+            m.clearServiceCache();
+        }
+    }
 
     protected abstract String getServiceName();
 
@@ -134,6 +159,9 @@ public abstract class BlackManager<Service extends IInterface> {
     
     public void clearServiceCache() {
         mService = null;
+        mServiceCreationFailed.set(false);
+        mLastRetryTime = 0;
+        mLastServiceCreationTime = 0;
         Log.d(TAG, "Cleared service cache for " + getServiceName());
     }
     

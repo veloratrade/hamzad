@@ -46,5 +46,12 @@
             android:noHistory="true"
             android:taskAffinity=""
             android:theme="@style/Theme.MultiClone.Transparent" />
+
+        <!-- Runs in the engine's ":black" process. The main and copy processes bind it so Android
+             keeps ":black" as important as they are (and restarts it if killed); see EngineLink. -->
+        <service
+            android:name=".KeepAliveService"
+            android:exported="false"
+            android:process=":black" />
     </application>
 </manifest>

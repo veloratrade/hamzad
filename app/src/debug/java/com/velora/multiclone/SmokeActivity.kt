@@ -10,6 +10,9 @@ import com.velora.multiclone.core.Clone
  * logs the copies the engine lists (LIST), adds one copy of <pkg> if there is none (or when
  * `--ez add true`), then launches a copy (the new one after an add, else the first), logging
  * each step under tag MCSMOKE. Also used by the upgrade test with an older host build.
+ * `--ez listonly true` only lists: "LIST n=..." on success, "LIST_ERROR ..." when the engine
+ * could not be asked (used after killing / freezing the engine server). Only uses Engine API
+ * that every tested host version has (0.1.1+), because older hosts are built with this file.
  */
 class SmokeActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -17,6 +20,19 @@ class SmokeActivity : Activity() {
         val pkg = intent.getStringExtra("pkg") ?: "com.velora.mcsmoke"
         val forceAdd = intent.getBooleanExtra("add", false)
         Log.i(TAG, "HOST_STARTED target=${applicationInfo.targetSdkVersion} initError=${MultiCloneApp.initError}")
+        if (intent.getBooleanExtra("listonly", false)) {
+            val t0 = android.os.SystemClock.elapsedRealtime()
+            Engine.run({ Engine.listClones(applicationContext) }) { result ->
+                val ms = android.os.SystemClock.elapsedRealtime() - t0
+                result.onSuccess { l ->
+                    Log.i(TAG, "LIST n=${l.size} " + l.joinToString(",") { "${it.packageName}@${it.slot}" } + " ms=$ms")
+                }.onFailure { e ->
+                    Log.i(TAG, "LIST_ERROR ms=$ms ${e.javaClass.simpleName}: ${e.message}")
+                }
+                finish()
+            }
+            return
+        }
         Engine.run({
             val before = Engine.listClones(applicationContext)
             Log.i(TAG, "LIST n=${before.size} " + before.joinToString(",") { "${it.packageName}@${it.slot}" })

@@ -21,6 +21,12 @@ Changes made to the engine in this repository:
 - v0.2.0: LogSender upload code removed entirely; proxy service stubs declare
   foregroundServiceType="specialUse" and setServiceForeground reports that type (Android 14+
   rejects type 0 for apps targeting 34+).
+- v0.2.2: strict server queries (BUserManager.getUsersStrict, BPackageManager
+  getInstalledApplicationsStrict/isInstalledStrict) that throw EngineServerException instead of
+  answering "none" when the server process cannot be asked; BlackBoxCore.resetServiceConnections
+  (drops every cached server binder) and pokeServerProcess; BlackManager registry +
+  clearAllServiceCaches; HCallbackProxy also looks for LaunchActivityItem in
+  ClientTransaction.mTransactionItems and no longer logs lifecycle-only transactions as errors.
 
 Also bundled: AndroidHiddenApiBypass by LSPosed (https://github.com/LSPosed/AndroidHiddenApiBypass,
 Apache-2.0).

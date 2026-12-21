@@ -1,0 +1,187 @@
+package com.velora.multiclone
+
+import android.app.Service
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.os.Binder
+import android.os.Build
+import android.os.IBinder
+import android.os.Process
+import android.os.SystemClock
+import android.util.Log
+import java.io.File
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import top.niunaijun.blackbox.BlackBoxCore
+
+/**
+ * Keeps the engine server process (":black") reachable and recovers it when it is not.
+ *
+ * Why (0.2.1 report, Samsung Android 17): ":black" only ever hosted a content provider that
+ * the other processes call briefly, so Android ranked it as an empty cached process even while
+ * the app or a copy was on screen. It then stopped answering binder calls (FAILED_TRANSACTION
+ * while still alive), was later killed, and the main screen showed "no copies"; a copy left
+ * running without its server got a second process for the same app (stop/reopen loop).
+ *
+ * - The main process and every copy process (":pN") bind [KeepAliveService], which runs in
+ *   ":black". A bound service takes its clients' importance, so ":black" stays as important as
+ *   whatever is on screen, and BIND_AUTO_CREATE makes Android restart it if it is killed.
+ * - The bind is made in attachBaseContext, before the engine installs its hooks (the engine
+ *   redirects bindService inside copy processes).
+ * - A copy process whose server died ends itself: the new server does not know it, and keeping
+ *   it alive is what produced two processes of the same copy.
+ * - [ensureServer] (main process, engine thread) checks the server with a real query and, when
+ *   it does not answer, drops cached binders, pokes the provider, and as a last resort restarts
+ *   ":black" (same Linux user, so killProcess is allowed). Copy data on disk is never touched.
+ */
+object EngineLink {
+    private const val TAG = "MultiCloneLink"
+    private const val SERVER_SUFFIX = ":black"
+
+    enum class Kind { MAIN, SERVER, COPY, OTHER }
+
+    @Volatile var kind: Kind = Kind.OTHER
+        private set
+    @Volatile private var bound = false
+    @Volatile private var connectedAt = 0L
+    @Volatile var lastRecovery: String? = null
+        private set
+
+    private val probe = Executors.newCachedThreadPool { r -> Thread(r, "multiclone-probe").apply { isDaemon = true } }
+
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            connectedAt = SystemClock.elapsedRealtime()
+            Log.i(TAG, "engine server connected (${kind})")
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) = serverGone("disconnected")
+
+        override fun onBindingDied(name: ComponentName?) = serverGone("binding died")
+    }
+
+    private fun serverGone(why: String) {
+        Log.w(TAG, "engine server $why (${kind})")
+        when (kind) {
+            Kind.COPY -> {
+                // The restarted server has no record of this process; a second process of the same
+                // copy would then be started over the same data. End this one instead.
+                CrashLog.note("copy process ${CrashLog.processName()} ended: engine server $why")
+                Process.killProcess(Process.myPid())
+            }
+            Kind.MAIN -> runCatching { BlackBoxCore.get().resetServiceConnections() }
+            else -> Unit
+        }
+    }
+
+    /** Call first thing in Application.attachBaseContext, before the engine starts. */
+    fun attach(base: Context) {
+        val name = processName(base)
+        kind = when {
+            name == base.packageName -> Kind.MAIN
+            name.endsWith(SERVER_SUFFIX) -> Kind.SERVER
+            name.startsWith(base.packageName + ":p") -> Kind.COPY
+            else -> Kind.OTHER
+        }
+        if (kind == Kind.MAIN || kind == Kind.COPY) bind(base)
+    }
+
+    private fun bind(context: Context) {
+        if (bound) return
+        bound = runCatching {
+            context.bindService(
+                Intent(context, KeepAliveService::class.java),
+                connection,
+                Context.BIND_AUTO_CREATE or Context.BIND_IMPORTANT,
+            )
+        }.onFailure { Log.w(TAG, "bind engine server failed", it) }.getOrDefault(false)
+        if (!bound) Log.w(TAG, "engine server bind refused (${kind})")
+    }
+
+    /**
+     * Main process, engine thread. Returns normally when the server answers a real query;
+     * otherwise recovers it or throws [Engine.EngineUnreachable]. Never deletes anything.
+     */
+    fun ensureServer() {
+        if (answers()) return
+        val steps = ArrayList<String>()
+        for (attempt in 1..4) {
+            runCatching { BlackBoxCore.get().resetServiceConnections() }
+            if (attempt == 3) {
+                val killed = killServer()
+                steps += "restart:black(pids=$killed)"
+                SystemClock.sleep(800)
+            }
+            val poked = withTimeout(6000) { BlackBoxCore.get().pokeServerProcess() } == true
+            steps += "poke=$poked"
+            SystemClock.sleep(300L * attempt)
+            if (answers()) {
+                lastRecovery = "engine server recovered after ${steps.joinToString(", ")}"
+                CrashLog.note(lastRecovery!!)
+                return
+            }
+        }
+        val msg = "engine server not answering after ${steps.joinToString(", ")}"
+        CrashLog.note(msg)
+        throw Engine.EngineUnreachable(msg)
+    }
+
+    /** One real read from the server (users list), bounded in time so a hung server cannot hang us. */
+    private fun answers(): Boolean {
+        val r = withTimeout(4000) { BlackBoxCore.get().getUsersStrict(); true }
+        return r == true
+    }
+
+    private fun <T> withTimeout(ms: Long, block: () -> T): T? {
+        val f = probe.submit(Callable { block() })
+        return try {
+            f.get(ms, TimeUnit.MILLISECONDS)
+        } catch (t: Throwable) {
+            Log.w(TAG, "server check failed: ${t.cause ?: t}")
+            f.cancel(true)
+            null
+        }
+    }
+
+    /** Kills this app's ":black" process(es) found in /proc. Only processes of our own Linux user. */
+    private fun killServer(): List<Int> {
+        val me = Process.myUid()
+        val want = MultiCloneApp.appContext.packageName + SERVER_SUFFIX
+        val killed = ArrayList<Int>()
+        File("/proc").listFiles()?.forEach { d ->
+            val pid = d.name.toIntOrNull() ?: return@forEach
+            val cmd = runCatching { File(d, "cmdline").readText().substringBefore('\u0000') }.getOrNull()
+            if (cmd == want && pid != Process.myPid() && uidOf(d) == me) {
+                Process.killProcess(pid)
+                killed += pid
+            }
+        }
+        Log.w(TAG, "restarted engine server, killed $killed")
+        return killed
+    }
+
+    private fun uidOf(procDir: File): Int? = runCatching {
+        procDir.resolve("status").readLines().first { it.startsWith("Uid:") }
+            .split(Regex("\\s+"))[1].toInt()
+    }.getOrNull()
+
+    private fun processName(base: Context): String {
+        if (Build.VERSION.SDK_INT >= 28) {
+            runCatching { android.app.Application.getProcessName() }.getOrNull()?.let { return it }
+        }
+        return runCatching { File("/proc/self/cmdline").readText().substringBefore('\u0000') }
+            .getOrNull() ?: base.packageName
+    }
+}
+
+/**
+ * Runs in the engine's ":black" process (see AndroidManifest). It does nothing itself: being
+ * bound by the main and copy processes is what keeps ":black" as important as they are.
+ */
+class KeepAliveService : Service() {
+    private val binder = Binder()
+    override fun onBind(intent: Intent?): IBinder = binder
+}

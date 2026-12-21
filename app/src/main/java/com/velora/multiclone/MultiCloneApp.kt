@@ -19,6 +19,9 @@ class MultiCloneApp : Application() {
         super.attachBaseContext(base)
         appContext = base
         CrashLog.init(base)
+        // Before the engine: bind its server process (see EngineLink) while bindService is still
+        // the platform's own (the engine hooks it in copy processes).
+        step("engineLink") { EngineLink.attach(base) }
         // Lift hidden-API restrictions for this process before the engine touches framework
         // internals. Works at any targetSdk (Unsafe-based), which lets the app target 34+.
         step("hiddenApiExemptions") {

@@ -23,6 +23,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var list: RecyclerView
     private lateinit var empty: TextView
     private lateinit var loading: View
+    private lateinit var listError: View
     private val adapter = CloneAdapter()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -32,6 +33,9 @@ class MainActivity : AppCompatActivity() {
         list = findViewById(R.id.list)
         empty = findViewById(R.id.empty)
         loading = findViewById(R.id.loading)
+        listError = findViewById(R.id.list_error)
+        findViewById<View>(R.id.list_retry).setOnClickListener { refresh() }
+        findViewById<View>(R.id.list_report).setOnClickListener { ReportDialog.open(this) }
         list.layoutManager = LinearLayoutManager(this)
         list.adapter = adapter
         findViewById<ExtendedFloatingActionButton>(R.id.add).setOnClickListener {
@@ -98,16 +102,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun refresh() {
         loading.visibility = View.VISIBLE
-        Engine.run({ Engine.listClones(applicationContext) }) { result ->
+        listError.visibility = View.GONE
+        Engine.read({ Engine.listClones(applicationContext) }) { result ->
             loading.visibility = View.GONE
             val clones = result.getOrElse {
-                if (MultiCloneApp.initError == null) {
-                    ReportDialog.showError(
-                        this, getString(R.string.error_title),
-                        getString(R.string.engine_error, ErrorReport.userMessage(it.message)),
-                    )
-                }
-                emptyList()
+                // The list could not be read: say so and offer a retry. Never show it as "no
+                // copies" — they are still there (0.2.1 showed an empty list here).
+                adapter.submit(emptyList())
+                empty.visibility = View.GONE
+                listError.visibility = View.VISIBLE
+                return@read
             }
             adapter.submit(clones)
             empty.visibility = if (clones.isEmpty()) View.VISIBLE else View.GONE

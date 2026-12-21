@@ -1,15 +1,16 @@
 name: Build
 
 # One pipeline: unit tests + emulator smoke (x86_64 emulators, KVM) gate the signed release APK.
-# The release job `needs:` the smoke job, so no APK artifact or GitHub pre-release is produced for
-# a commit whose emulator smoke did not pass (owner rule, see README "Release rule").
+# The release job `needs:` the smoke job, so no APK artifact is produced for a commit whose
+# emulator smoke did not pass (owner rule, see README "Release rule"). CI never creates a GitHub
+# release or tag: the signed APK is only a workflow artifact; publishing is the owner's decision.
 on:
   push:
     branches: [main, v0.2]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: build-${{ github.ref }}
@@ -97,12 +98,13 @@ jobs:
           cp app/build/outputs/apk/debug/MultiClone-*-debug.apk apks/host.apk
           cp smoketarget/build/outputs/apk/debug/smoketarget-debug.apk apks/probe.apk
           unzip -l apks/host.apk | grep '\.so$'
-      - name: Build previous hosts v0.1.1 and v0.2.0 (x86_64) for the upgrade test
+      - name: Build previous hosts v0.1.1, v0.2.0, v0.2.1 (x86_64) for the upgrade test
         run: |
           # Same engine/app code as those releases, built for x86_64 with this job's debug key so
           # the current debug build installs over them. Only the debug-only SmokeActivity is replaced
-          # with the current one. 0.1.1 = last working release, 0.2.0 = the broken one users have.
-          for TAG in v0.1.1 v0.2.0; do
+          # with the current one. 0.1.1 = last working release, 0.2.0 = the broken one, 0.2.1 = the
+          # one on the owner's phone (lost its list after the app was in the background).
+          for TAG in v0.1.1 v0.2.0 v0.2.1; do
             git fetch -q --depth=1 origin tag $TAG
             D="$RUNNER_TEMP/old-$TAG"
             git worktree add -q "$D" $TAG
@@ -114,7 +116,7 @@ jobs:
               cp "$GITHUB_WORKSPACE/Bcore/src/main/cpp/Dobby/x86_64/libdobby.a" Bcore/src/main/cpp/Dobby/x86_64/
               rm -rf app/src/debug && cp -r "$GITHUB_WORKSPACE/app/src/debug" app/src/debug
               chmod +x gradlew
-              ./gradlew --no-daemon :app:assembleDebug
+              ./gradlew --no-daemon :app:assembleDebug -PmcAbis=x86_64
               cp app/build/outputs/apk/debug/MultiClone-*-debug.apk "$GITHUB_WORKSPACE/apks/host-$TAG.apk" )
           done
           ls -l apks
@@ -128,11 +130,14 @@ jobs:
     name: Emulator smoke API ${{ matrix.api }}
     needs: smoke-build
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        api: [28, 34, 35, 36]
+        # Owner target: Android 13+ (API 33-37). Android 17's x86_64 google_apis image is
+        # published as "android-37.0" (system-images;android-37.0;google_apis;x86_64 with
+        # platforms;android-37.0), so that entry uses the dotted level for both.
+        api: ['33', '34', '35', '36', '37.0']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -209,19 +214,3 @@ jobs:
           name: MultiClone-apk
           path: ${{ steps.apk.outputs.path }}
           retention-days: 30
-
-      - name: Publish pre-release (once per version)
-        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v0.2'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          V=$(sed -n 's/.*versionName "\(.*\)".*/\1/p' app/build.gradle | head -1)
-          if gh release view "v$V" >/dev/null 2>&1; then
-            echo "Release v$V already exists; not touching it."
-          else
-            NOTES=docs/release-$V.md
-            [ -f "$NOTES" ] || NOTES=/dev/null
-            gh release create "v$V" "${{ steps.apk.outputs.path }}" \
-              --prerelease --target "$GITHUB_SHA" \
-              --title "چندتایی $V" --notes-file "$NOTES"
-          fi
