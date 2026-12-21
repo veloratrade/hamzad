@@ -77,6 +77,10 @@ jobs:
         run: |
           git clone -q https://github.com/jmpews/Dobby.git "$RUNNER_TEMP/dobby"
           cd "$RUNNER_TEMP/dobby" && git checkout -q "$DOBBY_COMMIT"
+          # This Dobby revision includes <android/log.h> inside a function; NDK 28 headers define
+          # inline functions there, so hoist the include to file scope.
+          sed -i '/#include <android\/log.h>/d' external/logging/logging.c
+          sed -i '1i #if defined(__ANDROID__)\n#include <android/log.h>\n#endif' external/logging/logging.c
           cmake -S . -B b \
             -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=x86_64 -DANDROID_PLATFORM=android-26 -DCMAKE_BUILD_TYPE=Release \
