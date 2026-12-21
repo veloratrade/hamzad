@@ -19,12 +19,31 @@ public class ProxyService extends Service {
     @Nullable
     @Override
     public IBinder onBind(Intent intent) {
-        return AppServiceDispatcher.get().onBind(intent);
+        // 0.2.5: a failure to create the copy's service fails this bind only (null binder),
+        // never the whole copy process ("Unable to bind to service ProxyService$P2", FATAL).
+        try {
+            return AppServiceDispatcher.get().onBind(intent);
+        } catch (Throwable t) {
+            android.util.Log.w(TAG, "onBind dispatch failed", t);
+            return null;
+        }
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        AppServiceDispatcher.get().onStartCommand(intent, flags, startId);
+        if (intent == null) {
+            // 0.2.5: restart of this stub after its process died; nothing to dispatch.
+            try {
+                stopSelf(startId);
+            } catch (Throwable ignored) {
+            }
+            return START_NOT_STICKY;
+        }
+        try {
+            AppServiceDispatcher.get().onStartCommand(intent, flags, startId);
+        } catch (Throwable t) {
+            android.util.Log.w(TAG, "onStartCommand dispatch failed", t);
+        }
         return START_NOT_STICKY;
     }
 

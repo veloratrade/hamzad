@@ -8,14 +8,10 @@ import top.niunaijun.blackbox.utils.Slog;
 public class AttributionSourceUtils {
     private static final String TAG = "AttributionSourceUtils";
 
+    // 0.2.4: an AttributionSource sent to the real system must name the host package: it is
+    // paired with the host uid, and the copy's package does not belong to that uid
+    // ("Package com.android.vending does not belong to 10490"). See HostIdentity.
     private static String getAttributionPackageName() {
-        try {
-            String appPackageName = BActivityThread.getAppPackageName();
-            if (appPackageName != null && !appPackageName.isEmpty()) {
-                return appPackageName;
-            }
-        } catch (Throwable ignored) {
-        }
         return BlackBoxCore.getHostPkg();
     }
 
@@ -52,6 +48,11 @@ public class AttributionSourceUtils {
     public static void fixAttributionSourceUid(Object attributionSource) {
         try {
             if (attributionSource == null) return;
+            if (HostIdentity.isAttributionObject(attributionSource)
+                    && HostIdentity.rewriteAttribution(attributionSource,
+                    BlackBoxCore.getHostPkg(), BlackBoxCore.getHostUid()) > 0) {
+                return;
+            }
             
             Class<?> attributionSourceClass = attributionSource.getClass();
             

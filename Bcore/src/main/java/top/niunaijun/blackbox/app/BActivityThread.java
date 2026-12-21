@@ -206,7 +206,24 @@ public class BActivityThread extends IBActivityThread.Stub {
         if (!BActivityThread.currentActivityThread().isInit()) {
             BActivityThread.currentActivityThread().bindApplication(serviceInfo.packageName, serviceInfo.processName);
         }
-        ClassLoader classLoader = BRLoadedApk.get(mBoundApplication.info).getClassLoader();
+        // 0.2.5 (phone report 0.2.4): the bind could arrive before the process was bound (NPE on
+        // AppBindData.info -> "Unable to bind to service", FATAL), or for another package than
+        // the one this process runs (Play Store services sent into the Google Play services
+        // process -> ClassNotFoundException with GMS's class loader). Both now fail only this
+        // service; the process and its other services keep running.
+        AppBindData bound = mBoundApplication;
+        if (bound == null || bound.info == null) {
+            Slog.w(TAG, "createService " + serviceInfo.name + ": process not bound yet, refusing");
+            return null;
+        }
+        String boundPkg = bound.appInfo != null ? bound.appInfo.packageName : null;
+        if (boundPkg != null && serviceInfo.packageName != null && !boundPkg.equals(serviceInfo.packageName)
+                && !top.niunaijun.blackbox.utils.ProcessGuard.sharesProcess(boundPkg, serviceInfo.packageName)) {
+            Slog.w(TAG, "createService " + serviceInfo.packageName + "/" + serviceInfo.name
+                    + " routed into the process of " + boundPkg + ", refusing");
+            return null;
+        }
+        ClassLoader classLoader = BRLoadedApk.get(bound.info).getClassLoader();
         Service service;
         try {
             service = (Service) classLoader.loadClass(serviceInfo.name).newInstance();
@@ -318,14 +335,14 @@ public class BActivityThread extends IBActivityThread.Stub {
             final ConditionVariable conditionVariable = new ConditionVariable();
             BlackBoxCore.get().getHandler().post(() -> {
                 
-                Object bindData = createBindApplicationData(packageName, processName);
+                // 0.2.4: the unused createBindApplicationData(...) call is gone: it fetched the whole PackageInfo (GET_PROVIDERS, ~372 KB for Google Play services) once more per process start and threw it away.
                 handleBindApplication(packageName, processName);
                 conditionVariable.open();
             });
             conditionVariable.block();
         } else {
             
-            Object bindData = createBindApplicationData(packageName, processName);
+            // 0.2.4: the unused createBindApplicationData(...) call is gone: it fetched the whole PackageInfo (GET_PROVIDERS, ~372 KB for Google Play services) once more per process start and threw it away.
             handleBindApplication(packageName, processName);
         }
     }
@@ -358,6 +375,9 @@ public class BActivityThread extends IBActivityThread.Stub {
     public synchronized void handleBindApplication(String packageName, String processName) {
         if (isInit())
             return;
+        // One line per copy process start (CI gms smoke: which package runs in which pid).
+        Log.i("MultiCloneProc", "BIND pkg=" + packageName + " process=" + processName
+                + " pid=" + android.os.Process.myPid() + " user=" + getUserId());
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             String webViewSuffix = getUserId() + ":" + packageName + ":" + processName;

@@ -1,0 +1,56 @@
+name: Urgent signed APK (owner request 2026-12-22, combined 0.2.5)
+
+# Owner's explicit request: a signed APK of fix/gms-attribution right away so the copies on the
+# phone come back, before the full emulator matrix (Build workflow) has finished on this commit.
+# Same release key as every release (cert SHA-256 checked below). No release, no tag.
+# 0.2.6: the interim 0.2.5 (0b35649) was delivered; the final APK comes from the emulator-gated
+# Build workflow only, so this one runs on manual dispatch alone.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    name: Signed release APK (urgent, not emulator-gated)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Decode signing key
+        env:
+          MC_KEYSTORE_B64: ${{ secrets.MC_KEYSTORE_B64 }}
+        run: |
+          test -n "$MC_KEYSTORE_B64" || { echo "MC_KEYSTORE_B64 secret missing"; exit 1; }
+          echo "$MC_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "MC_STORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+      - name: Build signed release APK
+        env:
+          MC_STORE_PASSWORD: ${{ secrets.MC_STORE_PASSWORD }}
+          MC_KEY_ALIAS: ${{ secrets.MC_KEY_ALIAS }}
+          MC_KEY_PASSWORD: ${{ secrets.MC_KEY_PASSWORD }}
+        run: ./gradlew --no-daemon --stacktrace :app:assembleRelease
+      - name: Verify signature (same key as the installed app)
+        id: apk
+        run: |
+          APK=$(ls app/build/outputs/apk/release/MultiClone-*.apk | head -1)
+          BT=$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)
+          "$ANDROID_HOME/build-tools/$BT/apksigner" verify --verbose --print-certs "$APK" | tee "$RUNNER_TEMP/certs.txt"
+          WANT=89b0f117cb275fa7bb164f7b223b084f32bc5d1ba90b68fb9cdeaf9ad10318fb
+          GOT=$(grep -m1 "certificate SHA-256 digest" "$RUNNER_TEMP/certs.txt" | awk '{print $NF}')
+          echo "signer SHA-256: $GOT"
+          test "$GOT" = "$WANT" || { echo "signing certificate mismatch (want $WANT)"; exit 1; }
+          "$ANDROID_HOME/build-tools/$BT/aapt2" dump badging "$APK" | grep -E "^package:|native-code" || true
+          ls -l "$APK"; sha256sum "$APK"
+          echo "path=$APK" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MultiClone-urgent-apk
+          path: ${{ steps.apk.outputs.path }}
+          retention-days: 30

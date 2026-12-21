@@ -31,6 +31,21 @@ public class ProxyServiceRecord {
     }
 
     public static ProxyServiceRecord create(Intent intent) {
+        // 0.2.5: Android restarts a stub service after its process died with a null Intent
+        // (phone report 0.2.4: NPE here, FATAL in the copy every ~6 s). An empty record makes
+        // the dispatcher drop the start instead of crashing the process.
+        if (intent == null) {
+            return new ProxyServiceRecord(null, null, null, 0, 0);
+        }
+        try {
+            return createUnchecked(intent);
+        } catch (RuntimeException e) {
+            // BadParcelableException / ClassNotFound in the extras of a stale intent
+            return new ProxyServiceRecord(null, null, null, 0, 0);
+        }
+    }
+
+    private static ProxyServiceRecord createUnchecked(Intent intent) {
         Intent target = intent.getParcelableExtra("_B_|_target_");
         ServiceInfo serviceInfo = intent.getParcelableExtra("_B_|_service_info_");
         int userId = intent.getIntExtra("_B_|_user_id_", 0);

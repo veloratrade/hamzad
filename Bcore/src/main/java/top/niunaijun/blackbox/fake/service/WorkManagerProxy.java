@@ -20,46 +20,17 @@ public class WorkManagerProxy extends ClassInvocationStub {
         super();
     }
 
+    /**
+     * 0.2.6 round 2 (phone log 0.2.5: "WorkManagerProxy ... ClassNotFoundException:
+     * androidx.work.WorkManager", warning). Harmless, proven by the code: inject() below is empty,
+     * so this injector never replaced anything, in any version; getWho() only looked
+     * WorkManager up with the HOST's class loader (where androidx.work never exists, hence the
+     * warning in every copy) and, had it found it, would have initialized the app's WorkManager
+     * with a default Configuration before the app could (an "already initialized" crash risk).
+     * It now does nothing: no lookup, no initialize, no log line.
+     */
     @Override
     protected Object getWho() {
-        try {
-            Context context = BActivityThread.getApplication();
-            if (context == null) {
-                context = BlackBoxCore.getContext();
-            }
-            if (context == null) {
-                return null;
-            }
-
-            Context appContext = context.getApplicationContext();
-            if (appContext != null) {
-                context = appContext;
-            }
-
-            Class<?> workManagerClass = Class.forName("androidx.work.WorkManager");
-            Method getInstanceMethod = workManagerClass.getMethod("getInstance", Context.class);
-            try {
-                return getInstanceMethod.invoke(null, context);
-            } catch (Throwable getInstanceError) {
-                // Common on virtual/isolated boots: WorkManager not initialized yet.
-                // Try a best-effort default initialize, then retry getInstance.
-                try {
-                    Class<?> configBuilderClass = Class.forName("androidx.work.Configuration$Builder");
-                    Object configBuilder = configBuilderClass.getConstructor().newInstance();
-                    Object config = configBuilderClass.getMethod("build").invoke(configBuilder);
-                    Class<?> configClass = Class.forName("androidx.work.Configuration");
-                    Method initializeMethod = workManagerClass.getMethod("initialize", Context.class, configClass);
-                    initializeMethod.invoke(null, context, config);
-                    return getInstanceMethod.invoke(null, context);
-                } catch (Throwable initError) {
-                    Slog.w(TAG, "Failed to initialize WorkManager (will fall back to null)", initError);
-                    Slog.w(TAG, "Original WorkManager#getInstance error", getInstanceError);
-                    return null;
-                }
-            }
-        } catch (Exception e) {
-            Slog.w(TAG, "Failed to get WorkManager instance", e);
-        }
         return null;
     }
 

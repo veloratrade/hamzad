@@ -75,6 +75,17 @@ public class NativeCore {
                 }
                 
                 
+                // 0.2.6 round 2: the actual caller of this call (by its pid), not the uid that
+                // started this process (HostIdentity.resolveHostCaller).
+                try {
+                    int caller = top.niunaijun.blackbox.utils.HostIdentity.currentHostCaller();
+                    if (caller > 0) {
+                        return caller;
+                    }
+                } catch (Throwable t) {
+                    Log.w(TAG, "caller lookup failed: " + t);
+                }
+
                 try {
                     int callingBUid = BlackBoxCore.getCallingBUid();
                     if (callingBUid > 0 && callingBUid < Process.LAST_APPLICATION_UID) {

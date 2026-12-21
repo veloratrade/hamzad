@@ -122,20 +122,91 @@ public class IActivityManagerProxy extends ClassInvocationStub {
             Slog.w(TAG, "ActivityManager invoke: SecurityException in " + methodName + ", returning safe default", e);
             
             
-            if (methodName.startsWith("set") || methodName.startsWith("update")) {
-                return null; 
-            } else if (methodName.startsWith("get") || methodName.startsWith("query")) {
-                return null; 
-            } else if (methodName.startsWith("start") || methodName.startsWith("bind")) {
-                return false; 
-            } else if (methodName.startsWith("stop") || methodName.startsWith("unbind")) {
-                return true; 
-            } else {
-                return null; 
+            // 0.2.5: the fallback always has the method's return type (0.2.4 returned null for
+            // getUidProcessState -> int unboxing NPE in GMS, crash loop every ~6 s).
+            if ("getUidProcessState".equals(methodName)) {
+                return 2; // ActivityManager.PROCESS_STATE_TOP: the copy's own uid is the host's
             }
+            Object fallback;
+            if (methodName.startsWith("start") || methodName.startsWith("bind")) {
+                fallback = false;
+            } else if (methodName.startsWith("stop") || methodName.startsWith("unbind")) {
+                fallback = true;
+            } else {
+                fallback = null;
+            }
+            return top.niunaijun.blackbox.utils.SafeReturn.coerce(method, fallback);
         } catch (Exception e) {
             Slog.e(TAG, "ActivityManager invoke: Unexpected error in " + method.getName(), e);
             return super.invoke(proxy, method, args);
+        }
+    }
+
+    /**
+     * 0.2.6 round 2: answered locally for a copy (HostIdentity.uidProcessState), the real system
+     * refuses it without PACKAGE_USAGE_STATS (phone log 0.2.5). Uids of real apps still go to
+     * the system; its SecurityException then means "unknown" (NONEXISTENT), never a crash.
+     */
+    @ProxyMethod("getUidProcessState")
+    public static class GetUidProcessState extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            int uid = args != null && args.length > 0 && args[0] instanceof Integer ? (Integer) args[0] : -1;
+            int host = BlackBoxCore.getHostUid();
+            if (BActivityThread.getAppConfig() != null
+                    && top.niunaijun.blackbox.utils.HostIdentity.isOwnSideUid(uid, host,
+                    top.niunaijun.blackbox.utils.HostIdentity.RUNTIME_UIDS)) {
+                int[][] procs = ourProcesses(who);
+                return top.niunaijun.blackbox.utils.HostIdentity.uidProcessState(uid, host,
+                        BActivityThread.getBAppId(), android.os.Process.myPid(), procs[0], procs[1],
+                        top.niunaijun.blackbox.utils.HostIdentity.ENGINE_PIDS);
+            }
+            try {
+                return method.invoke(who, args);
+            } catch (java.lang.reflect.InvocationTargetException e) {
+                if (e.getCause() instanceof SecurityException) {
+                    return top.niunaijun.blackbox.utils.HostIdentity.PROCESS_STATE_NONEXISTENT;
+                }
+                throw e.getCause() != null ? e.getCause() : e;
+            }
+        }
+
+        /** (pids, importances) of the host uid's processes, as the real system reports them to us. */
+        @SuppressWarnings("unchecked")
+        private static int[][] ourProcesses(Object realAm) {
+            try {
+                // the REAL IActivityManager (the hooked one lists the engine's virtual processes)
+                Object r = realAm.getClass().getMethod("getRunningAppProcesses").invoke(realAm);
+                java.util.List<ActivityManager.RunningAppProcessInfo> list =
+                        r instanceof java.util.List ? (java.util.List<ActivityManager.RunningAppProcessInfo>) r : null;
+                if (list != null) {
+                    int[] pids = new int[list.size()];
+                    int[] imp = new int[list.size()];
+                    for (int i = 0; i < list.size(); i++) {
+                        pids[i] = list.get(i).pid;
+                        imp[i] = list.get(i).importance;
+                    }
+                    return new int[][]{pids, imp};
+                }
+            } catch (Throwable ignored) {
+            }
+            // at least this process
+            ActivityManager.RunningAppProcessInfo me = new ActivityManager.RunningAppProcessInfo();
+            try {
+                ActivityManager.getMyMemoryState(me);
+            } catch (Throwable t) {
+                me.importance = ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND;
+            }
+            return new int[][]{{android.os.Process.myPid()}, {me.importance}};
+        }
+    }
+
+    /** 0.2.6 round 2: the host's Android user (needs INTERACT_ACROSS_USERS from the real system). */
+    @ProxyMethod("getCurrentUserId")
+    public static class GetCurrentUserId extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            return BlackBoxCore.getHostUid() / top.niunaijun.blackbox.core.system.user.BUserHandle.PER_USER_RANGE;
         }
     }
 
@@ -186,7 +257,8 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                 ProviderInfo openHostProviderInfo = BlackBoxCore.getPackageManager()
                         .resolveContentProvider((String) auth, GET_META_DATA);
                 if (openHostProviderInfo != null
-                        && AppSystemEnv.isOpenPackage(openHostProviderInfo.packageName)) {
+                        && (AppSystemEnv.isOpenPackage(openHostProviderInfo.packageName)
+                        || top.niunaijun.blackbox.utils.SystemProviders.isPhoneSystemProvider(openHostProviderInfo))) {
                     // Default Samsung Health behavior should not use the phone's Samsung Account
                     // app/provider. Allow it only when the per-app fallback toggle is enabled.
                     try {
@@ -211,7 +283,24 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                     return content;
                 }
 
-                if (auth.equals("settings")
+                // 0.2.5 (phone report 0.2.4): when Google Play services / Play Store / GSF are
+                // installed in this copy's slot, their providers (e.g. GMS's AppDoctorProvider)
+                // are the copy's own and must resolve inside the engine; sending them to the
+                // phone's real GMS failed ("Permission Denial: opening provider ... AppDoctor").
+                // Only a Google authority with no provider in the slot still goes to the phone.
+                boolean googleAuth = ((String) auth).contains("com.google.android.gms")
+                        || ((String) auth).contains("com.android.vending")
+                        || ((String) auth).contains("com.google.android.gsf")
+                        || auth.equals("com.google.android.gms.chimera");
+                boolean googleInSlot = false;
+                if (googleAuth) {
+                    try {
+                        googleInSlot = BlackBoxCore.getBPackageManager().resolveContentProvider(
+                                (String) auth, GET_META_DATA, BActivityThread.getUserId()) != null;
+                    } catch (Throwable ignored) {
+                    }
+                }
+                if (!googleInSlot && (auth.equals("settings")
                         || auth.equals("media")
                         || auth.equals("telephony")
                         || ((String) auth).contains("com.google.android.gms")
@@ -219,7 +308,7 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                         || ((String) auth).contains("com.google.android.gsf")
                         || auth.equals("com.google.android.gms.chimera")
                         || auth.equals("com.huawei.android.launcher.settings")
-                        || auth.equals("com.hihonor.android.launcher.settings")) {
+                        || auth.equals("com.hihonor.android.launcher.settings"))) {
                     content = method.invoke(who, args);
                     ContentProviderDelegate.update(content, (String) auth);
                     return content;
@@ -236,13 +325,21 @@ public class IActivityManagerProxy extends ClassInvocationStub {
 
                     
                     IBinder providerBinder = null;
+                    int targetCallerUid = -1;
                     if (BActivityThread.getAppPid() != -1) {
                         AppConfig appConfig = BlackBoxCore.getBActivityManager()
                                 .initProcess(
                                         providerInfo.packageName,
                                         providerInfo.processName,
                                         BActivityThread.getUserId());
+                        if (appConfig == null) {
+                            // provider's process could not start now (e.g. crash-loop backoff)
+                            return null;
+                        }
                         if (appConfig.bpid != BActivityThread.getAppPid()) {
+                            // 0.2.6 round 2: the provider's process now identifies each caller by
+                            // its pid (HostIdentity.resolveHostCaller), i.e. as OUR virtual uid.
+                            targetCallerUid = BActivityThread.getBAppId();
                             providerBinder = BlackBoxCore.getBActivityManager()
                                     .acquireContentProviderClient(providerInfo);
                         }
@@ -258,9 +355,9 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                             .field("provider")
                             .set(
                                     new ContentProviderStub()
-                                            .wrapper(
+                                            .wrapperForCopy(
                                                     BRContentProviderNative.get().asInterface(providerBinder),
-                                                    providerInfo.packageName));
+                                                    providerInfo.packageName, targetCallerUid));
                 }
 
                 return content;
@@ -450,6 +547,22 @@ public class IActivityManagerProxy extends ClassInvocationStub {
             if (intent == null) {
                 Slog.w(TAG, "BindServiceCommon: Intent is null, proceeding with original call");
                 return method.invoke(who, args);
+            }
+
+            // 0.2.6: the phone's AdServices (Privacy Sandbox) checks that the caller's package
+            // belongs to the caller's uid. A copy runs as the host uid with its own package, so
+            // every call failed ("Caller is not allowed to perform this operation on behalf of
+            // the given package", Google Play services in a copy, phone report 0.2.4), and the
+            // copy's ad data must not mix with the phone's anyway. A copy sees AdServices as
+            // not available (the bind fails), which apps and GMS already handle.
+            if (top.niunaijun.blackbox.utils.AdServicesGate.isAdServicesIntent(intent.getAction(),
+                    intent.getComponent() == null ? intent.getPackage() : intent.getComponent().getPackageName())
+                    && BActivityThread.getAppPackageName() != null) {
+                top.niunaijun.blackbox.utils.AdServicesGate.logRefusal(BActivityThread.getAppPackageName(), intent);
+                Class<?> rt = method.getReturnType();
+                if (rt == boolean.class || rt == Boolean.class) return false;
+                if (rt == long.class || rt == Long.class) return 0L;
+                return 0;
             }
 
             
