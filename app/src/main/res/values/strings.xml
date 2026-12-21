@@ -24,6 +24,13 @@
     <string name="launching">در حال باز کردن %1$s…</string>
     <string name="launch_failed">این نسخه باز نشد. چندتایی را کامل ببندید و دوباره امتحان کنید؛ بعضی بازی‌ها اجرا در محیط مجازی را نمی‌پذیرند.</string>
     <string name="clone_missing">این نسخه دیگر وجود ندارد.</string>
+    <string name="rename">تغییر نام</string>
+    <string name="rename_title">تغییر نام «%1$s»</string>
+    <string name="rename_label">نام نسخه</string>
+    <string name="rename_hint">خالی بگذارید تا نام پیش‌فرض «%1$s» برگردد.</string>
+    <string name="rename_save">ذخیره</string>
+    <string name="renamed">نام نسخه «%1$s» شد.</string>
+    <string name="rename_failed">نام ذخیره نشد: %1$s</string>
     <string name="delete_title">حذف «%1$s»؟</string>
     <string name="delete_message">همه‌ی داده‌ها و حساب این نسخه پاک می‌شود و قابل برگشت نیست. برنامه‌ی اصلی و نسخه‌های دیگر دست نمی‌خورند.</string>
     <string name="deleted">«%1$s» حذف شد.</string>

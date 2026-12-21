@@ -130,6 +130,20 @@ public final class AppInstrumentation extends BaseInstrumentationDelegate implem
             activity.getTheme().applyStyle(info.theme, true);
         }
         ActivityManagerCompat.setActivityOrientation(activity, info.screenOrientation);
+        applyCloneLabel(activity);
+    }
+
+    /** Recents shows the name the user gave this copy («تغییر نام»), when there is one. */
+    private void applyCloneLabel(Activity activity) {
+        try {
+            String label = top.niunaijun.blackbox.core.CloneLabels.get(
+                    BActivityThread.getAppPackageName(), BActivityThread.getUserId());
+            if (label != null) {
+                activity.setTaskDescription(new android.app.ActivityManager.TaskDescription(label));
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "clone label: " + t);
+        }
     }
 
     private void logActivityDataPath(Activity activity) {

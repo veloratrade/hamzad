@@ -15,7 +15,12 @@
 #              asked while frozen: must still list (recovery restarts :black)          (gate*)
 #              (*SKIP where am freeze is missing). Same test on 0.2.1 as v021freeze (info).
 #   fresh    : on the upgraded host, add a new copy and launch it (own empty data)      (gate)
+#   rename   : rename the old copy, shortcut relabelled, name kept over a host restart and
+#              reinstall and shown on the main screen, empty name restores the default    (gate)
 #   clean    : uninstall, install the current host fresh, clone + launch                (gate)
+#   upgrade/fresh/clean also gate that the copy sees the image's Google Play services
+#   (com.google.android.gms, same signing certificate as for the probe run as a normal app).
+#   GoogleApiAvailability == SUCCESS is proven on Google Play images by .github/gms-smoke.sh.
 # A launch passes when the probe logs TARGET_STARTED and the pid it logs is a live process of
 # the host's Linux user (the copy runs inside MultiClone, not as the separately installed
 # probe). Data check: the probe keeps a run counter in its own files dir (runs=N); every launch
@@ -33,6 +38,14 @@ adb shell getprop ro.build.version.release | tee $OUT/release.txt
 # Bigger log buffer: a crash-looping copy can otherwise push the MCSMOKE lines out of a phase's log.
 adb logcat -G 16M || true
 adb install -r apks/probe.apk 2>&1 | tee $OUT/install.txt
+# The probe as a normal app: the phone's own Google Play services signature (gms gate below).
+adb logcat -c
+timeout 30 adb shell am start -n $PKG/.ProbeActivity >/dev/null 2>&1
+for i in $(seq 1 12); do sleep 5; timeout 30 adb logcat -d -s MCSMOKE:I | grep -q TARGET_STARTED && break; done
+timeout 90 adb logcat -d -v threadtime > $OUT/native-logcat.txt
+N_GSIG=$(grep "MCSMOKE.*TARGET_STARTED" $OUT/native-logcat.txt | tail -1 | grep -oE " gmsSig=[^ ]*" | cut -d= -f2)
+echo "native probe: $(grep -oE 'gms=[^ ]* .*' $OUT/native-logcat.txt | grep -oE '(gms|gmsAvail|gmsSig|vendingSig)=[^ ]*' | tr '\n' ' ')" | tee -a $OUT/result.txt
+timeout 30 adb shell am force-stop $PKG
 
 host_info() { timeout 60 adb shell dumpsys package $HOST | grep -E "targetSdk|versionName|versionCode" | head -3 | tr -s ' ' | tee -a $OUT/host.txt; }
 CUR_VER=$(sed -n 's/.*versionName "\(.*\)".*/\1/p' app/build.gradle | head -1)
@@ -172,6 +185,17 @@ run_phase() {
   fi
 }
 
+# gms_seen <phase> : the copy sees the phone's Google Play services (same signature); 0.2.2 and
+# older never installed it into a copy's slot (gms=missing). Sets GMS_OK.
+gms_seen() {
+  local g s; g=$(probe_field $1 gms); s=$(probe_field $1 gmsSig)
+  echo "$1 (gms) copy gms=${g:-none} gmsSig=${s:-none} gmsAvail=$(probe_field $1 gmsAvail) phone gmsSig=${N_GSIG:-none} $(grep -oE 'GMSAFTER.*' $OUT/$1-logcat.txt | tail -1)" | tee -a $OUT/result.txt
+  GMS_OK=1
+  if [ -n "${N_GSIG:-}" ] && [ "$N_GSIG" != missing ]; then
+    [ -n "$g" ] && [ "$g" != missing ] && [ "$s" = "$N_GSIG" ] || GMS_OK=0
+  fi
+}
+
 verdict() { # verdict <name> <ok>
   if [ "$2" = 1 ]; then res "$1 PASS"; else res "$1 FAIL"; RESULT=1; fi
 }
@@ -240,6 +264,7 @@ else res "v021freeze (info) SKIP: am freeze not available on API $SDK"; fi
 install_host apks/host.apk "$CUR_VER"
 run_phase upgrade
 check_old_copy upgrade
+gms_seen upgrade; [ $GMS_OK = 1 ] || { echo "upgraded copy does not see Google Play services"; CHECK_OK=0; }
 verdict upgrade $CHECK_OK
 
 # ---- bgwait: background long enough to be cached/frozen, then reopen
@@ -297,7 +322,47 @@ run_phase fresh --ez add true
 OK=$PHASE_OK
 grep -qE "MCSMOKE.*ADD created=\[[0-9]" $OUT/fresh-logcat.txt || { echo "no copy created"; OK=0; }
 [ "$(probe_field fresh runs)" = 1 ] || { echo "new copy does not have its own data (runs=$(probe_field fresh runs), expected 1)"; OK=0; }
+gms_seen fresh; [ $GMS_OK = 1 ] || { echo "fresh copy does not see Google Play services"; OK=0; }
 verdict fresh $OK
+
+# ---- rename: «تغییر نام» on the old copy, its shortcut relabelled, the name survives a host
+# restart and reinstall (upgrade), shows on the main screen; empty name = default again
+names() { # names <tag> [am args...] : RenameSmokeActivity, waits for its NAMES line
+  local tag=$1; shift
+  adb logcat -c
+  timeout 30 adb shell am start -n $HOST/.RenameSmokeActivity --es pkg $PKG "$@" >/dev/null 2>&1
+  for i in $(seq 1 30); do sleep 2; timeout 30 adb logcat -d -s MCSMOKE:I | grep -qE "NAMES" && break; done
+  timeout 90 adb logcat -d -v threadtime > $OUT/$tag-logcat.txt
+  grep MCSMOKE $OUT/$tag-logcat.txt | sed 's/^.*MCSMOKE *: //'
+}
+shortcut_dump() { timeout 60 adb shell dumpsys shortcut 2>/dev/null | tr -d '\r' | grep -E "clone:$PKG" > $OUT/$1-shortcut.txt; cat $OUT/$1-shortcut.txt | cut -c1-400; }
+echo "======== phase rename"
+RN=MCWork
+OK=1
+names rename --ez shortcut true --es name $RN
+grep -qE "MCSMOKE.*NAMES .*$PKG@[0-9]+=\[$RN\]" $OUT/rename-logcat.txt || { echo "rename: list does not show $RN"; OK=0; }
+shortcut_dump rename
+grep -q "$RN" $OUT/rename-shortcut.txt || { echo "rename: shortcut label not updated"; OK=0; }
+timeout 30 adb shell am force-stop $HOST
+install_host apks/host.apk "$CUR_VER"
+names renamekept
+grep -qE "MCSMOKE.*NAMES .*$PKG@[0-9]+=\[$RN\]" $OUT/renamekept-logcat.txt || { echo "rename: name lost after restart/reinstall"; OK=0; }
+timeout 60 adb shell am start -W -n $HOST/.MainActivity >/dev/null 2>&1; sleep 8
+ui_dump $OUT/renamekept-ui.xml
+grep -q "text=\"$RN\"" $OUT/renamekept-ui.xml || { echo "rename: main screen does not show $RN"; OK=0; }
+# recents label of the renamed copy (info)
+adb logcat -c
+timeout 30 adb shell am start -n $HOST/.SmokeActivity --es pkg $PKG >/dev/null 2>&1
+for i in $(seq 1 24); do sleep 5; timeout 30 adb logcat -d -s MCSMOKE:I | grep -q TARGET_STARTED && break; done
+sleep 2
+timeout 60 adb shell dumpsys activity recents 2>/dev/null | tr -d '\r' > $OUT/rename-recents.txt
+res "rename (info) recents label: $(grep -c "$RN" $OUT/rename-recents.txt) line(s) with $RN"
+names renamereset --es name "''"
+grep -qE "MCSMOKE.*NAMES .*$PKG@[0-9]+=\[$RN\]" $OUT/renamereset-logcat.txt && { echo "rename: empty name did not restore the default"; OK=0; }
+grep -qE "MCSMOKE.*RENAMED .*to=\[MC Smoke " $OUT/renamereset-logcat.txt || { echo "rename: default name not back"; OK=0; }
+shortcut_dump renamereset
+grep -q "$RN" $OUT/renamereset-shortcut.txt && { echo "rename: shortcut still shows $RN"; OK=0; }
+verdict rename $OK
 
 # ---- clean install of the current host
 timeout 120 adb uninstall $HOST >/dev/null 2>&1 || true
@@ -306,6 +371,7 @@ run_phase clean
 OK=$PHASE_OK
 grep -qE "MCSMOKE.*ADD created=\[[0-9]" $OUT/clean-logcat.txt || { echo "no copy created"; OK=0; }
 [ "$(probe_field clean runs)" = 1 ] || { echo "clean install copy has stale data (runs=$(probe_field clean runs), expected 1)"; OK=0; }
+gms_seen clean; [ $GMS_OK = 1 ] || { echo "clean copy does not see Google Play services"; OK=0; }
 verdict clean $OK
 
 echo "======== results (API $SDK)"; cat $OUT/result.txt

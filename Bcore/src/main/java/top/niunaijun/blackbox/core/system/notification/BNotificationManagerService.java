@@ -186,6 +186,16 @@ public class BNotificationManagerService extends IBNotificationManagerService.St
                 notificationOContext._set_mGroupKey(blackGroupId);
             }
         }
+        // Copies post as the host app: show the name the user gave this copy («تغییر نام»)
+        // as the notification's sub-text, unless the app set one itself.
+        try {
+            String label = top.niunaijun.blackbox.core.CloneLabels.get(processByPid.getPackageName(), userId);
+            if (label != null && notification.extras != null
+                    && notification.extras.getCharSequence(Notification.EXTRA_SUB_TEXT) == null) {
+                notification.extras.putCharSequence(Notification.EXTRA_SUB_TEXT, label);
+            }
+        } catch (Throwable ignored) {
+        }
         NotificationRecord notificationRecord = getNotificationRecord(processByPid.getPackageName(), userId);
         synchronized (notificationRecord.mIds) {
             notificationRecord.mIds.add(notificationId);

@@ -1,25 +1,66 @@
 package com.velora.multiclone.core
 
-/** One copy of an app inside the engine: package + virtual user slot. */
+/**
+ * One copy of an app inside the engine: package + virtual user slot.
+ * [customName] is the name the user gave it («تغییر نام»), null = the default «<app> <n>».
+ */
 data class Clone(
     val packageName: String,
     val slot: Int,
     val appLabel: String,
+    val customName: String? = null,
 ) {
     /** Number shown to the user: slot 0 is «۱». */
     val number: Int get() = slot + 1
 
-    val displayName: String get() = CloneNaming.label(appLabel, slot)
+    val displayName: String get() = CloneNaming.label(appLabel, slot, customName)
+
+    val shortcutLabel: String get() = CloneNaming.shortcutLabel(appLabel, slot, custom = customName)
 
     val shortcutId: String get() = ShortcutIds.of(packageName, slot)
 }
 
 object CloneNaming {
-    fun label(appLabel: String, slot: Int): String =
+    /** Longest name a user can give a copy. */
+    const val MAX_NAME = 40
+
+    /**
+     * A name typed in «تغییر نام» as stored: control/format characters dropped (except the
+     * zero-width non-joiner Persian needs), whitespace collapsed, trimmed, cut to [MAX_NAME].
+     * Null = empty = back to the default name.
+     */
+    fun normalize(input: String?): String? {
+        if (input == null) return null
+        val sb = StringBuilder()
+        for (ch in input) {
+            when {
+                ch == '\u200C' -> sb.append(ch)
+                ch.isWhitespace() -> sb.append(' ')
+                Character.getType(ch) == Character.CONTROL.toInt() ||
+                    Character.getType(ch) == Character.FORMAT.toInt() -> Unit
+                else -> sb.append(ch)
+            }
+        }
+        val clean = sb.toString().replace(Regex(" +"), " ").trim().trim('\u200C').trim()
+        if (clean.isEmpty()) return null
+        if (clean.length <= MAX_NAME) return clean
+        var cut = clean.take(MAX_NAME)
+        // Never leave half of a surrogate pair at the end.
+        if (cut.isNotEmpty() && Character.isHighSurrogate(cut.last())) cut = cut.dropLast(1)
+        return cut.trimEnd()
+    }
+
+    fun defaultLabel(appLabel: String, slot: Int): String =
         "${appLabel.trim().ifEmpty { "برنامه" }} ${PersianDigits.toPersian(slot + 1)}"
 
+    fun label(appLabel: String, slot: Int, custom: String? = null): String =
+        normalize(custom) ?: defaultLabel(appLabel, slot)
+
     /** Short label for a home-screen shortcut (launchers cut long labels). */
-    fun shortcutLabel(appLabel: String, slot: Int, maxChars: Int = 14): String {
+    fun shortcutLabel(appLabel: String, slot: Int, maxChars: Int = 14, custom: String? = null): String {
+        normalize(custom)?.let { name ->
+            return if (name.length > maxChars) name.take(maxChars - 1).trimEnd() + "…" else name
+        }
         val num = " " + PersianDigits.toPersian(slot + 1)
         val base = appLabel.trim().ifEmpty { "برنامه" }
         val room = (maxChars - num.length).coerceAtLeast(1)

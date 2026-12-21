@@ -47,7 +47,12 @@ class SmokeActivity : Activity() {
             val c: Clone = target ?: error("no copy of $pkg after add")
             val gms = runCatching { top.niunaijun.blackbox.BlackBoxCore.get().isInstallGms(c.slot) }.getOrNull()
             Log.i(TAG, "SLOT ${c.slot} gmsInSlot=$gms")
-            Engine.launch(applicationContext, c)
+            val launched = Engine.launch(applicationContext, c)
+            // Google packages in the copy's slot after the launch-time sync (gms smoke).
+            val after = listOf("com.google.android.gsf", "com.google.android.gms", "com.android.vending")
+                .filter { runCatching { top.niunaijun.blackbox.BlackBoxCore.get().isInstalled(it, c.slot) }.getOrDefault(false) }
+            Log.i(TAG, "GMSAFTER slot=${c.slot} inSlot=${after.joinToString(",")}")
+            launched
         }) { result ->
             Log.i(TAG, "LAUNCH result=${result.getOrNull()} error=${result.exceptionOrNull()?.let { CrashLog.stack(it) }}")
             finish()

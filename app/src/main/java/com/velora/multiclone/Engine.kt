@@ -9,12 +9,14 @@ import android.util.Log
 import com.velora.multiclone.core.AddReport
 import com.velora.multiclone.core.Clone
 import com.velora.multiclone.core.CloneList
+import com.velora.multiclone.core.CloneNaming
 import com.velora.multiclone.core.ClonePlanner
 import com.velora.multiclone.core.GmsPolicy
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import top.niunaijun.blackbox.BlackBoxCore
+import top.niunaijun.blackbox.core.CloneLabels
 import top.niunaijun.blackbox.core.EngineServerException
 import top.niunaijun.blackbox.core.GmsCore
 
@@ -109,7 +111,8 @@ object Engine {
                 // Google services installed into a slot for its copies are not copies themselves.
                 if (GmsPolicy.isGooglePackage(ai.packageName) ||
                     GmsCore.isGoogleAppOrService(ai.packageName)) continue
-                out += Clone(ai.packageName, user.id, appLabel(context, ai.packageName))
+                out += Clone(ai.packageName, user.id, appLabel(context, ai.packageName),
+                    CloneLabels.get(ai.packageName, user.id))
             }
         }
         return CloneList.sorted(out)
@@ -129,6 +132,8 @@ object Engine {
                 val r = core().installPackageAsUser(pkg, slot)
                 if (r != null && r.success) {
                     created += slot
+                    // A new copy starts with the default name, even in a slot a renamed copy used.
+                    CloneLabels.clear(pkg, slot)
                     syncGoogleServices(context, slot)
                 } else failed[slot] = r?.msg ?: "نامشخص"
             } catch (t: Throwable) {
@@ -138,29 +143,55 @@ object Engine {
         return AddReport(label, created, failed, plan.skipped)
     }
 
-    /** Applies «سرویس‌های گوگل در نسخه‌ها» to [slot]; never throws (a copy still launches). */
-    fun syncGoogleServices(context: Context, slot: Int) {
+    /**
+     * Applies «سرویس‌های گوگل در نسخه‌ها» to [slot]; never throws (a copy still launches).
+     * What to install or remove is decided only by [GmsPolicy.plan]; each package is installed on
+     * its own, and a failed optional one never undoes the others (0.2.2 and older rolled back
+     * Google Play services whenever any of ~16 Google packages failed, so copies never had it).
+     * Returns whether the slot has Google Play services afterwards.
+     */
+    fun syncGoogleServices(context: Context, slot: Int): Boolean {
         try {
             val enabled = Settings.googleServices(context)
-            val phoneHasGms = runCatching { core().isSupportGms }.getOrDefault(false)
-            val installed = runCatching { core().isInstallGms(slot) }.getOrDefault(false)
-            when (GmsPolicy.decide(enabled, phoneHasGms, installed)) {
-                GmsPolicy.Action.INSTALL -> {
-                    val r = core().installGms(slot)
-                    if (r == null || !r.success) {
-                        CrashLog.note("Google services not installed in slot $slot: ${r?.msg}")
-                    } else Log.i(TAG, "Google services installed in slot $slot")
-                }
-                GmsPolicy.Action.REMOVE -> {
-                    core().uninstallGms(slot)
-                    Log.i(TAG, "Google services removed from slot $slot")
-                }
-                GmsPolicy.Action.NONE -> Unit
+            val onPhone = GmsPolicy.GOOGLE_PACKAGES.filter { phoneHas(context, it) }.toSet()
+            val before = googleInSlot(slot)
+            val plan = GmsPolicy.plan(enabled, onPhone, before)
+            if (plan.removeAll) {
+                core().uninstallGms(slot)
+                Log.i(TAG, "GMS slot $slot: removed (setting off)")
+                return false
             }
+            val failed = LinkedHashMap<String, String>()
+            for (pkg in plan.install) {
+                val r = runCatching { core().installPackageAsUser(pkg, slot) }
+                val res = r.getOrNull()
+                if (res == null || !res.success) {
+                    failed[pkg] = res?.msg?.replace('\n', ' ') ?: r.exceptionOrNull()?.let { "${it.javaClass.simpleName}: ${it.message}" } ?: "?"
+                }
+            }
+            val after = if (plan.isNoop) before else googleInSlot(slot)
+            val has = GmsPolicy.hasGms(after)
+            if (!plan.isNoop || !has) {
+                Log.i(TAG, "GMS slot $slot: enabled=$enabled onPhone=$onPhone before=$before " +
+                    "installed=${plan.install - failed.keys} failed=$failed inSlot=$after hasGms=$has")
+            }
+            for ((pkg, msg) in failed) CrashLog.note("Google package $pkg not installed in slot $slot: $msg")
+            return has
         } catch (t: Throwable) {
             CrashLog.record("syncGoogleServices($slot)", t)
+            return false
         }
     }
+
+    private fun phoneHas(context: Context, pkg: String): Boolean = try {
+        context.packageManager.getApplicationInfo(pkg, 0).enabled
+    } catch (_: PackageManager.NameNotFoundException) {
+        false
+    }
+
+    /** Google packages (of [GmsPolicy.GOOGLE_PACKAGES]) installed in [slot]. */
+    private fun googleInSlot(slot: Int): Set<String> =
+        GmsPolicy.GOOGLE_PACKAGES.filter { runCatching { core().isInstalled(it, slot) }.getOrDefault(false) }.toSet()
 
     /** Opens a copy. Returns false when the engine reports it could not. Call on the engine thread. */
     fun launch(context: Context, clone: Clone): Boolean {
@@ -168,9 +199,20 @@ object Engine {
         return core().launchApk(clone.packageName, clone.slot)
     }
 
+    /**
+     * «تغییر نام»: stores the copy's name ([input] empty = back to the default) and returns the
+     * copy as the list will show it. Throws when the name could not be saved.
+     */
+    fun rename(clone: Clone, input: String?): Clone {
+        val name = CloneNaming.normalize(input)
+        check(CloneLabels.set(clone.packageName, clone.slot, name)) { "could not save the name" }
+        return clone.copy(customName = name)
+    }
+
     fun delete(context: Context, clone: Clone) {
         runCatching { core().stopPackage(clone.packageName, clone.slot) }
         core().uninstallPackageAsUser(clone.packageName, clone.slot)
+        CloneLabels.clear(clone.packageName, clone.slot)
         // Unknown (server error after the uninstall): keep Google services rather than guess.
         val left = runCatching { listClones(context) }.getOrNull()?.count { it.slot == clone.slot } ?: return
         if (GmsPolicy.removeAfterDelete(left)) {

@@ -12,7 +12,6 @@ import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import com.velora.multiclone.core.Clone
-import com.velora.multiclone.core.CloneNaming
 import com.velora.multiclone.core.PersianDigits
 
 /** Pinned home-screen shortcuts, one per clone, with the copy number drawn on the icon. */
@@ -24,6 +23,11 @@ object Shortcuts {
 
     fun request(context: Context, clone: Clone): Boolean {
         if (!supported(context)) return false
+        return ShortcutManagerCompat.requestPinShortcut(context, info(context, clone), null)
+    }
+
+    /** The shortcut of [clone] as it should look now (its name, its numbered icon). */
+    fun info(context: Context, clone: Clone): ShortcutInfoCompat {
         val intent = Intent(context, LaunchCloneActivity::class.java)
             .setAction(Intent.ACTION_VIEW)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -32,15 +36,22 @@ object Shortcuts {
         val icon = runCatching {
             badgedIcon(context.packageManager.getApplicationIcon(clone.packageName), clone.number)
         }.getOrNull()
-        val info = ShortcutInfoCompat.Builder(context, clone.shortcutId)
-            .setShortLabel(CloneNaming.shortcutLabel(clone.appLabel, clone.slot))
+        return ShortcutInfoCompat.Builder(context, clone.shortcutId)
+            .setShortLabel(clone.shortcutLabel)
             .setLongLabel(clone.displayName)
             .setIntent(intent)
             .setIcon(icon?.let { IconCompat.createWithBitmap(it) }
                 ?: IconCompat.createWithResource(context, R.mipmap.ic_launcher))
             .build()
-        return ShortcutManagerCompat.requestPinShortcut(context, info, null)
     }
+
+    /**
+     * After «تغییر نام»: relabels the copy's shortcut on the home screen if it was pinned (the
+     * launcher ignores the call when there is none). Never throws.
+     */
+    fun update(context: Context, clone: Clone): Boolean = runCatching {
+        ShortcutManagerCompat.updateShortcuts(context, listOf(info(context, clone)))
+    }.getOrDefault(false)
 
     fun remove(context: Context, clone: Clone) {
         runCatching {

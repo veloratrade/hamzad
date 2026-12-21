@@ -17,6 +17,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
 import com.velora.multiclone.core.Clone
+import com.velora.multiclone.core.CloneNaming
 import com.velora.multiclone.core.ErrorReport
 
 class MainActivity : AppCompatActivity() {
@@ -143,6 +144,38 @@ class MainActivity : AppCompatActivity() {
         ).show()
     }
 
+    /** «تغییر نام»: long-press a copy. Empty = back to the default name. */
+    private fun rename(clone: Clone) {
+        val view = layoutInflater.inflate(R.layout.dialog_rename, null)
+        val field = view.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.name)
+        val layout = view.findViewById<com.google.android.material.textfield.TextInputLayout>(R.id.name_layout)
+        val defaultName = CloneNaming.defaultLabel(clone.appLabel, clone.slot)
+        layout.helperText = getString(R.string.rename_hint, defaultName)
+        layout.placeholderText = defaultName
+        field.setText(clone.customName ?: "")
+        field.setSelection(field.text?.length ?: 0)
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.rename_title, clone.displayName))
+            .setView(view)
+            .setPositiveButton(R.string.rename_save) { _, _ ->
+                val input = field.text?.toString()
+                Engine.run({
+                    val renamed = Engine.rename(clone, input)
+                    Shortcuts.update(applicationContext, renamed)
+                    renamed
+                }) { result ->
+                    result.onSuccess {
+                        Toast.makeText(this, getString(R.string.renamed, it.displayName), Toast.LENGTH_SHORT).show()
+                    }.onFailure {
+                        Toast.makeText(this, getString(R.string.rename_failed, it.message ?: ""), Toast.LENGTH_LONG).show()
+                    }
+                    refresh()
+                }
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
     private fun confirmDelete(clone: Clone) {
         AlertDialog.Builder(this)
             .setTitle(getString(R.string.delete_title, clone.displayName))
@@ -196,6 +229,7 @@ class MainActivity : AppCompatActivity() {
                     .getOrElse { getDrawable(R.mipmap.ic_launcher) }
             )
             h.itemView.setOnClickListener { launch(clone) }
+            h.itemView.setOnLongClickListener { rename(clone); true }
             h.launch.setOnClickListener { launch(clone) }
             h.shortcut.setOnClickListener { addShortcut(clone) }
             h.delete.setOnClickListener { confirmDelete(clone) }

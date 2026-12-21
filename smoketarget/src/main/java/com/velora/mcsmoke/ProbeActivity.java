@@ -9,10 +9,13 @@ import android.os.Process;
 import android.util.Log;
 import android.widget.TextView;
 
+import com.google.android.gms.common.GoogleApiAvailability;
+
 import java.io.File;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.security.MessageDigest;
 import java.util.Arrays;
 
 public class ProbeActivity extends Activity {
@@ -34,6 +37,15 @@ public class ProbeActivity extends Activity {
         PackageManager pm = getPackageManager();
         sb.append(" gms=").append(version(pm, "com.google.android.gms"));
         sb.append(" vending=").append(version(pm, "com.android.vending"));
+        // What an app like Hark checks before it runs: Google Play services + Play Store present,
+        // Google-signed, same signature (0 = SUCCESS, 1 = SERVICE_MISSING, 9 = SERVICE_INVALID).
+        try {
+            sb.append(" gmsAvail=").append(GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(this));
+        } catch (Throwable t) {
+            sb.append(" gmsAvail=ERR:").append(t.getClass().getSimpleName());
+        }
+        sb.append(" gmsSig=").append(signature(pm, "com.google.android.gms"));
+        sb.append(" vendingSig=").append(signature(pm, "com.android.vending"));
         try {
             PackageInfo self = pm.getPackageInfo(getPackageName(), 0);
             sb.append(" splitNames=").append(Arrays.toString(self.splitNames));
@@ -78,6 +90,23 @@ public class ProbeActivity extends Activity {
         } catch (Throwable t) {
             Log.w(TAG, "runs counter failed", t);
             return -1;
+        }
+    }
+
+    /** First 16 hex chars of SHA-256 of the package's first signing certificate. */
+    @SuppressWarnings("deprecation")
+    private static String signature(PackageManager pm, String pkg) {
+        try {
+            PackageInfo pi = pm.getPackageInfo(pkg, PackageManager.GET_SIGNATURES);
+            if (pi.signatures == null || pi.signatures.length == 0 || pi.signatures[0] == null) return "none";
+            byte[] d = MessageDigest.getInstance("SHA-256").digest(pi.signatures[0].toByteArray());
+            StringBuilder h = new StringBuilder();
+            for (int i = 0; i < 8; i++) h.append(String.format("%02x", d[i]));
+            return h.toString();
+        } catch (PackageManager.NameNotFoundException e) {
+            return "missing";
+        } catch (Throwable t) {
+            return "ERR:" + t.getClass().getSimpleName();
         }
     }
 

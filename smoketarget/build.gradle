@@ -19,3 +19,8 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 }
+
+dependencies {
+    // The probe asks GoogleApiAvailability exactly like apps that need Google Play services.
+    implementation 'com.google.android.gms:play-services-base:18.5.0'
+}

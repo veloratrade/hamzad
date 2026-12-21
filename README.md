@@ -40,6 +40,24 @@ asked at once) → `freeze` (`am freeze --sticky` on `:black`, info) → `fresh`
 copy, own empty data) → `clean` (fresh install, clone + launch). Every host install must report
 `Success` and the expected versionName.
 
+Phase `rename` (0.2.3): rename the old copy, its shortcut is relabelled, the name survives a host
+restart + reinstall and shows on the main screen, an empty name restores the default.
+GMS smoke (0.2.3, `.github/gms-smoke.sh`, x86_64 **Google Play** images API 33–37): the probe run
+as a normal app must get `GoogleApiAvailability` SUCCESS; a copy made by 0.2.1 (info: shows the
+0.2.2 bug, SERVICE_MISSING), the same copy after upgrading to the current host, a relaunch, a new
+copy and a clean install must all get SUCCESS with the same GMS / Play Store signing certificate
+as the phone's.
+
+Google Play services in copies (0.2.3): `GmsPolicy.plan` (clonecore) is the only decision of
+which Google packages a slot gets — GSF, GMS, Play Store, each installed on its own; only a missing
+GMS counts as failure. 0.1.1–0.2.2 installed ~16 Google packages all-or-nothing and rolled GMS
+back whenever any of them failed, so copies never had Google Play services.
+
+Copy names (0.2.3): long-press a copy → «تغییر نام». Stored by `CloneLabels` (Bcore) in
+`blackbox/system/clone-names/<pkg>@<slot>`, removed with the copy; shown in the list, the
+shortcut (`ShortcutManagerCompat.updateShortcuts`), recents (task description) and as the sub-text
+of the copy's notifications.
+
 Engine server lifetime (0.2.2): the main and copy processes bind `KeepAliveService` (runs in
 `:black`) so Android ranks `:black` like its visible clients and restarts it if killed; the main
 process checks the server with a real query before every engine task and recovers it (fresh

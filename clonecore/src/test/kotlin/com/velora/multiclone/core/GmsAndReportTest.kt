@@ -6,23 +6,72 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GmsPolicyTest {
-    private val I = GmsPolicy.Action.INSTALL
-    private val R = GmsPolicy.Action.REMOVE
-    private val N = GmsPolicy.Action.NONE
+    private val GMS = GmsPolicy.GMS
+    private val GSF = GmsPolicy.GSF
+    private val PLAY = GmsPolicy.VENDING
+    private val ALL = setOf(GSF, GMS, PLAY)
 
-    @Test fun installsWhenOnAndMissing() = assertEquals(I, GmsPolicy.decide(true, true, false))
-    @Test fun nothingWhenAlreadyThere() = assertEquals(N, GmsPolicy.decide(true, true, true))
-    @Test fun nothingWhenPhoneHasNoGms() = assertEquals(N, GmsPolicy.decide(true, false, false))
-    @Test fun removesWhenTurnedOff() = assertEquals(R, GmsPolicy.decide(false, true, true))
-    @Test fun removesWhenOffEvenIfPhoneLostGms() = assertEquals(R, GmsPolicy.decide(false, false, true))
-    @Test fun offAndAbsentIsNothing() = assertEquals(N, GmsPolicy.decide(false, true, false))
+    private data class Row(
+        val name: String,
+        val enabled: Boolean,
+        val onPhone: Set<String>,
+        val inSlot: Set<String>,
+        val install: List<String>,
+        val removeAll: Boolean,
+    )
+
+    // One row per situation a slot can be in when a copy is made or launched.
+    private val table = listOf(
+        Row("new slot, phone with Play", true, ALL, emptySet(), listOf(GSF, GMS, PLAY), false),
+        Row("slot from 0.2.2 (all rolled back)", true, ALL, emptySet(), listOf(GSF, GMS, PLAY), false),
+        Row("everything already there", true, ALL, ALL, emptyList(), false),
+        Row("Play Store failed last time: retried", true, ALL, setOf(GSF, GMS), listOf(PLAY), false),
+        Row("GMS failed last time: retried", true, ALL, setOf(GSF, PLAY), listOf(GMS), false),
+        Row("phone without Play Store", true, setOf(GSF, GMS), emptySet(), listOf(GSF, GMS), false),
+        Row("phone without GSF", true, setOf(GMS, PLAY), emptySet(), listOf(GMS, PLAY), false),
+        Row("phone without GMS: nothing to give", true, setOf(GSF, PLAY), emptySet(), emptyList(), false),
+        Row("phone without any Google", true, emptySet(), emptySet(), emptyList(), false),
+        Row("setting off, slot has Google", false, ALL, ALL, emptyList(), true),
+        Row("setting off, phone lost GMS", false, emptySet(), setOf(GMS), emptyList(), true),
+        Row("setting off, only Play left", false, ALL, setOf(PLAY), emptyList(), true),
+        Row("setting off, slot clean", false, ALL, emptySet(), emptyList(), false),
+    )
+
+    @Test fun planTable() {
+        for (r in table) {
+            val p = GmsPolicy.plan(r.enabled, r.onPhone, r.inSlot)
+            assertEquals(r.name + ": install", r.install, p.install)
+            assertEquals(r.name + ": removeAll", r.removeAll, p.removeAll)
+        }
+    }
+
+    /** Never more than the three packages an app needs (0.2.2 tried ~16 all-or-nothing). */
+    @Test fun neverInstallsOtherGooglePackages() {
+        val phone = ALL + setOf("com.google.android.setupwizard", "com.google.android.partnersetup",
+            "com.google.android.backuptransport", "com.google.android.feedback")
+        assertEquals(listOf(GSF, GMS, PLAY), GmsPolicy.plan(true, phone, emptySet()).install)
+    }
+
+    @Test fun hasGmsTable() {
+        val rows = listOf(
+            ALL to true,
+            setOf(GMS) to true,                 // optional ones failed: still has Play services
+            setOf(GSF, GMS) to true,
+            setOf(GSF, PLAY) to false,          // GMS failed
+            emptySet<String>() to false,
+        )
+        for ((inSlot, want) in rows) assertEquals(inSlot.toString(), want, GmsPolicy.hasGms(inSlot))
+    }
+
     @Test fun googlePackagesRecognised() {
         assertTrue(GmsPolicy.isGooglePackage("com.google.android.gms"))
         assertTrue(GmsPolicy.isGooglePackage("com.android.vending"))
         assertTrue(GmsPolicy.isGooglePackage("com.google.android.gsf"))
         assertFalse(GmsPolicy.isGooglePackage("com.supercell.clashofclans"))
         assertFalse(GmsPolicy.isGooglePackage("com.google.android.youtube"))
+        assertFalse(GmsPolicy.isGooglePackage("com.hark.android"))
     }
+
     @Test fun freeSlotOnlyWhenEmpty() {
         assertTrue(GmsPolicy.removeAfterDelete(0))
         assertFalse(GmsPolicy.removeAfterDelete(1))
