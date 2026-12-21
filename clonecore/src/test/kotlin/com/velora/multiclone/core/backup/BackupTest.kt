@@ -17,8 +17,8 @@ import org.junit.Test
 
 class BackupTest {
     private fun manifest(clones: List<BackupManifest.Entry>, createdAt: Long = 1_766_000_000_000) = BackupManifest(
-        appVersionName = "0.2.6",
-        appVersionCode = 9,
+        appVersionName = "0.2.7",
+        appVersionCode = 10,
         createdAt = createdAt,
         device = BackupManifest.Device("samsung", "SM-A266B", 37, "inst-1"),
         kind = BackupManifest.KIND_MANUAL,

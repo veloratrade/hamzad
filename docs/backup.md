@@ -1,4 +1,4 @@
-# Backup & restore to Google Drive (0.2.6)
+# Backup & restore to Google Drive (0.2.7)
 
 ## User flow (nothing to configure)
 1. Menu → «پشتیبان‌گیری و بازیابی» → «ورود با گوگل» (Credential Manager / Sign in with Google: pick an account, no registration).

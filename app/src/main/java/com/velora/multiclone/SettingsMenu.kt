@@ -8,7 +8,7 @@ import android.widget.Toast
 
 /**
  * «تنظیمات» (⚙ on the main screen, the bottom bar of the copy detail): the options of 0.2.3's
- * overflow menu, unchanged — «سرویس‌های گوگل در نسخه‌ها», «گزارش خطا», «درباره»; 0.2.6 adds
+ * overflow menu, unchanged — «سرویس‌های گوگل در نسخه‌ها», «گزارش خطا», «درباره»; 0.2.7 adds
  * «پشتیبان‌گیری و بازیابی».
  */
 object SettingsMenu {
