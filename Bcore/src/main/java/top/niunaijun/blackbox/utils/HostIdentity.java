@@ -213,6 +213,24 @@ public final class HostIdentity {
      * identity. Cheap when there is none. Never throws.
      */
     public static void sanitizeAttributionArgs(Object[] args) {
+        sanitizeAttributionArgs(args, -1);
+    }
+
+    /**
+     * 0.2.6: the uid a call to ANOTHER copy's provider must carry. That provider runs in an
+     * engine stub process (host Linux uid) whose Binder.getCallingUid() hook (NativeCore) reports
+     * its process's callingBUid for every host-uid caller when that is an app uid; the
+     * AttributionSource read from the parcel is checked against exactly that value. Pure.
+     */
+    public static int copyProviderSourceUid(int targetCallingBUid, int hostUid) {
+        if (targetCallingBUid > 0 && targetCallingBUid < android.os.Process.LAST_APPLICATION_UID) {
+            return targetCallingBUid;
+        }
+        return hostUid;
+    }
+
+    /** Same as {@link #sanitizeAttributionArgs(Object[])}, with [uidOverride] (> 0) as the uid. */
+    public static void sanitizeAttributionArgs(Object[] args, int uidOverride) {
         if (args == null) return;
         String host = null;
         int uid = 0;
@@ -220,14 +238,14 @@ public final class HostIdentity {
             if (a == null) continue;
             try {
                 if (isAttributionObject(a) || (a instanceof Object[] && containsAttribution((Object[]) a))) {
-                    if (host == null) { host = hostPkg(); uid = hostUid(); }
+                    if (host == null) { host = hostPkg(); uid = uidOverride > 0 ? uidOverride : hostUid(); }
                     rewriteAttribution(a, host, uid);
                 } else if (a instanceof android.os.Bundle) {
                     android.os.Bundle b = (android.os.Bundle) a;
                     for (String k : b.keySet()) {
                         Object v = b.get(k);
                         if (isAttributionObject(v)) {
-                            if (host == null) { host = hostPkg(); uid = hostUid(); }
+                            if (host == null) { host = hostPkg(); uid = uidOverride > 0 ? uidOverride : hostUid(); }
                             rewriteAttribution(v, host, uid);
                         }
                     }

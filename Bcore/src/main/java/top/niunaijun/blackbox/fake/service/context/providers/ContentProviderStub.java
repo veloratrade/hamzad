@@ -20,12 +20,26 @@ public class ContentProviderStub extends ClassInvocationStub implements BContent
     public static final String TAG = "ContentProviderStub";
     private IInterface mBase;
     private String mAppPkg;
+    // 0.2.6: for a provider of ANOTHER copy (served by an engine stub process of the host uid),
+    // the uid that process's hooked Binder.getCallingUid() reports for us (its callingBUid).
+    // -1 = real provider of the phone.
+    private int mTargetCallerUid = -1;
 
     public IInterface wrapper(final IInterface contentProviderProxy, final String appPkg) {
         mBase = contentProviderProxy;
         mAppPkg = appPkg;
         injectHook();
         return (IInterface) getProxyInvocation();
+    }
+
+    /**
+     * Provider of another copy. Its process checks the AttributionSource we send against its
+     * hooked Binder.getCallingUid(), which is that process's callingBUid, not the host uid
+     * ("Calling uid: 10093 doesn't match source uid: 10490", phone report 0.2.4).
+     */
+    public IInterface wrapperForCopy(final IInterface contentProviderProxy, final String appPkg, int targetCallerUid) {
+        mTargetCallerUid = HostIdentity.copyProviderSourceUid(targetCallerUid, BlackBoxCore.getHostUid());
+        return wrapper(contentProviderProxy, appPkg);
     }
 
     @Override
@@ -63,6 +77,9 @@ public class ContentProviderStub extends ClassInvocationStub implements BContent
             replaceCallingPackageStringsForCall(args);
         }
         HostIdentity.sanitizeProviderCall(method, args);
+        if (mTargetCallerUid > 0) {
+            HostIdentity.sanitizeAttributionArgs(args, mTargetCallerUid);
+        }
         if ("call".equals(methodName)) {
             maybeLogSamsungAccountCall("before", args, null);
         }

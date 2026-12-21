@@ -245,4 +245,41 @@ public class HostIdentityTest {
         assertFalse(HostIdentity.looksLikePackage("content://x.y"));
         assertFalse(HostIdentity.looksLikePackage("a b.c"));
     }
+
+    @Test
+    public void copyProviderUidIsTargetsCallingUid() {
+        // the receiving stub process reports its callingBUid (an app uid) to AttributionSource
+        assertEquals(10093, HostIdentity.copyProviderSourceUid(10093, 10490));
+        // no usable callingBUid there: its hook falls back to the host uid
+        assertEquals(10490, HostIdentity.copyProviderSourceUid(-1, 10490));
+        assertEquals(10490, HostIdentity.copyProviderSourceUid(0, 10490));
+        assertEquals(10490, HostIdentity.copyProviderSourceUid(20000, 10490));
+    }
+
+    @Test
+    public void realSystemPackageFallback() {
+        HostIdentity.VirtualPackages none = p -> false;
+        // a system package of the phone that no copy carries: ask the real package manager
+        assertTrue(RealPackageFallback.mayAskReal("com.samsung.android.kgclient", HOST, none));
+        // never the host itself, Google packages (slot logic), virtual packages or junk
+        assertFalse(RealPackageFallback.mayAskReal(HOST, HOST, none));
+        assertFalse(RealPackageFallback.mayAskReal("com.google.android.gms", HOST, none));
+        assertFalse(RealPackageFallback.mayAskReal("com.android.vending", HOST, none));
+        assertFalse(RealPackageFallback.mayAskReal("com.example.cloned", HOST, p -> p.equals("com.example.cloned")));
+        assertFalse(RealPackageFallback.mayAskReal("x", HOST, none));
+        assertFalse(RealPackageFallback.mayAskReal(null, HOST, none));
+        // only system apps of the phone are shown, user apps stay hidden from copies
+        assertTrue(RealPackageFallback.isSystemApp(1));          // FLAG_SYSTEM
+        assertTrue(RealPackageFallback.isSystemApp(1 << 7));     // FLAG_UPDATED_SYSTEM_APP
+        assertFalse(RealPackageFallback.isSystemApp(0));
+    }
+
+    @Test
+    public void adServicesBindsAreRecognised() {
+        assertTrue(AdServicesGate.isAdServicesIntent("android.adservices.AD_SERVICES_COMMON_SERVICE", null));
+        assertTrue(AdServicesGate.isAdServicesIntent(null, "com.google.android.adservices.api"));
+        assertTrue(AdServicesGate.isAdServicesIntent(null, "com.google.android.ext.adservices.api"));
+        assertFalse(AdServicesGate.isAdServicesIntent("com.google.android.gms.measurement.START", "com.google.android.gms"));
+        assertFalse(AdServicesGate.isAdServicesIntent(null, null));
+    }
 }

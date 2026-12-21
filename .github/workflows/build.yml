@@ -109,7 +109,8 @@ jobs:
           # last release, 0.2.3 = main ffdf1ba (installed over 0.2.2 on the owner's phone: copies
           # no longer listed, GMS crashing in copies) -> gms smoke upgrade path 0.2.2 -> 0.2.3 -> current.
           # 0.2.4i = 3f36732, the interim 0.2.4 the owner installed (copies came back, then broke again).
-          for SPEC in v0.1.1:v0.1.1 v0.2.0:v0.2.0 v0.2.1:v0.2.1 v0.2.2:v0.2.2 v0.2.3:ffdf1baac5828114311bf45b651cc8e93a55dba8 v0.2.4i:3f367328904284d050e31244c7175d411eea8a3b; do
+          # 0.2.5i = 0b35649, the interim 0.2.5 (vc8) now on the owner's phone; 0.2.6 installs over it.
+          for SPEC in v0.1.1:v0.1.1 v0.2.0:v0.2.0 v0.2.1:v0.2.1 v0.2.2:v0.2.2 v0.2.3:ffdf1baac5828114311bf45b651cc8e93a55dba8 v0.2.4i:3f367328904284d050e31244c7175d411eea8a3b v0.2.5i:0b35649e8c1dfdd55680c8c9f22c7689d877e2fa; do
             NAME=${SPEC%%:*}; REF=${SPEC#*:}
             if [ "${REF#v}" != "$REF" ]; then git fetch -q --depth=1 origin tag $REF; else git fetch -q --depth=1 origin $REF; fi
             D="$RUNNER_TEMP/old-$NAME"

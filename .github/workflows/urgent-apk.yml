@@ -3,9 +3,10 @@ name: Urgent signed APK (owner request 2026-12-22, combined 0.2.5)
 # Owner's explicit request: a signed APK of fix/gms-attribution right away so the copies on the
 # phone come back, before the full emulator matrix (Build workflow) has finished on this commit.
 # Same release key as every release (cert SHA-256 checked below). No release, no tag.
+# 0.2.6: the interim 0.2.5 (0b35649) was delivered; the final APK comes from the emulator-gated
+# Build workflow only, so this one runs on manual dispatch alone.
 on:
-  push:
-    branches: [fix/gms-attribution]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -50,6 +51,6 @@ jobs:
           echo "path=$APK" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
-          name: MultiClone-0.2.5-urgent-apk
+          name: MultiClone-urgent-apk
           path: ${{ steps.apk.outputs.path }}
           retention-days: 30

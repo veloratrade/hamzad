@@ -410,6 +410,16 @@ public class IPackageManagerProxy extends BinderInvocationStub {
                 MethodParameterUtils.replaceUserIdIfNeeded(args, args.length - 1);
                 return method.invoke(who, args);
             }
+            // 0.2.6: a system package of the phone that no copy carries (Play Store in a copy:
+            // NameNotFoundException com.samsung.android.kgclient) comes from the real system.
+            if (!AppSystemEnv.isBlackPackage(packageName) && top.niunaijun.blackbox.utils.RealPackageFallback
+                    .mayAskReal(packageName, BlackBoxCore.getHostPkg(), p -> false)) {
+                // (the engine's package manager answered null above: not a package of a copy)
+                if (args[args.length - 1] instanceof Integer) {
+                    args[args.length - 1] = BlackBoxCore.getHostUserId();
+                }
+                return top.niunaijun.blackbox.utils.RealPackageFallback.query(who, method, args);
+            }
             return null;
         }
 

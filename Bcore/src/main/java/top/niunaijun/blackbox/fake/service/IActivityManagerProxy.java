@@ -257,6 +257,7 @@ public class IActivityManagerProxy extends ClassInvocationStub {
 
                     
                     IBinder providerBinder = null;
+                    int targetCallerUid = -1;
                     if (BActivityThread.getAppPid() != -1) {
                         AppConfig appConfig = BlackBoxCore.getBActivityManager()
                                 .initProcess(
@@ -268,6 +269,7 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                             return null;
                         }
                         if (appConfig.bpid != BActivityThread.getAppPid()) {
+                            targetCallerUid = appConfig.callingBUid;
                             providerBinder = BlackBoxCore.getBActivityManager()
                                     .acquireContentProviderClient(providerInfo);
                         }
@@ -283,9 +285,9 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                             .field("provider")
                             .set(
                                     new ContentProviderStub()
-                                            .wrapper(
+                                            .wrapperForCopy(
                                                     BRContentProviderNative.get().asInterface(providerBinder),
-                                                    providerInfo.packageName));
+                                                    providerInfo.packageName, targetCallerUid));
                 }
 
                 return content;
@@ -475,6 +477,22 @@ public class IActivityManagerProxy extends ClassInvocationStub {
             if (intent == null) {
                 Slog.w(TAG, "BindServiceCommon: Intent is null, proceeding with original call");
                 return method.invoke(who, args);
+            }
+
+            // 0.2.6: the phone's AdServices (Privacy Sandbox) checks that the caller's package
+            // belongs to the caller's uid. A copy runs as the host uid with its own package, so
+            // every call failed ("Caller is not allowed to perform this operation on behalf of
+            // the given package", Google Play services in a copy, phone report 0.2.4), and the
+            // copy's ad data must not mix with the phone's anyway. A copy sees AdServices as
+            // not available (the bind fails), which apps and GMS already handle.
+            if (top.niunaijun.blackbox.utils.AdServicesGate.isAdServicesIntent(intent.getAction(),
+                    intent.getComponent() == null ? intent.getPackage() : intent.getComponent().getPackageName())
+                    && BActivityThread.getAppPackageName() != null) {
+                top.niunaijun.blackbox.utils.AdServicesGate.logRefusal(BActivityThread.getAppPackageName(), intent);
+                Class<?> rt = method.getReturnType();
+                if (rt == boolean.class || rt == Boolean.class) return false;
+                if (rt == long.class || rt == Long.class) return 0L;
+                return 0;
             }
 
             

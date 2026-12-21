@@ -9,10 +9,11 @@
 #   v022    : a copy made and launched by 0.2.2 (no Google Play services in any slot)   (info)
 #   v023    : 0.2.3 installed over it (the build on the owner's phone): is the copy still
 #             listed, launch (puts GMS into its slot), GMS processes                   (info)
-#   upgrade : current host over 0.2.3: the 0.2.2 copy is listed (engine list, no re-add),
+#   upgrade : current host over 0.2.5i: the 0.2.2 copy is listed (engine list, no re-add),
 #             launches, GMS available, and for 30 s: GMS runs in the copy, no copy-process
 #             crash, no "does not belong to <uid>"                                      (gate)
-#   v024i   : the interim 0.2.4 (3f36732, the owner's phone) over 0.2.3                  (info)
+#   v024i   : the interim 0.2.4 (3f36732) over 0.2.3                                     (info)
+#   v025i   : the interim 0.2.5 (0b35649, vc8, now on the owner's phone) over 0.2.4i     (info)
 #   io      : inside the upgraded copy: DownloadManager + HttpURLConnection download to the
 #             public Download folder, MediaStore insert, ACTION_SEND of a FileProvider file to
 #             a real (host-side) activity that reads it                                 (gate)
@@ -196,7 +197,12 @@ install_host apks/host-v0.2.4i.apk 0.2.4
 list_check v024i-list
 res "v024i (info) list after upgrade 0.2.3->0.2.4i: ${LIST_LINE:-none}"
 
-# ---- upgrade: current host over 0.2.4i (0.2.2 -> 0.2.3 -> 0.2.4i -> current); the 0.2.2 copy must be listed and launch
+# ---- v025i: the interim 0.2.5 now on the owner's phone (0b35649, vc8) over 0.2.4i
+install_host apks/host-v0.2.5i.apk 0.2.5
+list_check v025i-list
+res "v025i (info) list after upgrade 0.2.4i->0.2.5i: ${LIST_LINE:-none}"
+
+# ---- upgrade: current host over 0.2.5i (0.2.2 -> 0.2.3 -> 0.2.4i -> 0.2.5i -> current); the 0.2.2 copy must be listed and launch
 install_host apks/host.apk "$CUR_VER"
 list_check upgrade-list
 if echo "$LIST_LINE" | grep -q "^LIST n=" && echo "$LIST_LINE" | grep -qE "$PKG@${OLD_SLOT:-x}([, ]|$)"; then
