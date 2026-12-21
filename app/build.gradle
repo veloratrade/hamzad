@@ -21,8 +21,9 @@ android {
         versionCode 3
         versionName "0.2.0"
         ndk {
-            // 64-bit games + 32-bit games
-            abiFilters 'arm64-v8a', 'armeabi-v7a'
+            // 64-bit games + 32-bit games. -PmcAbis=x86_64 (comma list) replaces them for the
+            // x86_64 emulator smoke test only; release builds never set it.
+            abiFilters.addAll(rootProject.ext.mcAbis)
         }
     }
 

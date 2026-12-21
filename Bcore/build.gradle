@@ -16,8 +16,8 @@ android {
 
         consumerProguardFiles "consumer-rules.pro"
         ndk {
-            
-            abiFilters 'arm64-v8a' , 'armeabi-v7a'
+            // Same ABI list as :app (root build.gradle, -PmcAbis overrides for the emulator smoke test).
+            abiFilters.addAll(rootProject.ext.mcAbis)
         }
     }
 

@@ -8,3 +8,4 @@ local.properties
 keystore.properties
 .cxx/
 .externalNativeBuild/
+Bcore/src/main/cpp/Dobby/x86_64/

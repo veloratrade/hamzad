@@ -14,4 +14,7 @@ ext {
     // docs/store/targetsdk-findings.md).
     targetSdkVersion = 34
     minSdk = 26
+    // Shipped ABIs. The emulator smoke test passes -PmcAbis=x86_64 (needs Dobby/x86_64/libdobby.a,
+    // which that workflow builds from source; it is not committed).
+    mcAbis = (findProperty("mcAbis")?.toString()?.split(",")?.collect { it.trim() }?.findAll { it } ?: ['arm64-v8a', 'armeabi-v7a'])
 }
