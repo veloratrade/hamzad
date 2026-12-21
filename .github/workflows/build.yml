@@ -144,6 +144,16 @@ jobs:
         with:
           name: apks-x86_64
           path: apks
+      - name: Free disk space for the emulator
+        # Run 50846897212: API 33 and 37 never booted, "Not enough space to create userdata
+        # partition" (4.0 / 7.1 GB free, 7.4 GB needed). Drop toolchains this job does not use.
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /usr/share/swift \
+            /opt/hostedtoolcache/CodeQL /usr/local/lib/android/sdk/ndk /usr/local/share/powershell \
+            /usr/local/julia* /opt/az || true
+          sudo docker image prune -af >/dev/null 2>&1 || true
+          df -h / | tail -1
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

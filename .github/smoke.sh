@@ -11,8 +11,9 @@
 #   killbg   : app in the background, the engine server process (":black") is killed, app is
 #              reopened: copy listed on screen, launches, data intact                    (gate)
 #   killfg   : main screen in front, ":black" killed, list asked right away              (gate)
-#   freeze   : ":black" frozen with `am freeze --sticky` (when the platform has it), list asked;
-#              shows how the app recovers from a server that does not answer             (info)
+#   freeze   : ":black" frozen with `am freeze --sticky <pid>` (where the platform has it), list
+#              asked while frozen: must still list (recovery restarts :black)          (gate*)
+#              (*SKIP where am freeze is missing). Same test on 0.2.1 as v021freeze (info).
 #   fresh    : on the upgraded host, add a new copy and launch it (own empty data)      (gate)
 #   clean    : uninstall, install the current host fresh, clone + launch                (gate)
 # A launch passes when the probe logs TARGET_STARTED and the pid it logs is a live process of
@@ -92,6 +93,32 @@ kill_black() {
   if alive $p; then echo "$1: could not kill :black pid $p"; return 1; fi
   echo "$1: killed :black pid $p"
   return 0
+}
+
+# freeze_test <tag> : freezes ":black" (am freeze --sticky <pid>, Android's own process freezer),
+# asks for the list while it is frozen, unfreezes. Sets FREEZE=done|skip. On unfreeze Android
+# kills a process that got synchronous binder calls while frozen ("Sync transaction while in
+# frozen state"); the log after the unfreeze is appended to $tag-logcat.txt.
+freeze_test() {
+  local tag=$1; FREEZE=skip
+  echo "======== phase $tag"
+  go_home; sleep 3
+  adb logcat -c
+  local p; p=$(black_pid)
+  [ -z "$p" ] && { echo "$tag: no :black process"; return; }
+  local fz; fz=$(timeout 30 adb shell am freeze --sticky $p 2>&1 | tr -d '\r')
+  echo "am freeze --sticky $p: $fz"
+  echo "$fz" | grep -q "^Freezing" || return
+  FREEZE=done
+  sleep 2
+  freeze_info $tag
+  list_only $tag
+  timeout 30 adb shell am unfreeze --sticky $p >/dev/null 2>&1 || true
+  sleep 4
+  timeout 90 adb logcat -d -v threadtime > $OUT/$tag-after-logcat.txt
+  echo "after unfreeze: old :black pid $p $(alive $p && echo alive || echo gone), now $(black_pid)"
+  grep -hE "Sync transaction while|sync transactions while frozen|Transaction failed because process frozen|MultiCloneLink|engine server" \
+    $OUT/$tag-logcat.txt $OUT/$tag-after-logcat.txt | head -20 || true
 }
 
 # list_only <name> : asks the engine for the list (SmokeActivity listonly); writes $name-logcat.txt
@@ -202,6 +229,12 @@ list_only v021bg
 if listed_old v021bg; then res "v021bg (info) 0.2.1 still listed the copy after 45 s in background"
 elif grep -qE "MCSMOKE.*LIST n=0" $OUT/v021bg-logcat.txt; then res "v021bg (info) 0.2.1 listed NO copies after background (owner's bug reproduced)"
 else res "v021bg (info) 0.2.1 list: $(grep -oE 'LIST.*' $OUT/v021bg-logcat.txt | tail -1)"; fi
+freeze_test v021freeze
+if [ $FREEZE = done ]; then
+  res "v021freeze (info) 0.2.1 while :black frozen: $(grep -oE 'LIST.*' $OUT/v021freeze-logcat.txt | tail -1)"
+  grep -qhE "Sync transaction while|sync transactions while frozen" $OUT/v021freeze-logcat.txt $OUT/v021freeze-after-logcat.txt \
+    && res "v021freeze (info) Android killed :black on unfreeze (Sync transaction while in frozen state)"
+else res "v021freeze (info) SKIP: am freeze not available on API $SDK"; fi
 
 # ---- upgrade (current over 0.1.1 -> 0.2.0 -> 0.2.1)
 install_host apks/host.apk "$CUR_VER"
@@ -249,22 +282,15 @@ ui_dump $OUT/killfg-ui.xml
 ui_lists_copy $OUT/killfg-ui.xml && echo "main screen lists the copy" || { echo "main screen does not list the copy"; OK=0; }
 verdict killfg $OK
 
-# ---- freeze (info): a server that is alive but does not answer
-echo "======== phase freeze (info)"
-go_home; sleep 3
-adb logcat -c
-FZ=$(timeout 30 adb shell am freeze --sticky $HOST:black 2>&1 | tr -d '\r')
-echo "am freeze: ${FZ:-ok}"
-if echo "$FZ" | grep -qiE "unknown|error|exception|usage"; then
-  res "freeze (info) SKIP: am freeze not available on API $SDK"
-else
-  freeze_info freeze
-  list_only freeze
-  timeout 30 adb shell am unfreeze --sticky $HOST:black >/dev/null 2>&1 || true
-  grep -q "Transaction failed because process frozen" $OUT/freeze-logcat.txt && res "freeze (info) platform logged 'Transaction failed because process frozen'"
-  if listed_old freeze; then res "freeze (info) PASS: list read while :black was frozen ($(grep -oE 'engine server recovered.*' $OUT/freeze-logcat.txt | head -1))"
-  else res "freeze (info) FAIL: $(grep -oE 'LIST.*' $OUT/freeze-logcat.txt | tail -1)"; fi
-fi
+# ---- freeze: a server that is alive but does not answer (the 0.2.1 failure); gate where
+# the platform has `am freeze`
+freeze_test freeze
+if [ $FREEZE = done ]; then
+  OK=1
+  listed_old freeze || { echo "list while :black frozen misses the old copy: $(grep -oE 'LIST.*' $OUT/freeze-logcat.txt | tail -1)"; OK=0; }
+  grep -oE "engine server recovered.*" $OUT/freeze-logcat.txt | head -1 | sed 's/^/freeze: /' | tee -a $OUT/result.txt
+  verdict freeze $OK
+else res "freeze SKIP: am freeze not available on API $SDK"; fi
 
 # ---- fresh copy on the upgraded host
 run_phase fresh --ez add true
