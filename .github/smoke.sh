@@ -26,13 +26,13 @@ adb shell getprop ro.build.version.sdk | tee $OUT/sdk.txt
 adb logcat -G 16M || true
 adb install -r apks/probe.apk 2>&1 | tee $OUT/install.txt
 
-host_info() { adb shell dumpsys package $HOST | grep -E "targetSdk|versionName|versionCode" | head -3 | tr -s ' ' | tee -a $OUT/host.txt; }
+host_info() { timeout 60 adb shell dumpsys package $HOST | grep -E "targetSdk|versionName|versionCode" | head -3 | tr -s ' ' | tee -a $OUT/host.txt; }
 CUR_VER=$(sed -n 's/.*versionName "\(.*\)".*/\1/p' app/build.gradle | head -1)
 
 # install_host <apk> <expected versionName> : adb install -r (over the previous host), must succeed
 install_host() {
-  local log; log=$(adb install -r -g "$1" 2>&1); echo "$log" | tee -a $OUT/install.txt
-  local ver; ver=$(adb shell dumpsys package $HOST | grep -m1 -oE "versionName=[^ ]+" | cut -d= -f2 | tr -d '\r')
+  local log; log=$(timeout 240 adb install -r -g "$1" 2>&1); echo "$log" | tee -a $OUT/install.txt
+  local ver; ver=$(timeout 60 adb shell dumpsys package $HOST | grep -m1 -oE "versionName=[^ ]+" | cut -d= -f2 | tr -d '\r')
   host_info
   if echo "$log" | grep -q "^Success" && [ "$ver" = "$2" ]; then
     echo "install $1 -> $ver OK" | tee -a $OUT/result.txt
@@ -49,17 +49,19 @@ run_phase() {
   local name=$1; shift
   echo "======== phase $name"
   adb logcat -c
-  adb shell am start -W -n $HOST/.MainActivity > $OUT/$name-main.txt 2>&1
+  # -W can wait forever on Android 9 once a copy's activity sits in the host's task (seen in CI):
+  # bound every adb call so a hang fails the phase instead of the whole job.
+  timeout 60 adb shell am start -W -n $HOST/.MainActivity > $OUT/$name-main.txt 2>&1 || echo "(am start -W timed out or failed)" >> $OUT/$name-main.txt
   sleep 12
-  adb shell am start -n $HOST/.SmokeActivity --es pkg $PKG "$@"
+  timeout 30 adb shell am start -n $HOST/.SmokeActivity --es pkg $PKG "$@"
   for i in $(seq 1 36); do
     sleep 5
-    if adb logcat -d -s MCSMOKE:I | grep -q "TARGET_STARTED"; then break; fi
+    if timeout 30 adb logcat -d -s MCSMOKE:I | grep -q "TARGET_STARTED"; then break; fi
   done
   sleep 3
-  adb shell screencap -p /sdcard/s.png && adb pull /sdcard/s.png $OUT/$name-screen.png >/dev/null
-  adb logcat -d -v threadtime > $OUT/$name-logcat.txt
-  adb shell ps -A -o USER,PID,NAME 2>/dev/null | grep -i velora > $OUT/$name-ps.txt || adb shell ps | grep -i velora > $OUT/$name-ps.txt || true
+  timeout 30 adb shell screencap -p /sdcard/s.png && timeout 30 adb pull /sdcard/s.png $OUT/$name-screen.png >/dev/null
+  timeout 90 adb logcat -d -v threadtime > $OUT/$name-logcat.txt
+  timeout 30 adb shell ps -A -o USER,PID,NAME 2>/dev/null | grep -i velora > $OUT/$name-ps.txt || timeout 30 adb shell ps | grep -i velora > $OUT/$name-ps.txt || true
   echo "---- MCSMOKE"; grep MCSMOKE $OUT/$name-logcat.txt | sed 's/^.*MCSMOKE *: //' || true
   echo "---- FATAL / engine errors"
   grep -A25 "FATAL EXCEPTION" $OUT/$name-logcat.txt | head -80 || true
@@ -136,7 +138,7 @@ grep -qE "MCSMOKE.*ADD created=\[[0-9]" $OUT/fresh-logcat.txt || { echo "no copy
 verdict fresh $OK
 
 # ---- clean install of the current host
-adb uninstall $HOST >/dev/null 2>&1 || true
+timeout 120 adb uninstall $HOST >/dev/null 2>&1 || true
 install_host apks/host.apk "$CUR_VER"
 run_phase clean
 OK=$PHASE_OK
