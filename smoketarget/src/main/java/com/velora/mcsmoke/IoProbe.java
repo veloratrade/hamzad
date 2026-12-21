@@ -46,9 +46,17 @@ final class IoProbe {
         String stamp = String.valueOf(System.currentTimeMillis());
         String dm = safe(() -> downloadManager(a, stamp));
         String http = safe(() -> http(stamp));
-        String media = safe(() -> media(a, stamp));
+        String media = safe(() -> media(a, "mcsmoke-media-" + stamp + ".txt", "text/plain", false));
+        // non-media files the way a browser / app saves them: MediaStore.Downloads insert with
+        // IS_PENDING (pdf) and a plain insert of an .apk
+        String pdf = safe(() -> media(a, "mcsmoke-doc-" + stamp + ".pdf", "application/pdf", true));
+        String apk = safe(() -> media(a, "mcsmoke-pkg-" + stamp + ".apk", "application/vnd.android.package-archive", false));
         String share = safe(() -> share(a, stamp));
-        Log.i(TAG, "IO dm=" + dm + " http=" + http + " media=" + media + " share=" + share);
+        // file names the smoke looks up in the phone's real /sdcard/Download
+        String files = "mcsmoke-dm-" + stamp + ".txt,mcsmoke-http-" + stamp + ".txt,mcsmoke-media-" + stamp
+                + ".txt,mcsmoke-doc-" + stamp + ".pdf,mcsmoke-pkg-" + stamp + ".apk";
+        Log.i(TAG, "IO dm=" + dm + " http=" + http + " media=" + media + " pdf=" + pdf + " apk=" + apk
+                + " share=" + share + " files=" + files);
     }
 
     interface Step { String run() throws Exception; }
@@ -114,20 +122,29 @@ final class IoProbe {
         return back > 0 && back == n ? "OK:" + back : "ERR:written_" + n + "_read_" + back;
     }
 
-    private static String media(Context c, String stamp) throws Exception {
+    private static String media(Context c, String name, String mime, boolean pending) throws Exception {
         ContentResolver cr = c.getContentResolver();
         Uri collection = Build.VERSION.SDK_INT >= 29
                 ? MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
                 : MediaStore.Files.getContentUri("external");
         ContentValues v = new ContentValues();
-        v.put(MediaStore.MediaColumns.DISPLAY_NAME, "mcsmoke-media-" + stamp + ".txt");
-        v.put(MediaStore.MediaColumns.MIME_TYPE, "text/plain");
+        v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+        v.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+        if (Build.VERSION.SDK_INT >= 29) {
+            v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+            if (pending) v.put(MediaStore.MediaColumns.IS_PENDING, 1);
+        }
         Uri item = cr.insert(collection, v);
         if (item == null) return "ERR:insert_null";
-        byte[] data = ("hamzad media " + stamp).getBytes(StandardCharsets.UTF_8);
+        byte[] data = ("hamzad " + name).getBytes(StandardCharsets.UTF_8);
         try (OutputStream os = cr.openOutputStream(item)) {
             if (os == null) return "ERR:no_stream";
             os.write(data);
+        }
+        if (pending && Build.VERSION.SDK_INT >= 29) {
+            ContentValues done = new ContentValues();
+            done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+            if (cr.update(item, done, null, null) != 1) return "ERR:unpend";
         }
         long n = count(cr, item);
         return n == data.length ? "OK:" + n : "ERR:read_" + n;
