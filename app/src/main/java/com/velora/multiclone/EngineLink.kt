@@ -110,6 +110,11 @@ object EngineLink {
         val steps = ArrayList<String>()
         for (attempt in 1..4) {
             runCatching { BlackBoxCore.get().resetServiceConnections() }
+            if (attempt == 3 && waitForStartingServer(steps)) {
+                lastRecovery = "engine server answered after ${steps.joinToString(", ")}"
+                CrashLog.note(lastRecovery!!)
+                return
+            }
             if (attempt == 3) {
                 val killed = killServer()
                 steps += "restart:black(pids=$killed)"
@@ -128,6 +133,46 @@ object EngineLink {
         CrashLog.note(msg)
         throw Engine.EngineUnreachable(msg)
     }
+
+    /**
+     * 0.2.4: a ":black" that started moments ago may still be loading its packages (after a
+     * Play update of Google Play services in a slot it re-reads that big package at start).
+     * Killing it then only starts the same load again, and the list never comes back
+     * (hypothesis for 0.2.3 on the owner's phone: no copies shown). Give a young server up to
+     * 20 s more before the restart. Returns true when it answered meanwhile.
+     */
+    private fun waitForStartingServer(steps: MutableList<String>): Boolean {
+        val age = serverAgeMs() ?: return false
+        if (age > 60_000) return false
+        val until = SystemClock.elapsedRealtime() + 20_000
+        while (SystemClock.elapsedRealtime() < until) {
+            SystemClock.sleep(3000)
+            runCatching { BlackBoxCore.get().resetServiceConnections() }
+            if (answers()) {
+                steps += "waited for starting server (age ${age / 1000}s)"
+                return true
+            }
+        }
+        steps += "starting server (age ${age / 1000}s) did not answer in 20s"
+        return false
+    }
+
+    /** Age of this app's ":black" process in ms, or null when there is none / unknown. */
+    private fun serverAgeMs(): Long? = runCatching {
+        val want = MultiCloneApp.appContext.packageName + SERVER_SUFFIX
+        val me = Process.myUid()
+        val pid = File("/proc").listFiles()?.firstOrNull { d ->
+            val p = d.name.toIntOrNull() ?: return@firstOrNull false
+            p != Process.myPid() && uidOf(d) == me &&
+                runCatching { File(d, "cmdline").readText().substringBefore('\u0000') }.getOrNull() == want
+        } ?: return null
+        // starttime = field 22 of /proc/<pid>/stat, in clock ticks (USER_HZ = 100 on Android).
+        val stat = File(pid, "stat").readText()
+        val fields = stat.substringAfterLast(')').trim().split(' ')
+        val startTicks = fields[19].toLong()
+        val uptimeMs = (File("/proc/uptime").readText().split(' ')[0].toDouble() * 1000).toLong()
+        uptimeMs - startTicks * 10
+    }.getOrNull()
 
     /** One real read from the server (users list), bounded in time so a hung server cannot hang us. */
     private fun answers(): Boolean {

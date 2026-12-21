@@ -113,6 +113,9 @@ public abstract class ClassInvocationStub implements InvocationHandler, IInjectH
 
 
 
+        // 0.2.4: an AttributionSource leaving a copy always names the host package + host uid
+        // (HostIdentity), whatever service or provider it goes to and whether a hook exists.
+        top.niunaijun.blackbox.utils.HostIdentity.sanitizeAttributionArgs(args);
         MethodHook methodHook = mMethodHookMap.get(method.getName());
         if (methodHook == null || !methodHook.isEnable()) {
             try {

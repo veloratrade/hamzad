@@ -13,6 +13,7 @@ import top.niunaijun.blackbox.utils.compat.ContextCompat;
 import top.niunaijun.blackbox.utils.Slog;
 import android.os.Bundle;
 import top.niunaijun.blackbox.utils.AttributionSourceUtils;
+import top.niunaijun.blackbox.utils.HostIdentity;
 
 
 public class ContentProviderStub extends ClassInvocationStub implements BContentProvider {
@@ -50,46 +51,22 @@ public class ContentProviderStub extends ClassInvocationStub implements BContent
         
         
         String methodName = method.getName();
-        
-        
-        
+
+        // 0.2.4: the caller of every provider call (query, call, insert, update, delete,
+        // bulkInsert, openFile, openAssetFile, getType, ...) is the HOST package with the host
+        // uid and no attribution tag (HostIdentity). 0.2.3 and older sent the copy's package with
+        // the host uid ("Package com.android.vending does not belong to 10490", GMS in copies
+        // crashed at start) and, outside call(), overwrote every String argument with it
+        // (including openFile's mode). Payload strings are left alone now.
         if ("call".equals(methodName)) {
-            if (args != null) {
-                Class<?> attributionSourceClass = BRAttributionSource.getRealClass();
-                for (Object arg : args) {
-                    if (arg != null
-                            && attributionSourceClass != null
-                            && arg.getClass().getName().equals(attributionSourceClass.getName())) {
-                        ContextCompat.fixAttributionSourceState(
-                                arg,
-                                mAppPkg != null ? mAppPkg : BlackBoxCore.getHostPkg(),
-                                BlackBoxCore.getHostUid());
-                    }
-                }
-            }
-            AttributionSourceUtils.fixAttributionSourceInArgs(args);
+            // Payload of call(): the host package as an argument means the copy's package.
             replaceCallingPackageStringsForCall(args);
-            maybeLogSamsungAccountCall("before", args, null);
-        } else {
-            
-            if (args != null && args.length > 0) {
-                for (int i = 0; i < args.length; i++) {
-                    Object arg = args[i];
-                    if (arg instanceof String) {
-                        String strArg = (String) arg;
-                        
-                        if (!isSystemProviderAuthority(strArg)) {
-                            
-                            args[i] = mAppPkg;
-                        }
-                    }
-                }
-                
-                AttributionSourceUtils.fixAttributionSourceInArgs(args);
-            }
         }
-        
-        
+        HostIdentity.sanitizeProviderCall(method, args);
+        if ("call".equals(methodName)) {
+            maybeLogSamsungAccountCall("before", args, null);
+        }
+
         methodName = method.getName();
         if (methodName.equals("query") || methodName.equals("insert") || 
             methodName.equals("update") || methodName.equals("delete") || 

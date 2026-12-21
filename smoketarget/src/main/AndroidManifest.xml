@@ -3,7 +3,10 @@
     <queries>
         <package android:name="com.google.android.gms" />
         <package android:name="com.android.vending" />
+        <package android:name="com.google.android.gsf" />
+        <provider android:authorities="com.google.android.gsf.gservices" />
     </queries>
+    <uses-permission android:name="com.google.android.providers.gsf.permission.READ_GSERVICES" />
     <application android:label="MC Smoke" android:allowBackup="false">
         <activity android:name=".ProbeActivity" android:exported="true">
             <intent-filter>

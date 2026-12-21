@@ -318,14 +318,14 @@ public class BActivityThread extends IBActivityThread.Stub {
             final ConditionVariable conditionVariable = new ConditionVariable();
             BlackBoxCore.get().getHandler().post(() -> {
                 
-                Object bindData = createBindApplicationData(packageName, processName);
+                // 0.2.4: the unused createBindApplicationData(...) call is gone: it fetched the whole PackageInfo (GET_PROVIDERS, ~372 KB for Google Play services) once more per process start and threw it away.
                 handleBindApplication(packageName, processName);
                 conditionVariable.open();
             });
             conditionVariable.block();
         } else {
             
-            Object bindData = createBindApplicationData(packageName, processName);
+            // 0.2.4: the unused createBindApplicationData(...) call is gone: it fetched the whole PackageInfo (GET_PROVIDERS, ~372 KB for Google Play services) once more per process start and threw it away.
             handleBindApplication(packageName, processName);
         }
     }
@@ -358,6 +358,9 @@ public class BActivityThread extends IBActivityThread.Stub {
     public synchronized void handleBindApplication(String packageName, String processName) {
         if (isInit())
             return;
+        // One line per copy process start (CI gms smoke: which package runs in which pid).
+        Log.i("MultiCloneProc", "BIND pkg=" + packageName + " process=" + processName
+                + " pid=" + android.os.Process.myPid() + " user=" + getUserId());
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             String webViewSuffix = getUserId() + ":" + packageName + ":" + processName;

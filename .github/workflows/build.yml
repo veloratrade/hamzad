@@ -100,20 +100,23 @@ jobs:
           cp app/build/outputs/apk/debug/MultiClone-*-debug.apk apks/host.apk
           cp smoketarget/build/outputs/apk/debug/smoketarget-debug.apk apks/probe.apk
           unzip -l apks/host.apk | grep '\.so$'
-      - name: Build previous hosts v0.1.1, v0.2.0, v0.2.1 (x86_64) for the upgrade test
+      - name: Build previous hosts v0.1.1, v0.2.0, v0.2.1, v0.2.2, 0.2.3 (x86_64) for the upgrade tests
         run: |
           # Same engine/app code as those releases, built for x86_64 with this job's debug key so
           # the current debug build installs over them. Only the debug-only SmokeActivity is replaced
           # with the current one. 0.1.1 = last working release, 0.2.0 = the broken one, 0.2.1 = the
-          # one on the owner's phone (lost its list after the app was in the background).
-          for TAG in v0.1.1 v0.2.0 v0.2.1; do
-            git fetch -q --depth=1 origin tag $TAG
-            D="$RUNNER_TEMP/old-$TAG"
-            git worktree add -q "$D" $TAG
+          # one on the owner's phone (lost its list after the app was in the background), 0.2.2 =
+          # last release, 0.2.3 = main ffdf1ba (installed over 0.2.2 on the owner's phone: copies
+          # no longer listed, GMS crashing in copies) -> gms smoke upgrade path 0.2.2 -> 0.2.3 -> current.
+          for SPEC in v0.1.1:v0.1.1 v0.2.0:v0.2.0 v0.2.1:v0.2.1 v0.2.2:v0.2.2 v0.2.3:ffdf1baac5828114311bf45b651cc8e93a55dba8; do
+            NAME=${SPEC%%:*}; REF=${SPEC#*:}
+            if [ "${REF#v}" != "$REF" ]; then git fetch -q --depth=1 origin tag $REF; else git fetch -q --depth=1 origin $REF; fi
+            D="$RUNNER_TEMP/old-$NAME"
+            git worktree add -q --detach "$D" $REF
             ( cd "$D"
               sed -i "s/abiFilters 'arm64-v8a', *'armeabi-v7a'/abiFilters 'x86_64'/" app/build.gradle
               sed -i "s/abiFilters 'arm64-v8a' *, *'armeabi-v7a'/abiFilters 'x86_64'/" Bcore/build.gradle
-              grep -n abiFilters app/build.gradle Bcore/build.gradle
+              grep -n "abiFilters" app/build.gradle Bcore/build.gradle || true
               mkdir -p Bcore/src/main/cpp/Dobby/x86_64 app/src/debug
               cp "$GITHUB_WORKSPACE/Bcore/src/main/cpp/Dobby/x86_64/libdobby.a" Bcore/src/main/cpp/Dobby/x86_64/
               rm -rf app/src/debug && cp -r "$GITHUB_WORKSPACE/app/src/debug" app/src/debug
@@ -126,7 +129,7 @@ jobs:
                 '</application></manifest>' > app/src/debug/AndroidManifest.xml
               chmod +x gradlew
               ./gradlew --no-daemon :app:assembleDebug -PmcAbis=x86_64
-              cp app/build/outputs/apk/debug/MultiClone-*-debug.apk "$GITHUB_WORKSPACE/apks/host-$TAG.apk" )
+              cp app/build/outputs/apk/debug/MultiClone-*-debug.apk "$GITHUB_WORKSPACE/apks/host-$NAME.apk" )
           done
           ls -l apks
       - uses: actions/upload-artifact@v4
@@ -292,7 +295,13 @@ jobs:
         run: |
           APK=$(ls app/build/outputs/apk/release/MultiClone-*.apk | head -1)
           BT=$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)
-          "$ANDROID_HOME/build-tools/$BT/apksigner" verify --verbose --print-certs "$APK"
+          "$ANDROID_HOME/build-tools/$BT/apksigner" verify --verbose --print-certs "$APK" | tee "$RUNNER_TEMP/certs.txt"
+          # Same release key as every earlier release (owner rule): otherwise the APK cannot be
+          # installed over the one on the phone without uninstalling it (= losing every copy).
+          WANT=89b0f117cb275fa7bb164f7b223b084f32bc5d1ba90b68fb9cdeaf9ad10318fb
+          GOT=$(grep -m1 "certificate SHA-256 digest" "$RUNNER_TEMP/certs.txt" | awk '{print $NF}')
+          echo "signer SHA-256: $GOT"
+          test "$GOT" = "$WANT" || { echo "signing certificate mismatch (want $WANT)"; exit 1; }
           "$ANDROID_HOME/build-tools/$BT/aapt2" dump badging "$APK" | grep -E "^package:|sdkVersion|native-code" || true
           ls -l "$APK"; sha256sum "$APK"
           echo "path=$APK" >> "$GITHUB_OUTPUT"

@@ -3,15 +3,20 @@
 # Proves a copy sees Google Play services the way an app such as Hark checks it:
 # GoogleApiAvailability.isGooglePlayServicesAvailable() == 0 (SUCCESS) inside the copy, and the
 # copy's com.google.android.gms / com.android.vending carry the same signing certificate as the
-# phone's real ones.
+# phone's real ones; and (0.2.4) that Google Play services / Play Store then RUN inside the copy.
 #   native  : the probe app itself (not a copy) on this image: must be SUCCESS, gives the real
 #             GMS / Play Store signatures                                               (gate)
-#   v021    : a copy made and launched by 0.2.1 (same engine as 0.2.2 on the owner's phone);
-#             0.2.2 and older showed SERVICE_MISSING (1) here                          (info)
-#   upgrade : current host over 0.2.1, launch that existing copy: GMS available         (gate)
+#   v022    : a copy made and launched by 0.2.2 (no Google Play services in any slot)   (info)
+#   v023    : 0.2.3 installed over it (the build on the owner's phone): is the copy still
+#             listed, launch (puts GMS into its slot), GMS processes                   (info)
+#   upgrade : current host over 0.2.3: the 0.2.2 copy is listed (engine list, no re-add),
+#             launches, GMS available, and for 30 s: GMS runs in the copy, no copy-process
+#             crash, no "does not belong to <uid>"                                      (gate)
 #   relaunch: launch the same copy again                                                 (gate)
 #   fresh   : add a new copy on the upgraded host and launch it                          (gate)
-#   clean   : uninstall, fresh install of the current host, clone + launch               (gate)
+#   clean   : uninstall, fresh install of the current host, clone + launch + 30 s GMS    (gate)
+# The probe binds GMS (measurement) and Play Store (licensing) and reads the Gservices
+# provider at every start (ProbeActivity.wakeGoogle), so GMS processes start in the copy.
 set -u
 OUT=smoke-out; mkdir -p $OUT
 PKG=com.velora.mcsmoke
@@ -112,19 +117,85 @@ check_gms() {
   if [ $ok = 1 ]; then res "$name PASS"; else res "$name FAIL"; RESULT=1; fi
 }
 
-# ---- v021: copy made + launched by 0.2.1 (info: shows the bug)
-install_host apks/host-v0.2.1.apk 0.2.1
-launch_copy v021
-res "v021 (info) copy started=$COPY_OK $(gms_line v021)"
-[ "$(field $OUT/v021-logcat.txt gmsAvail)" = 1 ] && res "v021 (info) reproduced: copy reports SERVICE_MISSING (1) under 0.2.1"
-OLD_SLOT=$(grep -oE "GMSAFTER slot=[0-9]+" $OUT/v021-logcat.txt | grep -oE "[0-9]+$" | tail -1)
+# list_check <phase> : the engine lists copies (SmokeActivity --ez listonly true) -> LIST line
+list_check() {
+  local name=$1
+  adb logcat -c
+  timeout 30 adb shell am start -n $HOST/.SmokeActivity --ez listonly true >/dev/null 2>&1
+  for i in $(seq 1 24); do
+    sleep 5
+    timeout 30 adb logcat -d -s MCSMOKE:I | grep -qE "LIST n=|LIST_ERROR" && break
+  done
+  timeout 90 adb logcat -d -v threadtime > $OUT/$name-logcat.txt
+  LIST_LINE=$(grep -oE "MCSMOKE.*(LIST n=|LIST_ERROR).*" $OUT/$name-logcat.txt | tail -1 | sed 's/^.*MCSMOKE *: //')
+  echo "$name: ${LIST_LINE:-no LIST line}"
+}
 
-# ---- upgrade: the existing copy, after installing the current host over 0.2.1
+# gms_procs <phase> <gate|info> : 30 s after the copy started, GMS must run inside the copy and
+# nothing may crash: no FATAL EXCEPTION in any process of the host (main, :black, :pN copies),
+# no "does not belong to" (0.2.3: AttributionSource / callingPackage of the copy sent to the
+# real system), no "Google Play services is missing/out of date" from the copy.
+gms_procs() {
+  local name=$1 mode=$2 f=$OUT/$1-gms-logcat.txt ok=1
+  sleep 30
+  timeout 90 adb logcat -d -v threadtime > $f
+  timeout 30 adb shell ps -A -o USER,PID,NAME 2>/dev/null > $OUT/$name-gms-ps.txt || true
+  local dnb fatal gpids alive=0 p
+  dnb=$(grep -c "does not belong to" $f)
+  fatal=$(grep -A3 "FATAL EXCEPTION" $f | grep -c "Process: $HOST")
+  gpids=$(grep -oE "MultiCloneProc.*BIND pkg=com.google.android.gms .* pid=[0-9]+" $f | grep -oE "pid=[0-9]+" | cut -d= -f2 | sort -u | tr '\n' ' ')
+  for p in $gpids; do awk -v id="$p" '$2==id {f=1} END {exit !f}' $OUT/$name-gms-ps.txt && alive=$((alive+1)); done
+  local missing; missing=$(grep -cE "GooglePlayServicesUtil.*(missing|out of date|is invalid|disabled)" $f)
+  local wake; wake=$(grep -oE "MCSMOKE.*WAKE .*" $f | tail -1 | sed 's/^.*MCSMOKE *: //')
+  echo "---- $name: does-not-belong / FATAL lines"
+  grep -B2 -A12 -E "does not belong to|FATAL EXCEPTION" $f | head -80 || true
+  echo "---- $name: copy processes started"; grep -oE "MultiCloneProc.*BIND .*" $f | sed 's/^.*BIND/BIND/' | head -20 || true
+  [ "$dnb" = 0 ] || { echo "$name: $dnb x 'does not belong to'"; ok=0; }
+  [ "$fatal" = 0 ] || { echo "$name: $fatal crash(es) of host processes"; ok=0; }
+  [ -n "$gpids" ] || { echo "$name: no Google Play services process started in the copy"; ok=0; }
+  [ "$alive" -gt 0 ] || { echo "$name: no GMS process of the copy alive after 30 s (pids: ${gpids:-none})"; ok=0; }
+  [ "$missing" = 0 ] || { echo "$name: copy logged Google Play services missing/out of date"; ok=0; }
+  echo "$wake" | grep -q "gservices=ERR:SecurityException" && { echo "$name: Gservices read refused (SecurityException)"; ok=0; }
+  res "$name gms30s doesNotBelong=$dnb hostCrashes=$fatal gmsPids=[${gpids% }] gmsAlive=$alive gmsMissingLog=$missing ${wake:-WAKE?}"
+  if [ "$mode" = gate ]; then
+    if [ $ok = 1 ]; then res "$name gms30s PASS"; else res "$name gms30s FAIL"; RESULT=1; fi
+  else
+    res "$name gms30s (info) $([ $ok = 1 ] && echo clean || echo problems)"
+  fi
+}
+
+# ---- v022: copy made + launched by 0.2.2 (no Google Play services in a slot yet)
+install_host apks/host-v0.2.2.apk 0.2.2
+launch_copy v022
+res "v022 (info) copy started=$COPY_OK $(gms_line v022)"
+OLD_SLOT=$(grep -oE "GMSAFTER slot=[0-9]+" $OUT/v022-logcat.txt | grep -oE "[0-9]+$" | tail -1)
+[ -n "${OLD_SLOT:-}" ] || OLD_SLOT=$(grep -oE "MCSMOKE.*SLOT [0-9]+" $OUT/v022-logcat.txt | grep -oE "[0-9]+$" | tail -1)
+res "v022 (info) copy slot=${OLD_SLOT:-?}"
+
+# ---- v023: 0.2.3 over it (the owner's phone): still listed? launch puts GMS into the slot
+install_host apks/host-v0.2.3.apk 0.2.3
+list_check v023-list
+res "v023 (info) list after upgrade 0.2.2->0.2.3: ${LIST_LINE:-none}"
+launch_copy v023
+grep -q "MCSMOKE.*ADD created" $OUT/v023-logcat.txt && res "v023 (info) 0.2.3 had to re-add the copy"
+res "v023 (info) copy started=$COPY_OK $(gms_line v023)"
+gms_procs v023 info
+list_check v023-list2
+res "v023 (info) list after GMS ran under 0.2.3: ${LIST_LINE:-none}"
+
+# ---- upgrade: current host over 0.2.3; the 0.2.2 copy must be listed and launch
 install_host apks/host.apk "$CUR_VER"
+list_check upgrade-list
+if echo "$LIST_LINE" | grep -q "^LIST n=" && echo "$LIST_LINE" | grep -qE "$PKG@${OLD_SLOT:-x}([, ]|$)"; then
+  res "upgrade-list PASS (old copy $PKG@$OLD_SLOT listed: $LIST_LINE)"
+else
+  res "upgrade-list FAIL (old copy $PKG@${OLD_SLOT:-?} not listed: ${LIST_LINE:-none})"; RESULT=1
+fi
 launch_copy upgrade
 grep -q "MCSMOKE.*ADD created" $OUT/upgrade-logcat.txt && { echo "upgrade had to re-add the copy"; COPY_OK=0; }
 [ -n "${OLD_SLOT:-}" ] && ! grep -q "GMSAFTER slot=$OLD_SLOT " $OUT/upgrade-logcat.txt && { echo "upgrade did not launch the old copy (slot $OLD_SLOT)"; COPY_OK=0; }
 check_gms upgrade
+gms_procs upgrade gate
 
 # ---- relaunch: same copy again (Google packages already in its slot)
 timeout 30 adb shell am force-stop $HOST
@@ -142,6 +213,7 @@ install_host apks/host.apk "$CUR_VER"
 launch_copy clean
 grep -qE "MCSMOKE.*ADD created=\[[0-9]" $OUT/clean-logcat.txt || { echo "no copy created"; COPY_OK=0; }
 check_gms clean
+gms_procs clean gate
 
 echo "======== results (GMS, API $SDK)"; cat $OUT/result.txt
 [ $RESULT = 0 ] && echo "GMS SMOKE PASS" || echo "GMS SMOKE FAIL"
