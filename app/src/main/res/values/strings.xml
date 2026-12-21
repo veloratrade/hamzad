@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">چندتایی</string>
+    <string name="app_name">همزاد</string>
     <string name="pick_title">انتخاب برنامه</string>
     <string name="add_clone">افزودن نسخه</string>
     <string name="empty">هنوز نسخه‌ای نساخته‌اید.\nروی «افزودن نسخه» بزنید، بازی یا برنامه را انتخاب کنید و تعداد را بنویسید.</string>
@@ -22,8 +22,28 @@
     <string name="added_title">انجام شد</string>
     <string name="added_partial_title">کامل انجام نشد</string>
     <string name="launching">در حال باز کردن %1$s…</string>
-    <string name="launch_failed">این نسخه باز نشد. چندتایی را کامل ببندید و دوباره امتحان کنید؛ بعضی بازی‌ها اجرا در محیط مجازی را نمی‌پذیرند.</string>
+    <string name="launch_failed">این نسخه باز نشد. همزاد را کامل ببندید و دوباره امتحان کنید؛ بعضی بازی‌ها اجرا در محیط مجازی را نمی‌پذیرند.</string>
     <string name="clone_missing">این نسخه دیگر وجود ندارد.</string>
+    <string name="brand_velora">Velora</string>
+    <string name="settings">تنظیمات</string>
+    <string name="back">بازگشت</string>
+    <string name="more_options">گزینه‌های نسخه</string>
+    <string name="google_play_chip">Google Play</string>
+    <string name="status_running">در حال اجرا</string>
+    <string name="status_stopped">متوقف</string>
+    <string name="card_description">%1$s، %2$s، %3$s</string>
+    <string name="clone_screen_title">جزئیات همزاد</string>
+    <string name="clone_settings">تنظیمات نسخه</string>
+    <string name="google_services_row">سرویس‌های گوگل</string>
+    <string name="google_slot_note">برای همه‌ی نسخه‌های شماره‌ی %1$s</string>
+    <string name="google_slot_missing">روشن است ولی سرویس‌های Google Play در این نسخه نصب نشد؛ «گزارش خطا» را بفرستید.</string>
+    <string name="google_services_all_note">پیش‌فرض همه‌ی نسخه‌ها؛ در صفحه‌ی هر نسخه هم جدا تنظیم می‌شود.</string>
+    <string name="notifications_row">اعلان‌ها</string>
+    <string name="shortcut_row">میانبر روی صفحهٔ اصلی</string>
+    <string name="storage_loading">فضای مصرفی: در حال محاسبه…</string>
+    <string name="storage">فضای مصرفی: %1$s</string>
+    <string name="delete_clone">حذف نسخه</string>
+    <string name="setting_failed">تنظیم ذخیره نشد.</string>
     <string name="rename">تغییر نام</string>
     <string name="rename_title">تغییر نام «%1$s»</string>
     <string name="rename_label">نام نسخه</string>
@@ -39,15 +59,15 @@
     <string name="shortcut_failed">لانچر گوشی اجازه‌ی ساخت میانبر نداد.</string>
     <string name="shortcut_unsupported">لانچر این گوشی میانبر را پشتیبانی نمی‌کند.</string>
     <string name="shortcut_removed">این نسخه حذف شده است.</string>
-    <string name="list_error">فهرست نسخه‌ها الان خوانده نشد، ولی نسخه‌ها و داده‌هایشان سر جایشان هستند.\n«تلاش دوباره» را بزنید؛ اگر باز نشد، چندتایی را کامل ببندید و دوباره باز کنید.</string>
+    <string name="list_error">فهرست نسخه‌ها الان خوانده نشد، ولی نسخه‌ها و داده‌هایشان سر جایشان هستند.\n«تلاش دوباره» را بزنید؛ اگر باز نشد، همزاد را کامل ببندید و دوباره باز کنید.</string>
     <string name="retry">تلاش دوباره</string>
-    <string name="engine_error">موتور چندتایی آماده نشد: %1$s</string>
+    <string name="engine_error">موتور همزاد آماده نشد: %1$s</string>
     <string name="error_title">مشکلی پیش آمد</string>
-    <string name="engine_init_title">موتور چندتایی راه‌اندازی نشد</string>
-    <string name="engine_init_message">چندتایی باز شد ولی موتور ساخت و اجرای نسخه‌ها روی این گوشی بالا نیامد، پس فعلاً نسخه‌ها اجرا نمی‌شوند.\n\n%1$s\n\nبا «گزارش خطا» متن کامل خطا را کپی یا ارسال کنید.</string>
+    <string name="engine_init_title">موتور همزاد راه‌اندازی نشد</string>
+    <string name="engine_init_message">همزاد باز شد ولی موتور ساخت و اجرای نسخه‌ها روی این گوشی بالا نیامد، پس فعلاً نسخه‌ها اجرا نمی‌شوند.\n\n%1$s\n\nبا «گزارش خطا» متن کامل خطا را کپی یا ارسال کنید.</string>
     <string name="launch_error">این نسخه باز نشد: %1$s\nبرای جزئیات «گزارش خطا» را بزنید.</string>
     <string name="report">گزارش خطا</string>
-    <string name="report_message">گزارش آماده است: مشخصات گوشی، خطاهای ثبت‌شده‌ی چندتایی و نسخه‌ها و بخش اخیر لاگ همین برنامه. هیچ‌چیز خودکار فرستاده نمی‌شود؛ فقط اگر خودتان کپی یا ارسال کنید.</string>
+    <string name="report_message">گزارش آماده است: مشخصات گوشی، خطاهای ثبت‌شده‌ی همزاد و نسخه‌ها و بخش اخیر لاگ همین برنامه. هیچ‌چیز خودکار فرستاده نمی‌شود؛ فقط اگر خودتان کپی یا ارسال کنید.</string>
     <string name="report_copy">کپی</string>
     <string name="report_share">ارسال</string>
     <string name="report_copied">گزارش کپی شد.</string>
@@ -56,14 +76,14 @@
     <string name="google_services_off">سرویس‌های گوگل در نسخه‌ها خاموش شد؛ از اجرای بعدی هر نسخه برداشته می‌شود.</string>
     <string name="about">درباره</string>
     <string name="about_version">نسخه‌ی %1$s</string>
-    <string name="about_body">چندتایی از یک برنامه یا بازیِ نصب‌شده روی گوشی چند نسخه‌ی جدا می‌سازد؛ هر نسخه داده، حساب و ذخیره‌ی بازیِ خودش را دارد. نسخه‌ها از کد همان برنامه‌ی نصب‌شده اجرا می‌شوند، پس برنامه‌ی اصلی باید نصب بماند.</string>
+    <string name="about_body">همزاد (Velora Hamzad)، از خانواده‌ی Velora، از یک برنامه یا بازیِ نصب‌شده روی گوشی چند نسخه‌ی جدا می‌سازد؛ هر نسخه داده، حساب و ذخیره‌ی بازیِ خودش را دارد. نسخه‌ها از کد همان برنامه‌ی نصب‌شده اجرا می‌شوند، پس برنامه‌ی اصلی باید نصب بماند.</string>
     <string name="about_privacy_title">حریم خصوصی</string>
-    <string name="about_privacy">چندتایی هیچ داده‌ای جمع نمی‌کند و به هیچ سروری نمی‌فرستد؛ تبلیغ و آمارگیر ندارد. داده‌ی هر نسخه فقط روی همین گوشی، داخل فضای چندتایی، نگه داشته می‌شود و با حذف نسخه پاک می‌شود. اجازه‌ی اینترنت فقط برای این است که برنامه‌ها و بازی‌های داخل نسخه‌ها به اینترنت وصل شوند. «گزارش خطا» فقط وقتی خودتان کپی یا ارسال کنید از گوشی خارج می‌شود.</string>
+    <string name="about_privacy">همزاد هیچ داده‌ای جمع نمی‌کند و به هیچ سروری نمی‌فرستد؛ تبلیغ و آمارگیر ندارد. داده‌ی هر نسخه فقط روی همین گوشی، داخل فضای همزاد، نگه داشته می‌شود و با حذف نسخه پاک می‌شود. اجازه‌ی اینترنت فقط برای این است که برنامه‌ها و بازی‌های داخل نسخه‌ها به اینترنت وصل شوند. «گزارش خطا» فقط وقتی خودتان کپی یا ارسال کنید از گوشی خارج می‌شود.</string>
     <string name="about_credits_title">نرم‌افزار متن‌باز</string>
-    <string name="about_credits">موتور مجازی‌سازی چندتایی بر پایه‌ی Blacks-BlackBox (Black00Z) با مجوز Apache 2.0 است، که خود بر NewBlackbox، BlackBox (niunaijun) و VirtualApp (asLody) بنا شده:
+    <string name="about_credits">موتور مجازی‌سازی همزاد بر پایه‌ی Blacks-BlackBox (Black00Z) با مجوز Apache 2.0 است، که خود بر NewBlackbox، BlackBox (niunaijun) و VirtualApp (asLody) بنا شده:
 https://github.com/Black00Z/Blacks-BlackBox
 
-همچنین: اصلاح اندروید ۱۷ از BlackBoxReborn (fdavids77)، Dobby (jmpews)، xDL (hexhacking)، BlackReflection (CodingGay)، FreeReflection (tiann)، AndroidHiddenApiBypass (LSPosed) و کتابخانه‌های AndroidX و Material Components (Google)، همگی با مجوز Apache 2.0. تغییرات چندتایی در موتور در فایل NOTICE آمده است.</string>
+همچنین: اصلاح اندروید ۱۷ از BlackBoxReborn (fdavids77)، Dobby (jmpews)، xDL (hexhacking)، BlackReflection (CodingGay)، FreeReflection (tiann)، AndroidHiddenApiBypass (LSPosed) و کتابخانه‌های AndroidX و Material Components (Google)، همگی با مجوز Apache 2.0. تغییرات همزاد در موتور در فایل NOTICE آمده است.</string>
     <string name="about_license_button">متن مجوز Apache 2.0</string>
     <string name="about_notice_button">NOTICE (منابع و تغییرات)</string>
 </resources>

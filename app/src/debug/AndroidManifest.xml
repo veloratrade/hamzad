@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <application>
         <!-- Debug builds only: lets the emulator smoke test add and launch a copy via adb. -->
         <activity
@@ -11,5 +12,14 @@
             android:name=".RenameSmokeActivity"
             android:exported="true"
             android:theme="@style/Theme.MultiClone.Transparent" />
+        <!-- Debug builds only: the smoke test opens these screens for its screenshots. -->
+        <activity
+            android:name=".CloneActivity"
+            android:exported="true"
+            tools:replace="android:exported" />
+        <activity
+            android:name=".SettingsActivity"
+            android:exported="true"
+            tools:replace="android:exported" />
     </application>
 </manifest>

@@ -17,6 +17,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import top.niunaijun.blackbox.BlackBoxCore
 import top.niunaijun.blackbox.core.CloneLabels
+import top.niunaijun.blackbox.core.env.BEnvironment
 import top.niunaijun.blackbox.core.EngineServerException
 import top.niunaijun.blackbox.core.GmsCore
 
@@ -118,6 +119,54 @@ object Engine {
         return CloneList.sorted(out)
     }
 
+    /** What a copy's card shows besides its name. */
+    data class Row(val clone: Clone, val running: Boolean, val google: Boolean)
+
+    /** [listClones] plus each copy's status (running, Google Play services). Engine thread. */
+    fun listRows(context: Context): List<Row> {
+        val clones = listClones(context)
+        val google = HashMap<Int, Boolean>()
+        return clones.map { c ->
+            Row(c, isRunning(c), google.getOrPut(c.slot) { GmsPolicy.hasGms(googleInSlot(c.slot)) })
+        }
+    }
+
+    fun row(context: Context, pkg: String, slot: Int): Row? =
+        listClones(context).firstOrNull { it.packageName == pkg && it.slot == slot }
+            ?.let { Row(it, isRunning(it), GmsPolicy.hasGms(googleInSlot(slot))) }
+
+    private fun isRunning(c: Clone): Boolean = runCatching {
+        BlackBoxCore.getBActivityManager().getRunningAppProcesses(c.packageName, c.slot)
+            ?.mAppProcessInfoList?.isNotEmpty() == true
+    }.getOrDefault(false)
+
+    /** «فضای مصرفی»: the copy's private, device-protected and external data, in bytes. */
+    fun storageBytes(c: Clone): Long = runCatching {
+        listOf(
+            BEnvironment.getDataDir(c.packageName, c.slot),
+            BEnvironment.getDeDataDir(c.packageName, c.slot),
+            BEnvironment.getExternalDataDir(c.packageName, c.slot),
+        ).sumOf { dirSize(it) }
+    }.getOrDefault(-1L)
+
+    private fun dirSize(f: java.io.File): Long {
+        if (!f.exists()) return 0
+        if (java.nio.file.Files.isSymbolicLink(f.toPath())) return 0
+        if (f.isFile) return f.length()
+        return f.listFiles()?.sumOf { dirSize(it) } ?: 0
+    }
+
+    /** «اعلان‌ها» on a copy's screen. */
+    fun notificationsOn(c: Clone): Boolean = !CloneLabels.isMuted(c.packageName, c.slot)
+
+    fun setNotifications(c: Clone, on: Boolean): Boolean = CloneLabels.setMuted(c.packageName, c.slot, !on)
+
+    /** «سرویس‌های گوگل» on a copy's screen (its slot); applied right away. Returns hasGms. */
+    fun setGoogleForSlot(context: Context, slot: Int, on: Boolean): Boolean {
+        Settings.setGoogleServicesForSlot(context, slot, on)
+        return syncGoogleServices(context, slot)
+    }
+
     /** Creates [count] new independent copies of [pkg]. Call on the engine thread. */
     fun addClones(context: Context, pkg: String, count: Int): AddReport {
         val label = appLabel(context, pkg)
@@ -152,7 +201,7 @@ object Engine {
      */
     fun syncGoogleServices(context: Context, slot: Int): Boolean {
         try {
-            val enabled = Settings.googleServices(context)
+            val enabled = Settings.googleServicesForSlot(context, slot)
             val onPhone = GmsPolicy.GOOGLE_PACKAGES.filter { phoneHas(context, it) }.toSet()
             val before = googleInSlot(slot)
             val plan = GmsPolicy.plan(enabled, onPhone, before)

@@ -76,5 +76,35 @@ public final class CloneLabels {
 
     public static void clear(String packageName, int userId) {
         set(packageName, userId, null);
+        setMuted(packageName, userId, false);
+    }
+
+    private static File mutedFile(String packageName, int userId) {
+        File f = file(packageName, userId);
+        return f == null ? null : new File(f.getParentFile(), f.getName() + ".muted");
+    }
+
+    /** «اعلان‌ها» off for this copy: the engine server drops its notifications. Never throws. */
+    public static boolean isMuted(String packageName, int userId) {
+        try {
+            File f = mutedFile(packageName, userId);
+            return f != null && f.exists();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    public static boolean setMuted(String packageName, int userId, boolean muted) {
+        try {
+            File f = mutedFile(packageName, userId);
+            if (f == null) return false;
+            if (!muted) return !f.exists() || f.delete();
+            File d = f.getParentFile();
+            if (!d.isDirectory() && !d.mkdirs() && !d.isDirectory()) return false;
+            return f.exists() || f.createNewFile();
+        } catch (Throwable t) {
+            Log.w(TAG, "mute " + packageName + "@" + userId + ": " + t);
+            return false;
+        }
     }
 }

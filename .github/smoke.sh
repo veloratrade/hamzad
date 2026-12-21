@@ -44,6 +44,7 @@ timeout 30 adb shell am start -n $PKG/.ProbeActivity >/dev/null 2>&1
 for i in $(seq 1 12); do sleep 5; timeout 30 adb logcat -d -s MCSMOKE:I | grep -q TARGET_STARTED && break; done
 timeout 90 adb logcat -d -v threadtime > $OUT/native-logcat.txt
 N_GSIG=$(grep "MCSMOKE.*TARGET_STARTED" $OUT/native-logcat.txt | tail -1 | grep -oE " gmsSig=[^ ]*" | cut -d= -f2)
+N_AVAIL=$(grep "MCSMOKE.*TARGET_STARTED" $OUT/native-logcat.txt | tail -1 | grep -oE " gmsAvail=[^ ]*" | cut -d= -f2)
 echo "native probe: $(grep -oE 'gms=[^ ]* .*' $OUT/native-logcat.txt | grep -oE '(gms|gmsAvail|gmsSig|vendingSig)=[^ ]*' | tr '\n' ' ')" | tee -a $OUT/result.txt
 timeout 30 adb shell am force-stop $PKG
 
@@ -51,6 +52,8 @@ host_info() { timeout 60 adb shell dumpsys package $HOST | grep -E "targetSdk|ve
 CUR_VER=$(sed -n 's/.*versionName "\(.*\)".*/\1/p' app/build.gradle | head -1)
 
 res() { echo "$*" | tee -a $OUT/result.txt; }
+shot() { timeout 30 adb shell screencap -p /sdcard/shot.png >/dev/null 2>&1 && timeout 30 adb pull /sdcard/shot.png "$1" >/dev/null 2>&1 || true; }
+mkdir -p $OUT/screens
 
 # install_host <apk> <expected versionName> : adb install -r (over the previous host), must succeed
 install_host() {
@@ -78,7 +81,8 @@ ui_dump() {
 }
 
 # ui_lists_copy <file> : main screen shows the probe copy and no list error
-ui_lists_copy() { grep -q "text=\"$PKG\"" "$1" && ! grep -q "id/list_error_text" "$1"; }
+# (0.2.3 cards show the package only in their content description; older hosts as text)
+ui_lists_copy() { grep -qE "(text|content-desc)=\"[^\"]*$PKG" "$1" && ! grep -q "id/list_error_text" "$1"; }
 
 # freeze_info <tag> : how Android ranks/freezes ":black" right now (informational)
 freeze_info() {
@@ -157,6 +161,7 @@ run_phase() {
   timeout 60 adb shell am start -W -n $HOST/.MainActivity > $OUT/$name-main.txt 2>&1 || echo "(am start -W timed out or failed)" >> $OUT/$name-main.txt
   sleep 12
   ui_dump $OUT/$name-ui.xml
+  shot $OUT/$name-main.png
   timeout 30 adb shell am start -n $HOST/.SmokeActivity --es pkg $PKG "$@"
   for i in $(seq 1 36); do
     sleep 5
@@ -194,6 +199,8 @@ gms_seen() {
   if [ -n "${N_GSIG:-}" ] && [ "$N_GSIG" != missing ]; then
     [ -n "$g" ] && [ "$g" != missing ] && [ "$s" = "$N_GSIG" ] || GMS_OK=0
   fi
+  # google_apis images also have Play Store: a normal app gets SUCCESS (0), so must the copy
+  if [ "${N_AVAIL:-}" = 0 ] && [ "$(probe_field $1 gmsAvail)" != 0 ]; then GMS_OK=0; fi
 }
 
 verdict() { # verdict <name> <ok>
@@ -335,7 +342,8 @@ names() { # names <tag> [am args...] : RenameSmokeActivity, waits for its NAMES 
   timeout 90 adb logcat -d -v threadtime > $OUT/$tag-logcat.txt
   grep MCSMOKE $OUT/$tag-logcat.txt | sed 's/^.*MCSMOKE *: //'
 }
-shortcut_dump() { timeout 60 adb shell dumpsys shortcut 2>/dev/null | tr -d '\r' | grep -E "clone:$PKG" > $OUT/$1-shortcut.txt; cat $OUT/$1-shortcut.txt | cut -c1-400; }
+# the ShortcutInfo block of our copy (its labels are printed on the lines after the id)
+shortcut_dump() { timeout 60 adb shell dumpsys shortcut 2>/dev/null | tr -d '\r' | grep -A14 "ShortcutInfo {id=clone:$PKG" > $OUT/$1-shortcut.txt; grep -iE "id=|label" $OUT/$1-shortcut.txt | cut -c1-300; }
 echo "======== phase rename"
 RN=MCWork
 OK=1
@@ -357,6 +365,31 @@ for i in $(seq 1 24); do sleep 5; timeout 30 adb logcat -d -s MCSMOKE:I | grep -
 sleep 2
 timeout 60 adb shell dumpsys activity recents 2>/dev/null | tr -d '\r' > $OUT/rename-recents.txt
 res "rename (info) recents label: $(grep -c "$RN" $OUT/rename-recents.txt) line(s) with $RN"
+# ---- screens (after): main screen with the renamed copy, its ⋮ menu, the copy's screen,
+# settings. Before = v021-main.png / old-main.png (0.2.1 / 0.1.1 UI).
+cp $OUT/v021-main.png $OUT/screens/before-main-0.2.1.png 2>/dev/null || true
+cp $OUT/old-main.png $OUT/screens/before-main-0.1.1.png 2>/dev/null || true
+timeout 30 adb shell am force-stop $HOST
+timeout 60 adb shell am start -W -n $HOST/.MainActivity >/dev/null 2>&1; sleep 8
+shot $OUT/screens/after-main.png
+ui_dump $OUT/screens-ui.xml
+MB=$(python3 - "$OUT/screens-ui.xml" <<'PY'
+import re,sys
+s=open(sys.argv[1],encoding="utf-8",errors="ignore").read()
+m=re.search(r'resource-id="com.velora.multiclone:id/more"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',s)
+print("" if not m else "%d %d"%((int(m[1])+int(m[3]))//2,(int(m[2])+int(m[4]))//2))
+PY
+)
+if [ -n "$MB" ]; then timeout 20 adb shell input tap $MB; sleep 2; shot $OUT/screens/after-menu.png; timeout 20 adb shell input keyevent KEYCODE_BACK; fi
+SLOT_R=$(grep -oE "RENAMED $PKG@[0-9]+" $OUT/rename-logcat.txt | grep -oE "[0-9]+$" | head -1)
+timeout 30 adb shell am start -W -n $HOST/.CloneActivity --es pkg $PKG --ei slot ${SLOT_R:-0} >/dev/null 2>&1; sleep 6
+shot $OUT/screens/after-copy-screen.png
+ui_dump $OUT/screens-copy-ui.xml
+grep -q "text=\"$RN\"" $OUT/screens-copy-ui.xml && res "screens (info) copy screen shows $RN" || res "screens (info) copy screen does not show $RN"
+timeout 30 adb shell am start -W -n $HOST/.SettingsActivity >/dev/null 2>&1; sleep 4
+shot $OUT/screens/after-settings.png
+timeout 20 adb shell input keyevent KEYCODE_BACK
+res "screens (info) $(ls $OUT/screens | tr '\n' ' ')"
 names renamereset --es name "''"
 grep -qE "MCSMOKE.*NAMES .*$PKG@[0-9]+=\[$RN\]" $OUT/renamereset-logcat.txt && { echo "rename: empty name did not restore the default"; OK=0; }
 grep -qE "MCSMOKE.*RENAMED .*to=\[MC Smoke " $OUT/renamereset-logcat.txt || { echo "rename: default name not back"; OK=0; }

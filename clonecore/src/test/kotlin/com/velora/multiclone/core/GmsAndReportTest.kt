@@ -63,6 +63,15 @@ class GmsPolicyTest {
         for ((inSlot, want) in rows) assertEquals(inSlot.toString(), want, GmsPolicy.hasGms(inSlot))
     }
 
+    @Test fun effectiveTable() {
+        val rows = listOf(
+            Triple(true, null, true), Triple(false, null, false),
+            Triple(true, false, false), Triple(false, true, true),
+            Triple(true, true, true), Triple(false, false, false),
+        )
+        for ((global, slot, want) in rows) assertEquals("$global/$slot", want, GmsPolicy.effective(global, slot))
+    }
+
     @Test fun googlePackagesRecognised() {
         assertTrue(GmsPolicy.isGooglePackage("com.google.android.gms"))
         assertTrue(GmsPolicy.isGooglePackage("com.android.vending"))
@@ -90,7 +99,7 @@ class ErrorReportTest {
 
     @Test fun buildHasSections() {
         val r = ErrorReport.build(mapOf("نسخه" to "0.1.1"), "boom", "stack1", "log1")
-        assertTrue(r.startsWith("گزارش خطای چندتایی"))
+        assertTrue(r.startsWith("گزارش خطای همزاد"))
         assertTrue(r.contains("نسخه: 0.1.1"))
         assertTrue(r.contains("خطای راه‌اندازی موتور"))
         assertTrue(r.contains("stack1"))

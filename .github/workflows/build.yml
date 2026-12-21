@@ -97,7 +97,7 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon :app:assembleDebug :smoketarget:assembleDebug -PmcAbis=x86_64
           mkdir -p apks
-          cp app/build/outputs/apk/debug/MultiClone-*-debug.apk apks/host.apk
+          cp app/build/outputs/apk/debug/Hamzad-*-debug.apk apks/host.apk
           cp smoketarget/build/outputs/apk/debug/smoketarget-debug.apk apks/probe.apk
           unzip -l apks/host.apk | grep '\.so$'
       - name: Build previous hosts v0.1.1, v0.2.0, v0.2.1 (x86_64) for the upgrade test
@@ -117,9 +117,13 @@ jobs:
               mkdir -p Bcore/src/main/cpp/Dobby/x86_64 app/src/debug
               cp "$GITHUB_WORKSPACE/Bcore/src/main/cpp/Dobby/x86_64/libdobby.a" Bcore/src/main/cpp/Dobby/x86_64/
               rm -rf app/src/debug && cp -r "$GITHUB_WORKSPACE/app/src/debug" app/src/debug
-              # The rename smoke hook uses 0.2.3+ API: not part of the older hosts.
+              # 0.2.3+ debug hooks (rename smoke, exported copy/settings screens) need 0.2.3 code:
+              # older hosts get only SmokeActivity.
               rm -f app/src/debug/java/com/velora/multiclone/RenameSmokeActivity.kt
-              sed -i '/Debug builds only (0.2.3+)/,/\/>/d' app/src/debug/AndroidManifest.xml
+              printf '%s\n' '<?xml version="1.0" encoding="utf-8"?>' \
+                '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application>' \
+                '<activity android:name=".SmokeActivity" android:exported="true" android:theme="@style/Theme.MultiClone.Transparent" />' \
+                '</application></manifest>' > app/src/debug/AndroidManifest.xml
               chmod +x gradlew
               ./gradlew --no-daemon :app:assembleDebug -PmcAbis=x86_64
               cp app/build/outputs/apk/debug/MultiClone-*-debug.apk "$GITHUB_WORKSPACE/apks/host-$TAG.apk" )
@@ -213,7 +217,12 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      # Google Play images sometimes drop adb ("device offline") while booting, before the
+      # script runs (run 50864226715, API 37). Only then is the emulator started once more;
+      # a smoke that ran and failed is never retried.
       - name: Emulator API ${{ matrix.api }} (Google Play) + GMS smoke
+        id: emu1
+        continue-on-error: true
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
@@ -224,6 +233,22 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
           disable-animations: true
           script: bash .github/gms-smoke.sh
+      - name: Emulator API ${{ matrix.api }} (Google Play) + GMS smoke, second boot (only if the first never ran the smoke)
+        if: steps.emu1.outcome == 'failure' && hashFiles('smoke-out/result.txt') == ''
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis_playstore
+          force-avd-creation: true
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          disable-animations: true
+          script: bash .github/gms-smoke.sh
+      - name: GMS smoke verdict
+        run: |
+          cat smoke-out/result.txt 2>/dev/null || true
+          test "$(cat smoke-out/verdict.txt 2>/dev/null)" = PASS
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -265,7 +290,7 @@ jobs:
       - name: Verify signature
         id: apk
         run: |
-          APK=$(ls app/build/outputs/apk/release/MultiClone-*.apk | head -1)
+          APK=$(ls app/build/outputs/apk/release/Hamzad-*.apk | head -1)
           BT=$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)
           "$ANDROID_HOME/build-tools/$BT/apksigner" verify --verbose --print-certs "$APK"
           "$ANDROID_HOME/build-tools/$BT/aapt2" dump badging "$APK" | grep -E "^package:|sdkVersion|native-code" || true
@@ -274,6 +299,6 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: MultiClone-apk
+          name: Hamzad-apk
           path: ${{ steps.apk.outputs.path }}
           retention-days: 30

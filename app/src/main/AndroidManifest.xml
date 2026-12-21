@@ -19,7 +19,8 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTop">
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.MultiClone.NoBar">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -31,6 +32,20 @@
             android:exported="false"
             android:label="@string/pick_title"
             android:parentActivityName=".MainActivity" />
+
+        <!-- One copy's screen (tap a card on the main screen). -->
+        <activity
+            android:name=".CloneActivity"
+            android:exported="false"
+            android:parentActivityName=".MainActivity"
+            android:theme="@style/Theme.MultiClone.NoBar"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".SettingsActivity"
+            android:exported="false"
+            android:parentActivityName=".MainActivity"
+            android:theme="@style/Theme.MultiClone.NoBar" />
 
         <activity
             android:name=".AboutActivity"

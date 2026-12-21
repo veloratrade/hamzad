@@ -101,6 +101,36 @@ public class AbiUtilsTest {
                 baseApk, new String[]{missingSplit.getAbsolutePath()}, true));
     }
 
+    /** Table: package ABIs x device ABIs (engine bitness) -> can the engine load it. */
+    @Test
+    public void deviceAbiTable() throws Exception {
+        Object[][] rows = {
+                // package lib dir, device ABIs at the engine's bitness, supported
+                {"arm64-v8a", new String[]{"arm64-v8a"}, true},            // ARM phone, 64-bit
+                {"armeabi-v7a", new String[]{"arm64-v8a"}, false},         // 32-bit-only app
+                {"armeabi-v7a", new String[]{"armeabi-v7a", "armeabi"}, true},
+                {"x86_64", new String[]{"x86_64", "arm64-v8a"}, true},     // emulator GMS
+                {"x86_64", new String[]{"arm64-v8a"}, false},
+                {"x86", new String[]{"x86_64"}, false},
+                {"arm64-v8a", new String[]{"x86_64", "arm64-v8a"}, true},  // native bridge
+        };
+        int i = 0;
+        for (Object[] r : rows) {
+            File apk = new File(temporaryFolder.getRoot(), "t" + (i++) + ".apk");
+            writeApkWithLibrary(apk, "lib/" + r[0] + "/libnative.so", new byte[16]);
+            org.junit.Assert.assertEquals(r[0] + " on " + java.util.Arrays.toString((String[]) r[1]),
+                    r[2], AbiUtils.isSupportPackage(apk, null, (String[]) r[1]));
+        }
+    }
+
+    @Test
+    public void hostAbisFallBackToArmWhenThePlatformGivesNone() {
+        org.junit.Assert.assertArrayEquals(AbiUtils.ARM64_ABIS, AbiUtils.hostAbis(true, null));
+        org.junit.Assert.assertArrayEquals(AbiUtils.ARM32_ABIS, AbiUtils.hostAbis(false, new String[0]));
+        String[] dev = {"x86_64"};
+        org.junit.Assert.assertArrayEquals(dev, AbiUtils.hostAbis(true, dev));
+    }
+
     private static void writeApkWithoutNativeLibraries(File apk) throws Exception {
         try (ZipOutputStream zip = new ZipOutputStream(new FileOutputStream(apk))) {
             zip.putNextEntry(new ZipEntry("classes.dex"));

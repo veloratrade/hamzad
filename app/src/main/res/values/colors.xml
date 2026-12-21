@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Hamzad (0.2.3 redesign): midnight indigo, violet + gold glow, frosted glass cards. -->
+    <color name="hz_bg_top">#0D0B24</color>
+    <color name="hz_bg_bottom">#171334</color>
+    <color name="hz_surface">#1B1740</color>
+    <color name="hz_violet">#7457F5</color>
+    <color name="hz_violet_light">#B9A8FF</color>
+    <color name="hz_gold">#E3BF72</color>
+    <color name="hz_gold_dark">#C99A45</color>
+    <color name="hz_on_gold">#1C1533</color>
+    <color name="hz_glass">#1CFFFFFF</color>
+    <color name="hz_glass_top">#26FFFFFF</color>
+    <color name="hz_glass_stroke">#33FFFFFF</color>
+    <color name="hz_text">#FFFFFFFF</color>
+    <color name="hz_text_dim">#B3FFFFFF</color>
+    <color name="hz_green">#3DDC84</color>
+    <color name="hz_grey">#80FFFFFF</color>
+    <color name="hz_red">#FF5C61</color>
+    <color name="hz_badge">#3E6FE0</color>
+    <color name="hz_glow_violet">#667A3BFF</color>
+    <color name="hz_glow_gold">#55E3BF72</color>
+</resources>

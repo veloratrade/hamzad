@@ -50,12 +50,35 @@ public class AbiUtils {
         return isSupportPackage(apkFile, null, hostIs64Bit);
     }
 
+    /** ABIs an ARM host process of that bitness runs (the shipped release is ARM-only). */
+    static final String[] ARM64_ABIS = {"arm64-v8a"};
+    static final String[] ARM32_ABIS = {"armeabi-v7a", "armeabi"};
+
+    /**
+     * Whether the engine process can load [baseApk]'s native code: any of its ABIs must be one
+     * the device runs at the engine's bitness (Build.SUPPORTED_64/32_BIT_ABIS). On ARM phones
+     * that is exactly arm64-v8a / armeabi(-v7a) as before; on x86_64 devices (emulators) it adds
+     * x86_64 / x86, which 0.2.2 and older wrongly rejected as "32-bit" (e.g. the emulator's
+     * Google Play services).
+     */
     public static boolean isSupportPackage(File baseApk, String[] splitApkPaths) {
-        return isSupportPackage(baseApk, splitApkPaths, BlackBoxCore.is64Bit());
+        boolean is64 = BlackBoxCore.is64Bit();
+        return isSupportPackage(baseApk, splitApkPaths, hostAbis(is64,
+                is64 ? android.os.Build.SUPPORTED_64_BIT_ABIS : android.os.Build.SUPPORTED_32_BIT_ABIS));
+    }
+
+    /** The device's ABIs for the engine's bitness; the ARM table when the platform gives none. */
+    static String[] hostAbis(boolean hostIs64Bit, String[] deviceAbis) {
+        if (deviceAbis != null && deviceAbis.length > 0) return deviceAbis;
+        return hostIs64Bit ? ARM64_ABIS : ARM32_ABIS;
     }
 
     static boolean isSupportPackage(File baseApk, String[] splitApkPaths,
                                     boolean hostIs64Bit) {
+        return isSupportPackage(baseApk, splitApkPaths, hostIs64Bit ? ARM64_ABIS : ARM32_ABIS);
+    }
+
+    static boolean isSupportPackage(File baseApk, String[] splitApkPaths, String[] hostAbis) {
         if (baseApk == null) {
             return false;
         }
@@ -86,9 +109,12 @@ public class AbiUtils {
         if (!hasNativeLibraries) {
             return true;
         }
-        return hostIs64Bit
-                ? packageAbis.contains("arm64-v8a")
-                : packageAbis.contains("armeabi") || packageAbis.contains("armeabi-v7a");
+        for (String abi : hostAbis) {
+            if (abi != null && packageAbis.contains(abi)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static AbiUtils getCachedScan(File apkFile) {
@@ -130,12 +156,9 @@ public class AbiUtils {
                     continue;
                 }
                 mHasNativeLibraries = true;
-                if (name.startsWith("lib/arm64-v8a/")) {
-                    mLibs.add("arm64-v8a");
-                } else if (name.startsWith("lib/armeabi-v7a/")) {
-                    mLibs.add("armeabi-v7a");
-                } else if (name.startsWith("lib/armeabi/")) {
-                    mLibs.add("armeabi");
+                int slash = name.indexOf('/', 4);
+                if (slash > 4) {
+                    mLibs.add(name.substring(4, slash));
                 }
             }
         } catch (Exception e) {
