@@ -57,20 +57,3 @@ class RenameTest {
         assertEquals(Clone("a.b", 2, "App").shortcutId, Clone("a.b", 2, "App", "X").shortcutId)
     }
 }
-
-class SizesTest {
-    @Test fun sizeTable() {
-        val mb = 1024L * 1024L
-        val rows = listOf(
-            -1L to "نامشخص",
-            0L to "کمتر از ۱ مگابایت",
-            (mb - 1) to "کمتر از ۱ مگابایت",
-            mb to "۱ مگابایت",
-            240 * mb to "۲۴۰ مگابایت",
-            (240 * mb + mb / 2) to "۲۴۱ مگابایت",
-            1024 * mb to "۱ گیگابایت",
-            (1024 * mb * 12) / 10 to "۱٫۲ گیگابایت",
-        )
-        for ((b, want) in rows) assertEquals("$b", want, Sizes.persian(b))
-    }
-}

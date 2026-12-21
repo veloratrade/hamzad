@@ -74,10 +74,10 @@ public class ProxyVpnService extends VpnService {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(
                 CHANNEL_ID,
-                "همزاد · VPN",
+                "BlackBox VPN Service",
                 NotificationManager.IMPORTANCE_LOW
             );
-            channel.setDescription("دسترسی شبکه‌ی نسخه‌های همزاد");
+            channel.setDescription("VPN service for BlackBox network access");
             channel.setShowBadge(false);
             
             NotificationManager notificationManager = getSystemService(NotificationManager.class);
@@ -98,8 +98,8 @@ public class ProxyVpnService extends VpnService {
         }
         
         return builder
-            .setContentTitle("همزاد: VPN فعال است")
-            .setContentText("مدیریت دسترسی شبکه‌ی نسخه‌ها")
+            .setContentTitle("BlackBox VPN Active")
+            .setContentText("Managing network access for sandboxed apps")
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setOngoing(true)
             .setPriority(Notification.PRIORITY_LOW)

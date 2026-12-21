@@ -97,7 +97,7 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon :app:assembleDebug :smoketarget:assembleDebug -PmcAbis=x86_64
           mkdir -p apks
-          cp app/build/outputs/apk/debug/Hamzad-*-debug.apk apks/host.apk
+          cp app/build/outputs/apk/debug/MultiClone-*-debug.apk apks/host.apk
           cp smoketarget/build/outputs/apk/debug/smoketarget-debug.apk apks/probe.apk
           unzip -l apks/host.apk | grep '\.so$'
       - name: Build previous hosts v0.1.1, v0.2.0, v0.2.1 (x86_64) for the upgrade test
@@ -117,7 +117,7 @@ jobs:
               mkdir -p Bcore/src/main/cpp/Dobby/x86_64 app/src/debug
               cp "$GITHUB_WORKSPACE/Bcore/src/main/cpp/Dobby/x86_64/libdobby.a" Bcore/src/main/cpp/Dobby/x86_64/
               rm -rf app/src/debug && cp -r "$GITHUB_WORKSPACE/app/src/debug" app/src/debug
-              # 0.2.3+ debug hooks (rename smoke, exported copy/settings screens) need 0.2.3 code:
+              # 0.2.3+ debug hooks (rename smoke) need 0.2.3 code:
               # older hosts get only SmokeActivity.
               rm -f app/src/debug/java/com/velora/multiclone/RenameSmokeActivity.kt
               printf '%s\n' '<?xml version="1.0" encoding="utf-8"?>' \
@@ -290,7 +290,7 @@ jobs:
       - name: Verify signature
         id: apk
         run: |
-          APK=$(ls app/build/outputs/apk/release/Hamzad-*.apk | head -1)
+          APK=$(ls app/build/outputs/apk/release/MultiClone-*.apk | head -1)
           BT=$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)
           "$ANDROID_HOME/build-tools/$BT/apksigner" verify --verbose --print-certs "$APK"
           "$ANDROID_HOME/build-tools/$BT/aapt2" dump badging "$APK" | grep -E "^package:|sdkVersion|native-code" || true
@@ -299,6 +299,6 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Hamzad-apk
+          name: MultiClone-apk
           path: ${{ steps.apk.outputs.path }}
           retention-days: 30

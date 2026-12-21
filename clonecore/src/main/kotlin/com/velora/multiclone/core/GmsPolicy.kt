@@ -33,13 +33,6 @@ object GmsPolicy {
         pkg in GOOGLE_PACKAGES || pkg == "com.google.android.gsf.login" ||
             pkg == "com.google.android.play.games"
 
-    /**
-     * The setting for one slot: the slot's own choice (the switch on a copy's screen; it applies
-     * to every copy with that number, since they share the slot's Google services), else the
-     * global «سرویس‌های گوگل در نسخه‌ها».
-     */
-    fun effective(global: Boolean, slotOverride: Boolean?): Boolean = slotOverride ?: global
-
     /** What to do to one slot. [install] in this order; [removeAll] = remove every Google package. */
     data class Plan(val install: List<String>, val removeAll: Boolean) {
         val isNoop: Boolean get() = install.isEmpty() && !removeAll

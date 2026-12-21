@@ -1,7 +1,4 @@
-# همزاد (Velora Hamzad)
-
-Formerly «چندتایی» / MultiClone (renamed in 0.2.3; applicationId `com.velora.multiclone`, keystore and
-data paths unchanged, so 0.2.3 installs over 0.2.2 and keeps every copy).
+# چندتایی (MultiClone)
 
 Android app (Persian, RTL) that runs several independent copies of an installed app or game —
 like Parallel Space / App Cloner — mainly to play one game with several accounts.
@@ -55,15 +52,6 @@ Google Play services in copies (0.2.3): `GmsPolicy.plan` (clonecore) is the only
 which Google packages a slot gets — GSF, GMS, Play Store, each installed on its own; only a missing
 GMS counts as failure. 0.1.1–0.2.2 installed ~16 Google packages all-or-nothing and rolled GMS
 back whenever any of them failed, so copies never had Google Play services.
-
-UI (0.2.3 redesign, owner-approved mockups; launcher icon unchanged): always-dark midnight
-indigo theme with violet/gold glow (`bg_hamzad`), frosted-glass cards (icon + number badge, name,
-running status, «Google Play» chip when the copy's slot has GMS, ⋮ = rename / shortcut / delete),
-gold «افزودن نسخه» button, gear → `SettingsActivity` (global Google switch, error report, about).
-Tapping a card opens `CloneActivity`: name field (pencil), «اجرا», per-copy Google services
-(applies to the copy's slot = every copy with that number), notifications on/off (the engine
-server drops a muted copy's notifications), home-screen shortcut, storage used, delete. System
-font (no font is bundled). The smoke test saves before/after screenshots in `smoke-out/screens/`.
 
 Engine ABI check (0.2.3): `AbiUtils` accepts the device's own ABIs for the engine's bitness
 (`Build.SUPPORTED_64/32_BIT_ABIS`); on ARM phones that is unchanged, on x86_64 emulators it no

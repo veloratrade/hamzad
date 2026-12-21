@@ -23,7 +23,7 @@ object ErrorReport {
         maxChars: Int = MAX_CHARS,
     ): String {
         val sb = StringBuilder()
-        sb.append("گزارش خطای همزاد\n")
+        sb.append("گزارش خطای چندتایی\n")
         for ((k, v) in header) sb.append(k).append(": ").append(v).append('\n')
         if (!initError.isNullOrBlank()) {
             sb.append("\n== خطای راه‌اندازی موتور ==\n").append(initError.trim()).append('\n')

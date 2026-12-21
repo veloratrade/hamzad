@@ -186,10 +186,6 @@ public class BNotificationManagerService extends IBNotificationManagerService.St
                 notificationOContext._set_mGroupKey(blackGroupId);
             }
         }
-        // «اعلان‌ها» switched off on this copy's screen: drop it.
-        if (top.niunaijun.blackbox.core.CloneLabels.isMuted(processByPid.getPackageName(), userId)) {
-            return;
-        }
         // Copies post as the host app: show the name the user gave this copy («تغییر نام»)
         // as the notification's sub-text, unless the app set one itself.
         try {

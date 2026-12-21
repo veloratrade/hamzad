@@ -23,7 +23,6 @@ adb shell getprop ro.build.version.release | tee $OUT/release.txt
 adb logcat -G 16M || true
 res() { echo "$*" | tee -a $OUT/result.txt; }
 shot() { timeout 30 adb shell screencap -p /sdcard/shot.png >/dev/null 2>&1 && timeout 30 adb pull /sdcard/shot.png "$1" >/dev/null 2>&1 || true; }
-mkdir -p $OUT/screens
 field() { grep "MCSMOKE.*TARGET_STARTED" "$1" | tail -1 | grep -oE " $2=[^ ]*" | cut -d= -f2; }
 CUR_VER=$(sed -n 's/.*versionName "\(.*\)".*/\1/p' app/build.gradle | head -1)
 
@@ -143,14 +142,6 @@ install_host apks/host.apk "$CUR_VER"
 launch_copy clean
 grep -qE "MCSMOKE.*ADD created=\[[0-9]" $OUT/clean-logcat.txt || { echo "no copy created"; COPY_OK=0; }
 check_gms clean
-
-# ---- main screen after the copy got Google Play services: «Google Play» chip on its card (info)
-timeout 30 adb shell am force-stop $HOST
-timeout 60 adb shell am start -W -n $HOST/.MainActivity >/dev/null 2>&1; sleep 8
-shot $OUT/screens/after-main-google-play.png
-cp $OUT/v021-main.png $OUT/screens/before-main-0.2.1.png 2>/dev/null || true
-timeout 40 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; timeout 30 adb pull /sdcard/ui.xml $OUT/chip-ui.xml >/dev/null 2>&1 || true
-grep -q 'text="Google Play"' $OUT/chip-ui.xml 2>/dev/null && res "chip (info) main screen shows the Google Play chip" || res "chip (info) no Google Play chip on the main screen"
 
 echo "======== results (GMS, API $SDK)"; cat $OUT/result.txt
 [ $RESULT = 0 ] && echo "GMS SMOKE PASS" || echo "GMS SMOKE FAIL"
