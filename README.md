@@ -17,6 +17,14 @@ icon = «اجرا», ⋮ = «تغییر نام» / «میانبر» / «حذف»
 «گزارش خطا», «درباره»). Icon and branding: `branding/` (launcher icon = black background, no frame,
 themed monochrome icon). Font: Vazirmatn (SIL OFL 1.1), Persian digits.
 
+## 0.2.8 home screen and logo v2
+Home = `design/mockups/hamzad-home-v2.png` (black + gold): real stats (copyable apps, copies,
+storage of all copies), «ساخت کلون جدید», up to 4 copy cards («اجرا», «مدیریت», ⋮) +
+«مشاهده همه», tools (تنظیمات پیشرفته, آمار و گزارش‌ها, پاکسازی و مدیریت فضا, امنیت و حریم
+خصوصی), bottom bar (اعلان‌ها = in-app events with unread badge, خانه, پروفایل = درباره), crown =
+درباره, ☰ drawer. Logo v2 = the owner's framed gold tile (`branding/v2/README.md`). Details:
+`docs/release-0.2.8.md`.
+
 ## Structure
 | Module | What |
 |---|---|

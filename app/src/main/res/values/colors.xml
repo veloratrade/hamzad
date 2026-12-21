@@ -40,4 +40,8 @@
     <color name="hz_badge_gold_top">#FFF3CF63</color>
     <color name="hz_badge_gold_bottom">#FFC7932A</color>
     <color name="hz_on_badge_gold">#FF3A2A00</color>
+    <!-- 0.2.8 home v2 (design/mockups/hamzad-home-v2.png) -->
+    <color name="hz_active">#FF3FD96B</color>
+    <color name="hz_gold_divider">#55E2B65A</color>
+    <color name="hz_home_bg">#FF000000</color>
 </resources>

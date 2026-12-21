@@ -40,6 +40,14 @@
             android:parentActivityName=".MainActivity"
             android:theme="@style/Theme.Hamzad.Detail" />
 
+        <!-- 0.2.8 screens opened from the home screen (design/mockups/hamzad-home-v2.png). -->
+        <activity android:name=".CopiesActivity" android:exported="false" android:theme="@style/Theme.Hamzad.Gold" />
+        <activity android:name=".StatsActivity" android:exported="false" android:theme="@style/Theme.Hamzad.Gold" />
+        <activity android:name=".CleanupActivity" android:exported="false" android:theme="@style/Theme.Hamzad.Gold" />
+        <activity android:name=".AdvancedSettingsActivity" android:exported="false" android:theme="@style/Theme.Hamzad.Gold" />
+        <activity android:name=".SecurityActivity" android:exported="false" android:theme="@style/Theme.Hamzad.Gold" />
+        <activity android:name=".NotificationsActivity" android:exported="false" android:theme="@style/Theme.Hamzad.Gold" />
+
         <activity
             android:name=".AboutActivity"
             android:exported="false"

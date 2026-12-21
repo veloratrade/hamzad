@@ -221,6 +221,12 @@ object Engine {
         }
     }
 
+    /** «پاک کردن حافظه‌ی موقت» (0.2.8): stops the copy, then empties its cache folders. Returns bytes freed. */
+    fun clearCache(clone: Clone): Long {
+        runCatching { core().stopPackage(clone.packageName, clone.slot) }
+        return CloneStatus.clearCache(clone)
+    }
+
     /** Throws when the server could not be asked (a shortcut must not report a live copy as gone). */
     fun isInstalled(pkg: String, slot: Int): Boolean = core().isInstalledStrict(pkg, slot)
 }

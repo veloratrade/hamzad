@@ -61,6 +61,27 @@ jobs:
           print(f"TOTAL: {total} tests, {fail} failed")
           PY
 
+      # 0.2.8: the logo-design skill's preview sheet of the v2 logo (branding/v2/preview-sheet.html)
+      # rendered to PNG. Information only, never a gate.
+      - name: Logo preview sheet (info)
+        if: always()
+        run: |
+          mkdir -p logo-sheet
+          CH=$(command -v google-chrome || command -v chromium || command -v chromium-browser || true)
+          if [ -n "$CH" ]; then
+            "$CH" --headless=new --no-sandbox --disable-gpu --hide-scrollbars --window-size=1400,7000 \
+              --screenshot="$GITHUB_WORKSPACE/logo-sheet/logo-preview-sheet.png" "file://$GITHUB_WORKSPACE/branding/v2/preview-sheet.html" || true
+          fi
+          cp branding/v2/launcher-sheet-*.png logo-sheet/ 2>/dev/null || true
+          ls -l logo-sheet
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: logo-preview-sheet
+          path: logo-sheet
+          if-no-files-found: warn
+          retention-days: 30
+
   smoke-build:
     name: Smoke build (x86_64 debug + previous hosts)
     runs-on: ubuntu-latest
@@ -187,8 +208,9 @@ jobs:
           name: smoke-api${{ matrix.api }}
           path: smoke-out
           retention-days: 14
-      # 0.2.4 UI: main screen (with the copy) and copy detail, before (0.2.1 host) and after
-      # (this build), plus side-by-side composites with design/mockups. Information only: this
+      # UI screenshots: main screen (with the copy) and copy detail, before (0.2.1 host) and after
+      # (this build), side by side with design/mockups (0.2.8: hamzad-home-v2.png), plus every
+      # screen reachable from the new home. Information only: this
       # step never decides the smoke result.
       - name: Screenshots side by side with the mockups
         if: always()
@@ -306,7 +328,13 @@ jobs:
         run: |
           APK=$(ls app/build/outputs/apk/release/MultiClone-*.apk | head -1)
           BT=$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)
-          "$ANDROID_HOME/build-tools/$BT/apksigner" verify --verbose --print-certs "$APK"
+          "$ANDROID_HOME/build-tools/$BT/apksigner" verify --verbose --print-certs "$APK" | tee "$RUNNER_TEMP/certs.txt"
+          # Same release key as every earlier release (owner rule): otherwise the APK cannot be
+          # installed over the one on the phone without uninstalling it (= losing every copy).
+          WANT=89b0f117cb275fa7bb164f7b223b084f32bc5d1ba90b68fb9cdeaf9ad10318fb
+          GOT=$(grep -m1 "certificate SHA-256 digest" "$RUNNER_TEMP/certs.txt" | awk '{print $NF}')
+          echo "signer SHA-256: $GOT"
+          test "$GOT" = "$WANT" || { echo "signing certificate mismatch (want $WANT)"; exit 1; }
           "$ANDROID_HOME/build-tools/$BT/aapt2" dump badging "$APK" | grep -E "^package:|sdkVersion|native-code" || true
           ls -l "$APK"; sha256sum "$APK"
           echo "path=$APK" >> "$GITHUB_OUTPUT"

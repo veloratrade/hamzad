@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One copy on the home grid (0.2.8, design/mockups/hamzad-home-v2.png): dark glass card with a
+     gold edge; ribbon + ⋮ top-left, app icon top-right, name and «فعال» under it, «اجرا» and
+     «مدیریت» at the bottom. Absolute left/right on purpose, as in the mockup. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/card"
+    android:layout_width="match_parent"
+    android:layout_height="112dp"
+    android:layout_margin="5dp"
+    android:clickable="true"
+    android:focusable="true"
+    android:layoutDirection="ltr"
+    tools:ignore="RtlHardcoded">
+
+    <View
+        android:id="@+id/ribbon"
+        android:layout_width="26dp"
+        android:layout_height="26dp"
+        android:layout_gravity="left|top"
+        android:layout_marginLeft="2dp"
+        android:layout_marginTop="2dp"
+        android:importantForAccessibility="no" />
+
+    <ImageButton
+        android:id="@+id/more"
+        android:layout_width="30dp"
+        android:layout_height="44dp"
+        android:layout_gravity="left|top"
+        android:layout_marginLeft="6dp"
+        android:layout_marginTop="12dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/more_options"
+        android:padding="4dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_more_vert"
+        android:tint="#E6FFFFFF" />
+
+    <ImageView
+        android:id="@+id/icon"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_gravity="right|top"
+        android:layout_marginTop="12dp"
+        android:layout_marginRight="12dp"
+        android:scaleType="fitCenter" />
+
+    <TextView
+        android:id="@+id/title"
+        style="@style/HzText.Bold"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:layout_marginLeft="38dp"
+        android:layout_marginTop="14dp"
+        android:layout_marginRight="66dp"
+        android:ellipsize="end"
+        android:gravity="right"
+        android:maxLines="1"
+        android:textAlignment="gravity"
+        android:textDirection="anyRtl"
+        android:textSize="16sp"
+        tools:text="واتساپ دوم" />
+
+    <LinearLayout
+        android:id="@+id/status"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="right|top"
+        android:layout_marginTop="40dp"
+        android:layout_marginRight="68dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/status_text"
+            style="@style/HzText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/copy_active"
+            android:textColor="@color/hz_active"
+            android:textSize="14sp" />
+
+        <View
+            android:id="@+id/status_dot"
+            android:layout_width="9dp"
+            android:layout_height="9dp"
+            android:layout_marginLeft="6dp"
+            android:background="@drawable/bg_dot" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="36dp"
+        android:layout_gravity="bottom"
+        android:layout_marginLeft="8dp"
+        android:layout_marginRight="8dp"
+        android:layout_marginBottom="9dp"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:id="@+id/run"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginRight="4dp"
+            android:layout_weight="1"
+            android:clickable="true"
+            android:contentDescription="@string/launch"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <TextView
+                style="@style/HzText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/launch"
+                android:textSize="14sp" />
+
+            <ImageView
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:layout_marginLeft="8dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/hz_ic_rocket" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/manage"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginLeft="4dp"
+            android:layout_weight="1"
+            android:clickable="true"
+            android:contentDescription="@string/copy_manage"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <TextView
+                style="@style/HzText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/copy_manage"
+                android:textSize="14sp" />
+
+            <ImageView
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:layout_marginLeft="8dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/hz_ic_gear" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

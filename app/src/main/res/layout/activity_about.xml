@@ -11,14 +11,14 @@
         android:orientation="vertical"
         android:padding="20dp">
 
-        <!-- in-app logo: the transparent Hamzad symbol, no tile or frame -->
+        <!-- in-app logo (0.2.8): the owner's framed gold tile (branding/v2), transparent outside the tile -->
         <ImageView
-            android:layout_width="104dp"
-            android:layout_height="72dp"
+            android:layout_width="112dp"
+            android:layout_height="112dp"
             android:layout_gravity="center_horizontal"
             android:contentDescription="@null"
             android:scaleType="fitCenter"
-            android:src="@drawable/hz_symbol" />
+            android:src="@drawable/hz_logo" />
 
         <TextView
             android:layout_width="match_parent"

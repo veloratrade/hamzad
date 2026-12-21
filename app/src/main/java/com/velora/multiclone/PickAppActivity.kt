@@ -19,6 +19,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.textfield.TextInputLayout
+import com.velora.multiclone.core.AppEvent
 import com.velora.multiclone.core.AppSearch
 import com.velora.multiclone.core.CountInput
 import com.velora.multiclone.core.PersianDigits
@@ -134,8 +135,15 @@ class PickAppActivity : AppCompatActivity() {
             runCatching { progress.dismiss() }
             val report = result.getOrNull()
             if (report == null) {
+                EventStore.add(app, AppEvent.Kind.ERROR, app.getString(R.string.event_add_failed, row.label))
                 Toast.makeText(app, app.getString(R.string.engine_error, result.exceptionOrNull()?.message ?: ""), Toast.LENGTH_LONG).show()
                 return@run
+            }
+            if (report.created.isNotEmpty()) {
+                EventStore.add(app, AppEvent.Kind.CREATED, app.getString(R.string.event_created, PersianDigits.toPersian(report.created.size), row.label))
+            }
+            if (report.failed.isNotEmpty()) {
+                EventStore.add(app, AppEvent.Kind.ERROR, app.getString(R.string.event_add_partial, PersianDigits.toPersian(report.failed.size), row.label))
             }
             if (isFinishing || isDestroyed) {
                 Toast.makeText(app, report.message(), Toast.LENGTH_LONG).show()

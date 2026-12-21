@@ -47,6 +47,8 @@ class MultiCloneApp : Application() {
     override fun onCreate() {
         super.onCreate()
         step("doCreate", fatalForEngine = true) { BlackBoxCore.get().doCreate() }
+        // «قفل همزاد» (0.2.8): knows when Hamzad's own screens went to the background.
+        registerActivityLifecycleCallbacks(AppLock.Tracker)
     }
 
     /** Runs one engine start-up step; Throwable (incl. Errors such as UnsatisfiedLinkError) is caught. */
