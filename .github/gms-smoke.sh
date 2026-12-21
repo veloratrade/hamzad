@@ -64,8 +64,6 @@ else
 fi
 timeout 30 adb shell am force-stop $PKG
 
-# --activity-clear-task: after a host upgrade Android can restore the old task with SmokeActivity
-# on top, and a plain am start is then only delivered to that instance (onNewIntent), so nothing runs.
 # launch_copy <phase> [extra am args...] : SmokeActivity lists, adds a copy if none (or --ez add
 # true), launches it; sets COPY_OK=1 when the probe ran as a copy (a process of the host's user).
 launch_copy() {
@@ -75,7 +73,7 @@ launch_copy() {
   timeout 60 adb shell am start -W -n $HOST/.MainActivity > $OUT/$name-main.txt 2>&1 || true
   sleep 8
   shot $OUT/$name-main.png
-  timeout 30 adb shell am start --activity-clear-task -n $HOST/.SmokeActivity --es pkg $PKG "$@"
+  timeout 30 adb shell am start -n $HOST/.SmokeActivity --es pkg $PKG "$@"
   wait_started 240 || echo "$name: no TARGET_STARTED"
   sleep 3
   timeout 30 adb shell screencap -p /sdcard/s.png && timeout 30 adb pull /sdcard/s.png $OUT/$name-screen.png >/dev/null

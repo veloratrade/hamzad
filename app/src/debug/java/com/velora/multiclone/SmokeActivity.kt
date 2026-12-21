@@ -1,6 +1,7 @@
 package com.velora.multiclone
 
 import android.app.Activity
+import android.content.Intent
 import android.os.Bundle
 import android.util.Log
 import com.velora.multiclone.core.Clone
@@ -17,6 +18,18 @@ import com.velora.multiclone.core.Clone
 class SmokeActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        run(intent)
+    }
+
+    // After a host upgrade Android can restore the old task with this activity on top; `am start`
+    // then only delivers the intent here (no onCreate), so run the request again.
+    override fun onNewIntent(newIntent: Intent) {
+        super.onNewIntent(newIntent)
+        setIntent(newIntent)
+        run(newIntent)
+    }
+
+    private fun run(intent: Intent) {
         val pkg = intent.getStringExtra("pkg") ?: "com.velora.mcsmoke"
         val forceAdd = intent.getBooleanExtra("add", false)
         Log.i(TAG, "HOST_STARTED target=${applicationInfo.targetSdkVersion} initError=${MultiCloneApp.initError}")
