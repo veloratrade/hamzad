@@ -2,6 +2,8 @@ package com.velora.multiclone
 
 import android.content.Intent
 import android.os.Bundle
+import android.view.Menu
+import android.view.MenuItem
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -15,6 +17,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
 import com.velora.multiclone.core.Clone
+import com.velora.multiclone.core.ErrorReport
 
 class MainActivity : AppCompatActivity() {
     private lateinit var list: RecyclerView
@@ -34,6 +37,40 @@ class MainActivity : AppCompatActivity() {
         findViewById<ExtendedFloatingActionButton>(R.id.add).setOnClickListener {
             startActivity(Intent(this, PickAppActivity::class.java))
         }
+        MultiCloneApp.initError?.let { err ->
+            if (savedInstanceState == null) {
+                ReportDialog.showError(
+                    this, getString(R.string.engine_init_title),
+                    getString(R.string.engine_init_message, ErrorReport.userMessage(err.toString())),
+                )
+            }
+        }
+    }
+
+    override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        menuInflater.inflate(R.menu.main, menu)
+        return true
+    }
+
+    override fun onPrepareOptionsMenu(menu: Menu): Boolean {
+        menu.findItem(R.id.menu_google)?.isChecked = Settings.googleServices(this)
+        return super.onPrepareOptionsMenu(menu)
+    }
+
+    override fun onOptionsItemSelected(item: MenuItem): Boolean = when (item.itemId) {
+        R.id.menu_google -> {
+            val on = !Settings.googleServices(this)
+            Settings.setGoogleServices(this, on)
+            item.isChecked = on
+            Toast.makeText(
+                this, if (on) R.string.google_services_on else R.string.google_services_off, Toast.LENGTH_LONG
+            ).show()
+            true
+        }
+        R.id.menu_report -> {
+            ReportDialog.open(this); true
+        }
+        else -> super.onOptionsItemSelected(item)
     }
 
     override fun onResume() {
@@ -46,7 +83,12 @@ class MainActivity : AppCompatActivity() {
         Engine.run({ Engine.listClones(this) }) { result ->
             loading.visibility = View.GONE
             val clones = result.getOrElse {
-                Toast.makeText(this, getString(R.string.engine_error, it.message ?: ""), Toast.LENGTH_LONG).show()
+                if (MultiCloneApp.initError == null) {
+                    ReportDialog.showError(
+                        this, getString(R.string.error_title),
+                        getString(R.string.engine_error, ErrorReport.userMessage(it.message)),
+                    )
+                }
                 emptyList()
             }
             adapter.submit(clones)
@@ -56,9 +98,15 @@ class MainActivity : AppCompatActivity() {
 
     private fun launch(clone: Clone) {
         Toast.makeText(this, getString(R.string.launching, clone.displayName), Toast.LENGTH_SHORT).show()
-        Engine.run({ Engine.launch(clone) }) { result ->
-            if (result.getOrDefault(false) != true) {
-                Toast.makeText(this, R.string.launch_failed, Toast.LENGTH_LONG).show()
+        Engine.run({ Engine.launch(applicationContext, clone) }) { result ->
+            val error = result.exceptionOrNull()
+            if (error != null) {
+                ReportDialog.showError(
+                    this, getString(R.string.error_title),
+                    getString(R.string.launch_error, ErrorReport.userMessage(error.message)),
+                )
+            } else if (result.getOrNull() != true) {
+                ReportDialog.showError(this, getString(R.string.error_title), getString(R.string.launch_failed))
             }
         }
     }
@@ -84,7 +132,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun delete(clone: Clone) {
         loading.visibility = View.VISIBLE
-        Engine.run({ Engine.delete(clone) }) { result ->
+        Engine.run({ Engine.delete(applicationContext, clone) }) { result ->
             if (result.isSuccess) {
                 Shortcuts.remove(this, clone)
                 Toast.makeText(this, getString(R.string.deleted, clone.displayName), Toast.LENGTH_SHORT).show()

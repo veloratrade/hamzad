@@ -33,4 +33,16 @@
     <string name="shortcut_unsupported">لانچر این گوشی میانبر را پشتیبانی نمی‌کند.</string>
     <string name="shortcut_removed">این نسخه حذف شده است.</string>
     <string name="engine_error">موتور چندتایی آماده نشد: %1$s</string>
+    <string name="error_title">مشکلی پیش آمد</string>
+    <string name="engine_init_title">موتور چندتایی راه‌اندازی نشد</string>
+    <string name="engine_init_message">چندتایی باز شد ولی موتور ساخت و اجرای نسخه‌ها روی این گوشی بالا نیامد، پس فعلاً نسخه‌ها اجرا نمی‌شوند.\n\n%1$s\n\nبا «گزارش خطا» متن کامل خطا را کپی یا ارسال کنید.</string>
+    <string name="launch_error">این نسخه باز نشد: %1$s\nبرای جزئیات «گزارش خطا» را بزنید.</string>
+    <string name="report">گزارش خطا</string>
+    <string name="report_message">گزارش آماده است: مشخصات گوشی، خطاهای ثبت‌شده‌ی چندتایی و نسخه‌ها و بخش اخیر لاگ همین برنامه. هیچ‌چیز خودکار فرستاده نمی‌شود؛ فقط اگر خودتان کپی یا ارسال کنید.</string>
+    <string name="report_copy">کپی</string>
+    <string name="report_share">ارسال</string>
+    <string name="report_copied">گزارش کپی شد.</string>
+    <string name="google_services">سرویس‌های گوگل در نسخه‌ها</string>
+    <string name="google_services_on">سرویس‌های گوگل در نسخه‌ها روشن شد؛ از اجرای بعدی هر نسخه اعمال می‌شود.</string>
+    <string name="google_services_off">سرویس‌های گوگل در نسخه‌ها خاموش شد؛ از اجرای بعدی هر نسخه برداشته می‌شود.</string>
 </resources>

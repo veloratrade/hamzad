@@ -210,6 +210,13 @@ public class IPackageManagerProxy extends BinderInvocationStub {
 
             int userId = BlackBoxCore.getUserId();
             if (BlackBoxCore.get().isInstalled(packageName, userId)) {
+                // A copy is made from the app already installed on the phone, so report
+                // that install's source (usually Google Play). Apps that verify they came
+                // from Play refuse to start when the installer is empty.
+                Object hostInfo = tryHostInstallSourceInfo(who, method, args);
+                if (hostInfo != null) {
+                    return hostInfo;
+                }
                 Object info = createFakeInstallSourceInfo();
                 if (info != null) {
                     return info;
@@ -224,6 +231,16 @@ public class IPackageManagerProxy extends BinderInvocationStub {
             }
 
             throw new PackageManager.NameNotFoundException(packageName);
+        }
+
+        private Object tryHostInstallSourceInfo(Object who, Method method, Object[] args) {
+            try {
+                Object[] argsCopy = args.clone();
+                MethodParameterUtils.replaceUserIdIfNeeded(argsCopy, argsCopy.length - 1);
+                return method.invoke(who, argsCopy);
+            } catch (Throwable ignored) {
+            }
+            return null;
         }
 
         private Object createFakeInstallSourceInfo() {
@@ -353,6 +370,14 @@ public class IPackageManagerProxy extends BinderInvocationStub {
             
             
             if ("com.android.vending".equals(packageName)) {
+                // When Play Store is installed inside this virtual user (Google services
+                // support), report the real package so Play licensing / Play Core / billing
+                // bind to it. Otherwise fall back to the placeholder below.
+                PackageInfo virtualVending = BlackBoxCore.getBPackageManager()
+                        .getPackageInfo(packageName, flags, BlackBoxCore.getUserId());
+                if (virtualVending != null) {
+                    return virtualVending;
+                }
                 PackageInfo fake = createFakeGooglePlayServicesPackageInfo();
                 // Privacy-first (OG): by default keep Play Store fully fake.
                 // If needed for compatibility, allow an explicit opt-in fallback.

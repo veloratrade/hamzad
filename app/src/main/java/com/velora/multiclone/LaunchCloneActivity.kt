@@ -4,6 +4,7 @@ import android.app.Activity
 import android.os.Bundle
 import android.widget.Toast
 import com.velora.multiclone.core.Clone
+import com.velora.multiclone.core.ErrorReport
 
 /** Target of a home-screen shortcut: starts one clone, then closes. */
 class LaunchCloneActivity : Activity() {
@@ -16,12 +17,19 @@ class LaunchCloneActivity : Activity() {
         }
         val clone = Clone(pkg, slot, Engine.appLabel(this, pkg))
         Engine.run({
-            if (!Engine.isInstalled(pkg, slot)) null else Engine.launch(clone)
+            if (!Engine.isInstalled(pkg, slot)) null else Engine.launch(applicationContext, clone)
         }) { result ->
-            when (result.getOrNull()) {
-                true -> Unit
-                null -> Toast.makeText(applicationContext, R.string.clone_missing, Toast.LENGTH_LONG).show()
-                false -> Toast.makeText(applicationContext, R.string.launch_failed, Toast.LENGTH_LONG).show()
+            val error = result.exceptionOrNull()
+            when {
+                error != null -> Toast.makeText(
+                    applicationContext,
+                    getString(R.string.launch_error, ErrorReport.userMessage(error.message)),
+                    Toast.LENGTH_LONG,
+                ).show()
+                result.getOrNull() == true -> Unit
+                result.getOrNull() == null ->
+                    Toast.makeText(applicationContext, R.string.clone_missing, Toast.LENGTH_LONG).show()
+                else -> Toast.makeText(applicationContext, R.string.launch_failed, Toast.LENGTH_LONG).show()
             }
             finish()
         }

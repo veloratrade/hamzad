@@ -9,17 +9,18 @@ import top.niunaijun.blackbox.app.configuration.ClientConfiguration
 /**
  * Starts the virtualization engine. This class also runs inside the engine's own
  * processes (":black" server and ":pN" clone processes), so it does no UI work here.
+ * Engine start-up failures are recorded, never thrown: the main screen then shows them
+ * in Persian with «گزارش خطا».
  */
 class MultiCloneApp : Application() {
 
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)
         appContext = base
-        runCatching { BlackBoxCore.get().closeCodeInit() }
-            .onFailure { Log.w(TAG, "closeCodeInit: ${it.message}") }
-        runCatching { BlackBoxCore.get().onBeforeMainApplicationAttach(this, base) }
-            .onFailure { Log.w(TAG, "onBeforeMainApplicationAttach: ${it.message}") }
-        runCatching {
+        CrashLog.init(base)
+        step("closeCodeInit") { BlackBoxCore.get().closeCodeInit() }
+        step("onBeforeMainApplicationAttach") { BlackBoxCore.get().onBeforeMainApplicationAttach(this, base) }
+        step("doAttachBaseContext", fatalForEngine = true) {
             BlackBoxCore.get().doAttachBaseContext(base, object : ClientConfiguration() {
                 override fun getHostPackageName(): String = base.packageName
                 // Same choices as the upstream fork's validated defaults.
@@ -30,20 +31,38 @@ class MultiCloneApp : Application() {
                 // Never upload logs anywhere.
                 override fun getLogSenderChatId(): String? = null
             })
-        }.onFailure { Log.e(TAG, "doAttachBaseContext failed", it) }
-        runCatching { BlackBoxCore.get().onAfterMainApplicationAttach(this, base) }
-            .onFailure { Log.w(TAG, "onAfterMainApplicationAttach: ${it.message}") }
+        }
+        step("onAfterMainApplicationAttach") { BlackBoxCore.get().onAfterMainApplicationAttach(this, base) }
     }
 
     override fun onCreate() {
         super.onCreate()
-        runCatching { BlackBoxCore.get().doCreate() }
-            .onFailure { Log.e(TAG, "doCreate failed", it) }
+        step("doCreate", fatalForEngine = true) { BlackBoxCore.get().doCreate() }
+    }
+
+    /** Runs one engine start-up step; Throwable (incl. Errors such as UnsatisfiedLinkError) is caught. */
+    private inline fun step(name: String, fatalForEngine: Boolean = false, block: () -> Unit) {
+        try {
+            block()
+        } catch (t: Throwable) {
+            Log.e(TAG, "$name failed", t)
+            CrashLog.record("engine $name", t)
+            if (fatalForEngine && initError == null) {
+                initError = t
+                initErrorText = "$name: " + CrashLog.stack(t)
+            }
+        }
     }
 
     companion object {
         private const val TAG = "MultiCloneApp"
         lateinit var appContext: Context
+            private set
+
+        /** First fatal engine start-up error in this process, or null when the engine started. */
+        @Volatile var initError: Throwable? = null
+            private set
+        @Volatile var initErrorText: String? = null
             private set
     }
 }

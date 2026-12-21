@@ -68,6 +68,12 @@ public class PackageManagerCompat {
         pi.sharedUserId = p.mSharedUserId;
         pi.sharedUserLabel = p.mSharedUserLabel;
         pi.applicationInfo = generateApplicationInfo(p, flags, state, userId);
+        // Play Core / Play licensing read PackageInfo.splitNames to decide whether the app was
+        // installed with its required splits; leaving it null shows "Something went wrong /
+        // Check that Google Play is enabled" for any bundle-installed app.
+        if (pi.applicationInfo != null) {
+            pi.splitNames = pi.applicationInfo.splitNames;
+        }
 
         pi.firstInstallTime = firstInstallTime;
         pi.lastUpdateTime = lastUpdateTime;
@@ -328,6 +334,10 @@ public class PackageManagerCompat {
         ai.sourceDir = sourceDir;
         ai.uid = p.mExtras.appId;
         hydrateSplitApkPathsFromHost(ai);
+        if ((ai.splitNames == null || ai.splitNames.length == 0)
+                && ai.splitSourceDirs != null && ai.splitSourceDirs.length > 0) {
+            ai.splitNames = SplitNames.fromPaths(ai.splitSourceDirs);
+        }
 
 
         if (BuildCompat.isL()) {

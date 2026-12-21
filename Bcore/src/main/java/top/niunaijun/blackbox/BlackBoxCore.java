@@ -840,7 +840,9 @@ public class BlackBoxCore extends ClientConfiguration {
         mProcessName = processName;
         if (processName.equals(BlackBoxCore.getHostPkg())) {
             mProcessType = ProcessType.Main;
-            startLogcat();
+            // MultiClone: upstream startLogcat() ran "logcat -c" and streamed the whole log to
+            // Downloads/logs. Disabled: it wipes the log our «گزارش خطا» report needs and
+            // writes device logs to shared storage.
         } else if (processName.endsWith(getContext().getString(R.string.black_box_service_name))) {
             mProcessType = ProcessType.Server;
         } else {
