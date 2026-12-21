@@ -16,7 +16,8 @@ android {
         applicationId "com.velora.multiclone"
         minSdk rootProject.ext.minSdk
         //noinspection ExpiredTargetSdkVersion: required by the virtualization engine (see root build.gradle)
-        targetSdk rootProject.ext.targetSdkVersion
+        // -PmcTarget=NN overrides it for the emulator smoke test matrix.
+        targetSdk(project.findProperty("mcTarget")?.toString()?.toInteger() ?: rootProject.ext.targetSdkVersion)
         versionCode 2
         versionName "0.1.1"
         ndk {

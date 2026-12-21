@@ -6,7 +6,7 @@ plugins {
 }
 
 ext {
-    compileSdkVersion = 35
+    compileSdkVersion = 36
     // The virtualization engine needs targetSdk 28: Android applies the soft hidden-API
     // policy to apps targeting 28, which is what keeps the engine working on Android 15–17.
     targetSdkVersion = 28

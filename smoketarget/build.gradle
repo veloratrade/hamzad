@@ -1,0 +1,21 @@
+plugins {
+    alias(libs.plugins.android.application)
+}
+
+// Tiny app used only by the emulator smoke test: MultiClone clones it, launches the copy,
+// and the copy logs what it sees (process, Google services, splits, installer).
+android {
+    namespace 'com.velora.mcsmoke'
+    compileSdk rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "com.velora.mcsmoke"
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName "1"
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
