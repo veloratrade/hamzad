@@ -125,6 +125,8 @@
         <item name="thumbTint">@color/hz_switch_thumb_tint</item>
         <item name="trackTint">@color/hz_switch_track_tint</item>
         <item name="trackDecorationTint">@android:color/transparent</item>
+        <!-- the mockup draws an "on" switch with the thumb on the right, also in RTL -->
+        <item name="android:layoutDirection">ltr</item>
     </style>
     <style name="HzNavItem">
         <item name="android:layout_width">0dp</item>

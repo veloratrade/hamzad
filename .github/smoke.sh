@@ -92,11 +92,18 @@ SHOTS=$OUT/screens; mkdir -p $SHOTS
 density_mockup() { timeout 20 adb shell wm density 130 >/dev/null 2>&1; sleep 3; }
 density_reset() { timeout 20 adb shell wm density reset >/dev/null 2>&1; sleep 3; }
 # capture_main <tag> : main screen (list loaded) as <tag>-main.png + its view tree
+# (from the home screen, like bgwait; if a copy's screen is still on top of the main screen in
+# its task, --activity-clear-top brings the main screen back)
 capture_main() {
+  go_home; sleep 3
   density_mockup
   timeout 60 adb shell am start -W -n $HOST/.MainActivity >/dev/null 2>&1; sleep 10
-  shot $SHOTS/$1-main.png
   ui_dump $SHOTS/$1-main-ui.xml
+  if ! grep -q "id/main_root\|id/list\"" $SHOTS/$1-main-ui.xml; then
+    timeout 60 adb shell am start -W --activity-clear-top -n $HOST/.MainActivity >/dev/null 2>&1; sleep 10
+    ui_dump $SHOTS/$1-main-ui.xml
+  fi
+  shot $SHOTS/$1-main.png
 }
 
 # freeze_info <tag> : how Android ranks/freezes ":black" right now (informational)
