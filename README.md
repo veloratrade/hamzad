@@ -29,11 +29,14 @@ means no APK. Do not work around this (no local/side builds handed over, no remo
 
 Emulator smoke details: `.github/smoke.sh`, run on x86_64 emulators (API 28/34/35/36, KVM on
 GitHub x64 runners) with an x86_64 debug build (`-PmcAbis=x86_64`, Dobby built from source).
-Phases: `old` (v0.1.1 host, clone + launch) → `upgrade` (current over it, old copy still listed
-and launches) → `fresh` (add + launch a new copy) → `clean` (fresh install, clone + launch).
+Phases: `old` (v0.1.1 host, clone + launch) → `v020` (v0.2.0 host over it, started once,
+informational) → `upgrade` (current over it with `adb install -r`, old copy still listed, launches,
+and its private data — a run counter the probe keeps in its files dir — survived) → `fresh` (add +
+launch a new copy, which must start with its own empty data) → `clean` (fresh install, clone +
+launch). Every host install must report `Success` and the expected versionName.
 Limit: the shipped release APK is arm-only and is not itself run on the emulator; the smoke runs
-the same code built for x86_64. When the previous release changes, update the tag in the
-`Build v0.1.1 host` step.
+the same code built for x86_64. When the previous release changes, update the tags in the
+`Build previous hosts` step.
 
 ## Build
 CI (`.github/workflows/build.yml`) runs the JVM tests, builds a signed release APK

@@ -1,5 +1,6 @@
 package top.niunaijun.blackbox.fake.service.context.providers;
 
+import android.os.Build;
 import android.os.IInterface;
 import android.os.Bundle;
 import android.provider.Settings;
@@ -63,7 +64,18 @@ public class SystemProviderStub extends ClassInvocationStub implements BContentP
         
         
         if ("call".equals(methodName)) {
-            
+            // MultiClone 0.2.1: before Android 12 IContentProvider.call takes the calling package as a
+            // plain String first argument (callingPkg[, featureId][, authority], method, arg, extras).
+            // Inside a copy it holds the cloned app's package, which the system provider checks
+            // against the host's uid ("Package <app> does not belong to <host uid>", seen on
+            // Android 9 for every Settings read, so every copy crashed at launch). Report the host.
+            if (args != null && args.length > 0 && args[0] instanceof String
+                    && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                String hostPkg = BlackBoxCore.getHostPkg();
+                if (hostPkg != null && !hostPkg.isEmpty()) {
+                    args[0] = hostPkg;
+                }
+            }
             if (args != null) {
                 Class<?> attributionSourceClass = BRAttributionSource.getRealClass();
                 for (int i = 0; i < args.length; i++) {

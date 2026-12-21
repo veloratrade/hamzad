@@ -9,6 +9,10 @@ import android.os.Process;
 import android.util.Log;
 import android.widget.TextView;
 
+import java.io.File;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.Arrays;
 
 public class ProbeActivity extends Activity {
@@ -20,7 +24,13 @@ public class ProbeActivity extends Activity {
         StringBuilder sb = new StringBuilder();
         sb.append("TARGET_STARTED pkg=").append(getPackageName())
                 .append(" process=").append(android.app.Application.getProcessName())
-                .append(" uid=").append(Process.myUid());
+                .append(" uid=").append(Process.myUid())
+                .append(" pid=").append(Process.myPid());
+        // Private-data persistence probe: a run counter in this copy's own files dir. The smoke
+        // test reads it back after the host upgrade (the copy's data must survive) and on a new
+        // copy (each copy must have its own data).
+        sb.append(" runs=").append(bumpRuns());
+        sb.append(" filesDir=").append(getFilesDir().getAbsolutePath());
         PackageManager pm = getPackageManager();
         sb.append(" gms=").append(version(pm, "com.google.android.gms"));
         sb.append(" vending=").append(version(pm, "com.android.vending"));
@@ -50,6 +60,25 @@ public class ProbeActivity extends Activity {
         TextView tv = new TextView(this);
         tv.setText(sb.toString());
         setContentView(tv);
+    }
+
+    private int bumpRuns() {
+        try {
+            File f = new File(getFilesDir(), "mcsmoke-runs.txt");
+            int n = 0;
+            if (f.isFile()) {
+                n = Integer.parseInt(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8).trim());
+            }
+            n++;
+            try (FileOutputStream out = new FileOutputStream(f)) {
+                out.write(String.valueOf(n).getBytes(StandardCharsets.UTF_8));
+                out.getFD().sync();
+            }
+            return n;
+        } catch (Throwable t) {
+            Log.w(TAG, "runs counter failed", t);
+            return -1;
+        }
     }
 
     private static String version(PackageManager pm, String pkg) {
