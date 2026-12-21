@@ -52,6 +52,9 @@ class MainActivity : AppCompatActivity() {
             View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
         setContentView(R.layout.activity_main)
         drawer = findViewById(R.id.main_root)
+        // DrawerLayout paints the status bar itself (theme colour); the mockup shows the art there.
+        drawer.setStatusBarBackgroundColor(Color.TRANSPARENT)
+        drawer.setScrimColor(Color.argb(170, 0, 0, 0))
         list = findViewById(R.id.list)
         empty = findViewById(R.id.empty)
         loading = findViewById(R.id.loading)

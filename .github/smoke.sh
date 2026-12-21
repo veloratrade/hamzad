@@ -321,7 +321,7 @@ for S in drawer copies stats cleanup settings security notifications about pick;
 done
 # the home screen scrolled to the bottom (tools row + bottom bar under the grid)
 timeout 60 adb shell am start -W -n $HOST/.MainActivity >/dev/null 2>&1; sleep 4
-timeout 20 adb shell input swipe 200 600 200 100 400; sleep 2
+timeout 20 adb shell input swipe 160 560 160 80 700; sleep 3
 shot $SHOTS/after-main-bottom.png
 go_home; sleep 2
 res "screens (info) 0.2.8 screens captured: $NSHOT/9"

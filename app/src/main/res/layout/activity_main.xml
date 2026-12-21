@@ -109,13 +109,16 @@
                         <TextView
                             android:id="@+id/subtitle"
                             style="@style/HzText"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:gravity="right"
-                            android:lineSpacingMultiplier="1.25"
+                            android:layout_width="match_parent"
+                            android:layout_height="48dp"
+                            android:autoSizeMaxTextSize="15sp"
+                            android:autoSizeMinTextSize="10sp"
+                            android:autoSizeTextType="uniform"
+                            android:gravity="right|top"
+                            android:lineSpacingMultiplier="1.2"
+                            android:maxLines="2"
                             android:text="@string/home_subtitle"
-                            android:textColor="@color/hz_text_dim"
-                            android:textSize="15sp" />
+                            android:textColor="@color/hz_text_dim" />
                     </LinearLayout>
                 </FrameLayout>
 
@@ -186,20 +189,28 @@
 
                         <TextView
                             style="@style/HzText.Bold"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
+                            android:layout_width="match_parent"
+                            android:layout_height="30dp"
+                            android:autoSizeMaxTextSize="21sp"
+                            android:autoSizeMinTextSize="13sp"
+                            android:autoSizeTextType="uniform"
+                            android:gravity="center"
+                            android:maxLines="1"
                             android:text="@string/cta_title"
-                            android:textColor="@color/hz_on_gold"
-                            android:textSize="21sp" />
+                            android:textColor="@color/hz_on_gold" />
 
                         <TextView
                             style="@style/HzText"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
+                            android:layout_width="match_parent"
+                            android:layout_height="20dp"
+                            android:layout_marginTop="2dp"
+                            android:autoSizeMaxTextSize="14sp"
+                            android:autoSizeMinTextSize="10sp"
+                            android:autoSizeTextType="uniform"
+                            android:gravity="center"
+                            android:maxLines="1"
                             android:text="@string/cta_subtitle"
-                            android:textColor="@color/hz_on_gold"
-                            android:textSize="14sp" />
+                            android:textColor="@color/hz_on_gold" />
                     </LinearLayout>
 
                     <FrameLayout

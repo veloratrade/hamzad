@@ -36,11 +36,13 @@ class CloneCardAdapter(
         val title: TextView = v.findViewById(R.id.title)
         val more: View = v.findViewById(R.id.more)
         val statusText: TextView = v.findViewById(R.id.status_text)
+        val statusDot: View = v.findViewById(R.id.status_dot)
         val run: View = v.findViewById(R.id.run)
         val manage: View = v.findViewById(R.id.manage)
         init {
             v.background = GoldEdgeDrawable(radiusDp = 18f, strokeDp = 1.2f)
             v.findViewById<View>(R.id.ribbon).background = CornerRibbonDrawable()
+            statusDot.background = statusDot.background.mutate().also { it.setTint(HzGold.GREEN) }
             run.background = GoldEdgeDrawable(radiusDp = 18f, strokeDp = 1f, fillTop = Color.argb(200, 26, 22, 16), fillBottom = Color.argb(200, 14, 12, 9), edgeAlpha = 170)
             manage.background = GoldEdgeDrawable(radiusDp = 18f, strokeDp = 1f, fillTop = Color.argb(200, 26, 22, 16), fillBottom = Color.argb(200, 14, 12, 9), edgeAlpha = 170)
         }
@@ -73,6 +75,7 @@ class CloneCardAdapter(
     /** ⋮ of a card: glass menu under the button. */
     private fun showMenu(anchor: View, clone: Clone) {
         val content = activity.layoutInflater.inflate(R.layout.popup_clone_menu, null)
+        content.background = GoldEdgeDrawable(radiusDp = 16f, fillTop = Color.argb(245, 26, 22, 16), fillBottom = Color.argb(245, 10, 9, 8))
         val popup = PopupWindow(content, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, true)
         popup.elevation = HzGold.dp(8f)
         popup.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))

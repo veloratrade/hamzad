@@ -61,6 +61,7 @@ open class GoldEdgeDrawable(
         val b = bounds; if (b.isEmpty) return
         val s = HzGold.dp(strokeDp); val r = HzGold.dp(radiusDp)
         val rect = RectF(b.left + s, b.top + s, b.right - s, b.bottom - s)
+        fill.color = Color.BLACK // opaque: a shader is modulated by the paint's alpha
         fill.shader = LinearGradient(0f, rect.top, 0f, rect.bottom, fillTop, fillBottom, Shader.TileMode.CLAMP)
         canvas.drawRoundRect(rect, r, r, fill)
         val a = edgeAlpha
@@ -107,6 +108,7 @@ class GoldPillDrawable : Drawable() {
             val g = HzGold.dp(2f * (4 - i))
             canvas.drawRoundRect(RectF(rect.left - g, rect.top - g, rect.right + g, rect.bottom + g), r + g, r + g, paint)
         }
+        paint.color = Color.BLACK // opaque: a shader is modulated by the paint's alpha (the glow left it at 22)
         paint.shader = LinearGradient(0f, rect.top, 0f, rect.bottom,
             intArrayOf(Color.parseColor("#FFFBE7A8"), Color.parseColor("#FFEBC266"), Color.parseColor("#FFD29A3A"), Color.parseColor("#FFB57A22")),
             floatArrayOf(0f, 0.38f, 0.75f, 1f), Shader.TileMode.CLAMP)
@@ -218,6 +220,7 @@ class CornerRibbonDrawable : Drawable() {
         path.close()
         paint.shader = null; paint.color = Color.parseColor("#FF1A1206")
         canvas.drawPath(path, paint)
+        paint.color = Color.BLACK
     }
     override fun setAlpha(alpha: Int) {}
     override fun setColorFilter(colorFilter: ColorFilter?) {}

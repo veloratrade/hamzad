@@ -157,6 +157,7 @@ abstract class HzScreen : AppCompatActivity() {
     /** Small outlined gold pill button. */
     fun pill(label: CharSequence, onClick: () -> Unit): TextView = text(label, 14f).apply {
         gravity = Gravity.CENTER
+        textAlignment = View.TEXT_ALIGNMENT_CENTER
         minHeight = dp(40); minWidth = dp(88)
         setPadding(dp(14), dp(8), dp(14), dp(8))
         background = GoldEdgeDrawable(radiusDp = 20f, strokeDp = 1f, edgeAlpha = 200)
@@ -168,6 +169,7 @@ abstract class HzScreen : AppCompatActivity() {
     fun goldButton(into: LinearLayout, label: CharSequence, onClick: () -> Unit): TextView {
         val b = text(label, 16f, bold = true, color = getColor(R.color.hz_on_gold)).apply {
             gravity = Gravity.CENTER
+            textAlignment = View.TEXT_ALIGNMENT_CENTER
             background = GoldPillDrawable()
             isClickable = true; isFocusable = true
             setOnClickListener { onClick() }
@@ -180,4 +182,15 @@ abstract class HzScreen : AppCompatActivity() {
         runCatching { packageManager.getApplicationIcon(pkg) }.getOrElse { getDrawable(R.mipmap.ic_launcher) }
 
     fun gold(icon: Int): Drawable? = getDrawable(icon)
+
+    /** Material switch in the gold look (track gold when on), driven by its row. */
+    fun goldSwitch(on: Boolean, enabled: Boolean = true): com.google.android.material.materialswitch.MaterialSwitch =
+        com.google.android.material.materialswitch.MaterialSwitch(this).apply {
+            val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+            trackTintList = android.content.res.ColorStateList(states, intArrayOf(HzGold.MID, Color.parseColor("#FF3A352C")))
+            thumbTintList = android.content.res.ColorStateList(states, intArrayOf(Color.parseColor("#FF1A1206"), Color.parseColor("#FFB9B2A4")))
+            trackDecorationTintList = android.content.res.ColorStateList.valueOf(Color.TRANSPARENT)
+            isChecked = on; isEnabled = enabled; isClickable = false; isFocusable = false
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
 }

@@ -9,7 +9,6 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.google.android.material.materialswitch.MaterialSwitch
 import com.velora.multiclone.core.AppEvent
 import com.velora.multiclone.core.Clone
 import com.velora.multiclone.core.HomeRules
@@ -167,7 +166,7 @@ class AdvancedSettingsActivity : HzScreen() {
 
     override fun build() {
         val p = panel(12)
-        val sw = MaterialSwitch(this).apply { isChecked = Settings.googleServices(this@AdvancedSettingsActivity); isClickable = false; isFocusable = false }
+        val sw = goldSwitch(Settings.googleServices(this))
         row(p, gold(R.drawable.hz_ic_google), getString(R.string.google_services), getString(R.string.settings_google_hint), sw) {
             sw.isChecked = SettingsMenu.toggleGoogle(this)
         }
@@ -185,7 +184,7 @@ class SecurityActivity : HzScreen() {
     override fun build() {
         val p = panel(12)
         val secure = AppLock.deviceSecure(this)
-        val sw = MaterialSwitch(this).apply { isChecked = AppLock.enabled(this@SecurityActivity) && secure; isEnabled = secure; isClickable = false; isFocusable = false }
+        val sw = goldSwitch(AppLock.enabled(this) && secure, enabled = secure)
         row(p, gold(R.drawable.hz_ic_lock), getString(R.string.lock_title),
             getString(if (secure) R.string.lock_hint else R.string.lock_no_device_lock), sw) {
             if (!secure) {
