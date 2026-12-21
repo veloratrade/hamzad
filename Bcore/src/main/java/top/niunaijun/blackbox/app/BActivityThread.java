@@ -467,6 +467,16 @@ public class BActivityThread extends IBActivityThread.Stub {
         Object boundApplication = BRActivityThread.get(BlackBoxCore.mainThread()).mBoundApplication();
 
         Context packageContext = createPackageContext(applicationInfo);
+        if (packageContext == null) {
+            // 0.2.6 round 3 (CI run 50914963812, API 35 "clean": Play Store updated the phone's
+            // Google Play services (PackageManager "Update system package com.google.android.gms
+            // code path ..."), createPackageContext failed inside LoadedApk split loading and the
+            // host's stub process died with NPE at synchronizeLoadedApkDataPaths). This start of
+            // the copy's process fails cleanly instead; the next start uses the updated package.
+            Slog.e(TAG, "MultiCloneProc BIND_FAILED pkg=" + packageName + " process=" + processName
+                    + ": no package context (the phone's package is being updated?)");
+            return;
+        }
         Object loadedApk = BRContextImpl.get(packageContext).mPackageInfo();
         synchronizeLoadedApkDataPaths(loadedApk, packageContext, applicationInfo);
         BRLoadedApk.get(loadedApk)._set_mSecurityViolation(false);
