@@ -19,6 +19,22 @@ Engine choice: Blacks-BlackBox (maintained Dec 2026, split-APK support, unit tes
 Android 16) + the Android 17 `ParceledListSlice` fix from BlackBoxReborn. `targetSdk` is 28 on
 purpose: the engine relies on the soft hidden-API policy Android applies to apps targeting 28.
 
+## Release rule (owner, 2026-12-21) — read before handing anyone an APK
+**Never hand an APK to the owner (or publish one) unless the emulator smoke passed on that exact
+commit.** The smoke must: install a probe app, clone it, launch the clone (probe runs in a
+`:pN` copy process), and upgrade over the previous released version keeping existing clones
+(listed + launchable after upgrade). CI enforces it: in `.github/workflows/build.yml` the
+`release` job (signed APK, artifact upload, pre-release) `needs:` the `smoke` job, so a red smoke
+means no APK. Do not work around this (no local/side builds handed over, no removing the `needs:`).
+
+Emulator smoke details: `.github/smoke.sh`, run on x86_64 emulators (API 28/34/35/36, KVM on
+GitHub x64 runners) with an x86_64 debug build (`-PmcAbis=x86_64`, Dobby built from source).
+Phases: `old` (v0.1.1 host, clone + launch) → `upgrade` (current over it, old copy still listed
+and launches) → `fresh` (add + launch a new copy) → `clean` (fresh install, clone + launch).
+Limit: the shipped release APK is arm-only and is not itself run on the emulator; the smoke runs
+the same code built for x86_64. When the previous release changes, update the tag in the
+`Build v0.1.1 host` step.
+
 ## Build
 CI (`.github/workflows/build.yml`) runs the JVM tests, builds a signed release APK
 (`MultiClone-<version>.apk`, arm64-v8a + armeabi-v7a), verifies it with `apksigner`, and publishes
