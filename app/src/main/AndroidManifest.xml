@@ -46,6 +46,13 @@
             android:label="@string/about"
             android:parentActivityName=".MainActivity" />
 
+        <!-- «پشتیبان‌گیری و بازیابی»: Google sign-in + Drive appDataFolder backup, local file export. -->
+        <activity
+            android:name=".backup.BackupActivity"
+            android:exported="false"
+            android:label="@string/backup_title"
+            android:parentActivityName=".MainActivity" />
+
         <!-- Home-screen shortcut target: opens one clone and closes itself. -->
         <activity
             android:name=".LaunchCloneActivity"

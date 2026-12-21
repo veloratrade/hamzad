@@ -1,0 +1,425 @@
+package com.velora.multiclone.backup
+
+import android.content.Context
+import android.os.Build
+import android.os.Looper
+import android.util.Log
+import com.velora.multiclone.CrashLog
+import com.velora.multiclone.Engine
+import com.velora.multiclone.core.Clone
+import com.velora.multiclone.core.backup.BackupArchive
+import com.velora.multiclone.core.backup.BackupCrypto
+import com.velora.multiclone.core.backup.BackupManifest
+import com.velora.multiclone.core.backup.BackupPlanner
+import com.velora.multiclone.core.backup.BackupSummary
+import com.velora.multiclone.core.backup.KeyEnvelope
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import top.niunaijun.blackbox.BlackBoxCore
+import top.niunaijun.blackbox.core.CloneLabels
+import top.niunaijun.blackbox.core.env.BEnvironment
+
+/**
+ * Backup and restore of copies. Everything here blocks: call it from a background thread
+ * (BackupJobs for the screen, BackupWorker for the periodic backup), never the UI thread.
+ *
+ * Saved for each copy: its virtual data as the engine stores it (see BackupArchive: private
+ * data, device-encrypted data, its Android/data folder) and its name. The apps themselves are
+ * not saved: a copy runs from the app installed on the phone, so on restore that app must be
+ * installed on the phone (from its store) first.
+ *
+ * Local data is never deleted: a restore only adds copies, or with REPLACE (chosen explicitly)
+ * first moves the copy's current data to a "restore-safety" folder.
+ */
+object BackupService {
+    private const val TAG = "MultiCloneBackup"
+    const val BACKUP_PREFIX = "hamzad-backup-"
+    const val EXT = ".hmzb"
+
+    /** An error whose message is already user-facing Persian. */
+    class UserMessage(message: String) : IOException(message)
+
+    /** Asked for the optional passphrase when the account key is protected by one. */
+    fun interface PassphraseProvider {
+        /** Null = the user cancelled. [wrongBefore]: the previous one did not match. */
+        fun passphrase(wrongBefore: Boolean): CharArray?
+    }
+
+    enum class Stage { PREPARING, PACKING, UPLOADING, DOWNLOADING, RESTORING }
+
+    fun interface ProgressListener {
+        fun onProgress(stage: Stage, done: Long, total: Long)
+    }
+
+    private val NO_PROGRESS = ProgressListener { _, _, _ -> }
+
+    // ---- engine helpers (blocking) ----
+
+    private fun <T> await(start: ((Result<T>) -> Unit) -> Unit): T {
+        check(Looper.myLooper() != Looper.getMainLooper()) { "backup call on the UI thread" }
+        val latch = CountDownLatch(1)
+        var out: Result<T>? = null
+        start { out = it; latch.countDown() }
+        if (!latch.await(3, TimeUnit.MINUTES)) throw IOException("engine did not answer")
+        return out!!.getOrThrow()
+    }
+
+    private fun <T> engine(task: () -> T): T = await { done -> Engine.run(task, done) }
+
+    fun listClones(context: Context): List<Clone> =
+        await { done -> Engine.read({ Engine.listClones(context.applicationContext) }, done) }
+
+    private fun parts(pkg: String, slot: Int): Map<String, File> {
+        val m = LinkedHashMap<String, File>()
+        m[BackupArchive.PART_DATA] = BEnvironment.getDataDir(pkg, slot)
+        m[BackupArchive.PART_DE] = BEnvironment.getDeDataDir(pkg, slot)
+        if (BEnvironment.getExternalVirtualRoot() != null) {
+            m[BackupArchive.PART_EXT] = BEnvironment.getExternalDataDir(pkg, slot)
+        }
+        return m
+    }
+
+    private fun versionOf(context: Context, pkg: String): Pair<String?, Long?> = runCatching {
+        val pi = context.packageManager.getPackageInfo(pkg, 0)
+        pi.versionName to (if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode else @Suppress("DEPRECATION") pi.versionCode.toLong())
+    }.getOrDefault(null to null)
+
+    private fun phoneHas(context: Context, pkg: String): Boolean =
+        runCatching { context.packageManager.getApplicationInfo(pkg, 0); true }.getOrDefault(false)
+
+    // ---- account key (zero-config) ----
+
+    /**
+     * The account's backup key: the cached copy when it matches the key file in Drive, else the
+     * key file opened (asking [passphrase] only when the user turned that option on), else a new
+     * random key written to Drive. With several key files (two phones creating one at the same
+     * moment) the oldest wins, the same on every phone.
+     */
+    fun accountKey(context: Context, drive: DriveClient, email: String, passphrase: PassphraseProvider?): ByteArray {
+        val file = drive.list(KeyEnvelope.FILE_NAME).minByOrNull { it.createdTime }
+        if (file == null) {
+            val key = BackupCrypto.newKey()
+            drive.uploadBytes(KeyEnvelope.plain(key).toJson().toByteArray(), KeyEnvelope.FILE_NAME)
+            BackupPrefs.cacheKey(context, email, key)
+            return key
+        }
+        val env = KeyEnvelope.parse(String(drive.downloadBytes(file.id)))
+        BackupPrefs.cachedKey(context, email)?.let { if (BackupCrypto.keyIdHex(it) == env.keyIdHex) return it }
+        val key = if (!env.needsPassphrase) env.open() else openWithPassphrase(env, passphrase)
+        BackupPrefs.cacheKey(context, email, key)
+        return key
+    }
+
+    private fun openWithPassphrase(env: KeyEnvelope, provider: PassphraseProvider?): ByteArray {
+        var wrong = false
+        repeat(5) {
+            val p = provider?.passphrase(wrong) ?: throw UserMessage(Msg.PASSPHRASE_NEEDED)
+            try {
+                return env.open(p)
+            } catch (e: BackupCrypto.WrongKey) {
+                wrong = true
+            } finally {
+                p.fill(' ')
+            }
+        }
+        throw UserMessage(Msg.PASSPHRASE_WRONG)
+    }
+
+    /** Whether the account key in Drive is protected by the optional passphrase. */
+    fun passphraseOn(drive: DriveClient): Boolean {
+        val file = drive.list(KeyEnvelope.FILE_NAME).minByOrNull { it.createdTime } ?: return false
+        return KeyEnvelope.parse(String(drive.downloadBytes(file.id))).needsPassphrase
+    }
+
+    /** Turns the optional passphrase on ([newPassphrase] != null) or off; the key itself never changes. */
+    fun setPassphrase(context: Context, drive: DriveClient, email: String, current: PassphraseProvider?, newPassphrase: CharArray?) {
+        val key = accountKey(context, drive, email, current)
+        val env = if (newPassphrase == null) KeyEnvelope.plain(key) else KeyEnvelope.withPassphrase(key, newPassphrase)
+        val file = drive.list(KeyEnvelope.FILE_NAME).minByOrNull { it.createdTime }
+        if (file == null) drive.uploadBytes(env.toJson().toByteArray(), KeyEnvelope.FILE_NAME)
+        else drive.updateBytes(file.id, env.toJson().toByteArray())
+    }
+
+    // ---- backup ----
+
+    /**
+     * Writes an encrypted backup of [clones] (null = all) to [out]. [stopClones]: close the copies
+     * first so their databases are consistent (manual backup); the automatic backup does not
+     * close a copy the user may be using.
+     */
+    fun writeBackup(
+        context: Context,
+        out: OutputStream,
+        spec: BackupCrypto.KeySpec,
+        kind: String,
+        clones: List<Clone>? = null,
+        stopClones: Boolean,
+        progress: ProgressListener = NO_PROGRESS,
+    ): BackupManifest {
+        progress.onProgress(Stage.PREPARING, 0, 0)
+        val list = clones ?: listClones(context)
+        if (stopClones) {
+            for (c in list) runCatching { engine { BlackBoxCore.get().stopPackage(c.packageName, c.slot) } }
+        }
+        val sources = list.map { c ->
+            val (vn, vc) = versionOf(context, c.packageName)
+            BackupArchive.Source(
+                BackupManifest.Entry(c.packageName, c.slot, c.appLabel, c.customName, vn, vc),
+                parts(c.packageName, c.slot),
+            )
+        }
+        val counted = sources.map { s ->
+            val st = BackupArchive.scan(s)
+            BackupArchive.Source(s.entry.copy(files = st.files, bytes = st.bytes), s.parts)
+        }
+        val (appVn, appVc) = versionOf(context, context.packageName)
+        val manifest = BackupManifest(
+            appVersionName = appVn ?: "?",
+            appVersionCode = appVc ?: 0,
+            createdAt = System.currentTimeMillis(),
+            device = BackupManifest.Device(Build.MANUFACTURER ?: "", Build.MODEL ?: "", Build.VERSION.SDK_INT, BackupPrefs.installId(context)),
+            kind = kind,
+            clones = counted.map { it.entry },
+        )
+        val total = manifest.totalBytes
+        BackupCrypto.encrypt(BufferedOutputStream(out, 256 * 1024), spec).use { enc ->
+            BackupArchive.write(enc, manifest, counted, onFile = { progress.onProgress(Stage.PACKING, it, total) })
+        }
+        return manifest
+    }
+
+    private fun tempDir(context: Context): File = File(context.cacheDir, "backup-tmp").apply { mkdirs() }
+
+    private fun ensureSpace(dir: File, need: Long) {
+        if (dir.usableSpace < need + 50L * 1024 * 1024) throw UserMessage(Msg.NO_SPACE)
+    }
+
+    private fun fileName(at: Long) =
+        BACKUP_PREFIX + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date(at)) + EXT
+
+    data class BackupResult(val manifest: BackupManifest?, val skippedEmpty: Boolean = false)
+
+    /** Backs up to the user's Drive appDataFolder. Automatic backups with no copies are skipped. */
+    fun backupToDrive(
+        context: Context,
+        drive: DriveClient,
+        email: String,
+        kind: String,
+        stopClones: Boolean,
+        passphrase: PassphraseProvider?,
+        progress: ProgressListener = NO_PROGRESS,
+    ): BackupResult {
+        val clones = listClones(context)
+        if (kind == BackupManifest.KIND_AUTO && !BackupPlanner.shouldRunAuto(clones.size)) return BackupResult(null, true)
+        if (clones.isEmpty()) throw UserMessage(Msg.NOTHING_TO_BACK_UP)
+        val key = accountKey(context, drive, email, passphrase)
+        val dir = tempDir(context)
+        val tmp = File(dir, "upload-${System.currentTimeMillis()}$EXT")
+        try {
+            val estimate = clones.sumOf { c -> parts(c.packageName, c.slot).values.sumOf { du(it) } }
+            ensureSpace(dir, estimate)
+            val manifest = FileOutputStream(tmp).use {
+                writeBackup(context, it, BackupCrypto.KeySpec.Account(key), kind, clones, stopClones, progress)
+            }
+            val size = tmp.length()
+            drive.upload(tmp, fileName(manifest.createdAt), manifest.summary().toProperties()) { done, _ ->
+                progress.onProgress(Stage.UPLOADING, done, size)
+            }
+            BackupPrefs.recordBackup(context, manifest.createdAt)
+            if (kind == BackupManifest.KIND_AUTO) prune(drive, BackupPrefs.installId(context))
+            return BackupResult(manifest)
+        } finally {
+            tmp.delete() // our own temporary file, never user data
+        }
+    }
+
+    private fun du(f: File): Long {
+        if (!f.exists()) return 0
+        var n = 0L
+        f.walkTopDown().onEnter { !java.nio.file.Files.isSymbolicLink(it.toPath()) }.forEach { if (it.isFile) n += it.length() }
+        return n
+    }
+
+    private fun prune(drive: DriveClient, installId: String) {
+        runCatching {
+            for (r in BackupPlanner.autoBackupsToPrune(remoteBackups(drive), installId)) drive.delete(r.id)
+        }.onFailure { Log.w(TAG, "prune", it) }
+    }
+
+    fun remoteBackups(drive: DriveClient): List<BackupPlanner.Remote> =
+        drive.list(BACKUP_PREFIX).mapNotNull { f ->
+            BackupSummary.fromProperties(f.appProperties)?.let { BackupPlanner.Remote(f.id, it) }
+        }.sortedByDescending { it.summary.createdAt }
+
+    // ---- restore ----
+
+    /** A backup downloaded (or picked) and opened: its manifest and how to read it again. */
+    class Opened(val file: File, val manifest: BackupManifest, val spec: BackupCrypto.KeySpec, private val temp: Boolean) {
+        fun discard() {
+            if (temp) file.delete()
+        }
+    }
+
+    fun downloadFromDrive(
+        context: Context,
+        drive: DriveClient,
+        email: String,
+        fileId: String,
+        sizeHint: Long,
+        passphrase: PassphraseProvider?,
+        progress: ProgressListener = NO_PROGRESS,
+    ): Opened {
+        val key = accountKey(context, drive, email, passphrase)
+        val dir = tempDir(context)
+        ensureSpace(dir, sizeHint)
+        val tmp = File(dir, "download-${System.currentTimeMillis()}$EXT")
+        try {
+            FileOutputStream(tmp).use { out -> drive.download(fileId, out) { progress.onProgress(Stage.DOWNLOADING, it, sizeHint) } }
+            return open(tmp, temp = true) { BackupCrypto.KeySpec.Account(key) }
+        } catch (t: Throwable) {
+            tmp.delete()
+            throw t
+        }
+    }
+
+    /**
+     * Opens a backup file. [keyFor] supplies the key the header asks for (the account key, or a
+     * passphrase for a file exported without a Google account).
+     */
+    fun open(file: File, temp: Boolean, keyFor: (BackupCrypto.HeaderInfo) -> BackupCrypto.KeySpec?): Opened {
+        var used: BackupCrypto.KeySpec? = null
+        val manifest = try {
+            BackupCrypto.decrypt(BufferedInputStream(FileInputStream(file))) { info -> keyFor(info).also { used = it } }
+                .use { BackupArchive.readManifest(it) }
+        } catch (e: BackupManifest.NewerFormat) {
+            throw UserMessage(Msg.NEWER_FORMAT)
+        } catch (e: Exception) {
+            if (BackupCrypto.isWrongKey(e)) throw UserMessage(Msg.WRONG_KEY)
+            if (e is BackupCrypto.CorruptBackup || e is BackupArchive.BadArchive) throw UserMessage(Msg.DAMAGED)
+            throw e
+        }
+        return Opened(file, manifest, used!!, temp)
+    }
+
+    fun headerOf(file: File): BackupCrypto.HeaderInfo = try {
+        FileInputStream(file).use { BackupCrypto.peekHeader(it) }
+    } catch (e: BackupCrypto.CorruptBackup) {
+        throw UserMessage(Msg.DAMAGED)
+    }
+
+    fun plan(context: Context, opened: Opened): Pair<List<BackupPlanner.Item>, Map<String, Set<Int>>> {
+        val existing = listClones(context).groupBy { it.packageName }.mapValues { e -> e.value.mapTo(HashSet()) { it.slot } }
+        val installed = opened.manifest.clones.map { it.packageName }.filter { phoneHas(context, it) }.toSet()
+        return BackupPlanner.plan(opened.manifest.clones, existing, installed) to existing
+    }
+
+    data class RestoreResult(val restored: List<String>, val failed: Map<String, String>, val missingApps: List<String>)
+
+    /** Restores [steps] from [opened]. Never deletes anything on the phone. */
+    fun restore(
+        context: Context,
+        opened: Opened,
+        steps: List<BackupPlanner.Step>,
+        missingApps: List<String>,
+        progress: ProgressListener = NO_PROGRESS,
+    ): RestoreResult {
+        progress.onProgress(Stage.RESTORING, 0, 0)
+        val failed = LinkedHashMap<String, String>()
+        val ready = HashMap<String, BackupPlanner.Step>() // backup clone key -> step
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+        for (s in steps) {
+            val label = s.entry.customName ?: s.entry.appLabel
+            try {
+                engine {
+                    runCatching { BlackBoxCore.get().createUser(s.targetSlot) }
+                    if (!BlackBoxCore.get().isInstalled(s.entry.packageName, s.targetSlot)) {
+                        val r = BlackBoxCore.get().installPackageAsUser(s.entry.packageName, s.targetSlot)
+                        if (r == null || !r.success) throw IOException(r?.msg ?: "install failed")
+                        CloneLabels.clear(s.entry.packageName, s.targetSlot)
+                    }
+                    runCatching { BlackBoxCore.get().stopPackage(s.entry.packageName, s.targetSlot) }
+                }
+                if (s.replace) moveAside(s.entry.packageName, s.targetSlot, stamp)
+                ready[s.entry.key] = s
+            } catch (t: Throwable) {
+                CrashLog.record("restore prepare ${s.entry.key}", t)
+                failed[label] = t.message ?: t.javaClass.simpleName
+            }
+        }
+        if (ready.isNotEmpty()) {
+            val total = ready.values.sumOf { it.entry.bytes }
+            BackupCrypto.decrypt(BufferedInputStream(FileInputStream(opened.file))) { opened.spec }.use { input ->
+                BackupArchive.extract(input, { key, part ->
+                    val s = ready[key] ?: return@extract null
+                    parts(s.entry.packageName, s.targetSlot)[part]?.also { it.mkdirs() }
+                }, onBytes = { progress.onProgress(Stage.RESTORING, it, total) })
+            }
+        }
+        val restored = ArrayList<String>()
+        for (s in ready.values) {
+            CloneLabels.set(s.entry.packageName, s.targetSlot, s.entry.customName)
+            runCatching { engine { Engine.syncGoogleServices(context.applicationContext, s.targetSlot) } }
+            restored += s.entry.customName ?: s.entry.appLabel
+        }
+        return RestoreResult(restored, failed, missingApps)
+    }
+
+    /** REPLACE: the copy's current data goes to restore-safety/<time>/<pkg>@<slot>/<part>. */
+    private fun moveAside(pkg: String, slot: Int, stamp: String) {
+        for ((part, dir) in parts(pkg, slot)) {
+            if (!dir.exists()) continue
+            val base = if (part == BackupArchive.PART_EXT) BEnvironment.getExternalVirtualRoot() else BEnvironment.getVirtualRoot()
+            val dest = File(base, "restore-safety/$stamp/${BackupArchive.cloneKey(pkg, slot)}/$part")
+            dest.parentFile?.mkdirs()
+            if (!dir.renameTo(dest)) throw IOException("could not move the current data of $pkg@$slot aside")
+        }
+    }
+
+    // ---- local file (SAF) ----
+
+    fun exportTo(context: Context, out: OutputStream, spec: BackupCrypto.KeySpec, progress: ProgressListener = NO_PROGRESS): BackupManifest {
+        val clones = listClones(context)
+        if (clones.isEmpty()) throw UserMessage(Msg.NOTHING_TO_BACK_UP)
+        return writeBackup(context, out, spec, BackupManifest.KIND_MANUAL, clones, stopClones = true, progress = progress)
+    }
+
+    /** Copies a picked file into our temp folder (SAF streams cannot be read twice reliably). */
+    fun importCopy(context: Context, input: InputStream): File {
+        val tmp = File(tempDir(context), "import-${System.currentTimeMillis()}$EXT")
+        try {
+            FileOutputStream(tmp).use { input.copyTo(it, 256 * 1024) }
+        } catch (t: Throwable) {
+            tmp.delete(); throw t
+        }
+        return tmp
+    }
+
+    /** Removes temporary files left by an interrupted run (our own cache files only). */
+    fun cleanTemp(context: Context) {
+        File(context.cacheDir, "backup-tmp").listFiles()?.forEach { it.delete() }
+    }
+
+    fun suggestedExportName(): String = fileName(System.currentTimeMillis())
+}
+
+/** User-facing messages that the service layer throws (Persian, matching strings.xml tone). */
+object Msg {
+    const val PASSPHRASE_NEEDED = "برای این پشتیبان رمز اضافه لازم است."
+    const val PASSPHRASE_WRONG = "رمز اضافه درست نبود."
+    const val NO_SPACE = "فضای خالی گوشی برای ساخت یا دریافت پشتیبان کافی نیست."
+    const val NOTHING_TO_BACK_UP = "هنوز نسخه‌ای برای پشتیبان‌گیری نیست."
+    const val NEWER_FORMAT = "این پشتیبان با نسخه‌ی جدیدتر همزاد ساخته شده؛ اول برنامه را به‌روز کنید."
+    const val WRONG_KEY = "این پشتیبان با حساب یا رمز دیگری ساخته شده و باز نشد."
+    const val DAMAGED = "فایل پشتیبان خراب یا ناقص است."
+}

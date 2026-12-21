@@ -6,6 +6,11 @@ plugins {
 def env = System.getenv()
 def releaseStoreFile = env["MC_STORE_FILE"]
 def releaseSigningConfigured = releaseStoreFile != null && !releaseStoreFile.isEmpty()
+// «پشتیبان در گوگل درایو»: the OAuth *Web* client ID (serverClientId for Sign in with Google) of the
+// owner's Google Cloud project hamzad-518420. Client IDs are not secret, so the default is in
+// gradle.properties (hamzadWebClientId); env / GitHub Actions secret HAMZAD_WEB_CLIENT_ID overrides
+// it. Empty = the Google part of backup is hidden (local file export/import still works).
+def hamzadWebClientId = (env["HAMZAD_WEB_CLIENT_ID"]?.trim() ?: "") ?: (project.findProperty("hamzadWebClientId")?.toString()?.trim() ?: "")
 
 android {
     namespace 'com.velora.multiclone'
@@ -18,8 +23,9 @@ android {
         //noinspection ExpiredTargetSdkVersion: required by the virtualization engine (see root build.gradle)
         // -PmcTarget=NN overrides it for the emulator smoke test matrix.
         targetSdk(project.findProperty("mcTarget")?.toString()?.toInteger() ?: rootProject.ext.targetSdkVersion)
-        versionCode 7
-        versionName "0.2.4"
+        versionCode 9
+        versionName "0.2.6"
+        buildConfigField "String", "HAMZAD_WEB_CLIENT_ID", "\"${hamzadWebClientId}\""
         ndk {
             // 64-bit games + 32-bit games. -PmcAbis=x86_64 (comma list) replaces them for the
             // x86_64 emulator smoke test only; release builds never set it.
@@ -50,6 +56,10 @@ android {
             minifyEnabled false
             shrinkResources false
         }
+    }
+
+    buildFeatures {
+        buildConfig true
     }
 
     compileOptions {
@@ -88,5 +98,12 @@ dependencies {
     implementation libs.recyclerview
     implementation libs.core.ktx
     implementation libs.hiddenapibypass
+    // Backup & restore: Sign in with Google (Credential Manager), Drive appDataFolder authorization,
+    // periodic backup.
+    implementation libs.credentials
+    implementation libs.credentials.play.services.auth
+    implementation libs.googleid
+    implementation libs.play.services.auth
+    implementation libs.work.runtime
     testImplementation libs.junit
 }

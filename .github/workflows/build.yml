@@ -299,6 +299,8 @@ jobs:
           MC_STORE_PASSWORD: ${{ secrets.MC_STORE_PASSWORD }}
           MC_KEY_ALIAS: ${{ secrets.MC_KEY_ALIAS }}
           MC_KEY_PASSWORD: ${{ secrets.MC_KEY_PASSWORD }}
+          # Optional override of the OAuth Web client ID (default: hamzadWebClientId in gradle.properties).
+          HAMZAD_WEB_CLIENT_ID: ${{ secrets.HAMZAD_WEB_CLIENT_ID }}
         run: ./gradlew --no-daemon --stacktrace :app:assembleRelease
 
       - name: Verify signature

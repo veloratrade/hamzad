@@ -8,7 +8,8 @@ import android.widget.Toast
 
 /**
  * «تنظیمات» (⚙ on the main screen, the bottom bar of the copy detail): the options of 0.2.3's
- * overflow menu, unchanged — «سرویس‌های گوگل در نسخه‌ها», «گزارش خطا», «درباره».
+ * overflow menu, unchanged — «سرویس‌های گوگل در نسخه‌ها», «گزارش خطا», «درباره»; 0.2.6 adds
+ * «پشتیبان‌گیری و بازیابی».
  */
 object SettingsMenu {
     fun show(activity: Activity, anchor: View, onChanged: () -> Unit = {}) {
@@ -18,6 +19,9 @@ object SettingsMenu {
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 R.id.menu_google -> { toggleGoogle(activity); onChanged(); true }
+                R.id.menu_backup -> {
+                    activity.startActivity(Intent(activity, com.velora.multiclone.backup.BackupActivity::class.java)); true
+                }
                 R.id.menu_report -> { ReportDialog.open(activity); true }
                 R.id.menu_about -> { activity.startActivity(Intent(activity, AboutActivity::class.java)); true }
                 else -> false
