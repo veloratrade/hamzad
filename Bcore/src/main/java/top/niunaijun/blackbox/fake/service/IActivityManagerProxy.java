@@ -912,13 +912,27 @@ public class IActivityManagerProxy extends ClassInvocationStub {
 
     @ProxyMethod("setServiceForeground")
     public static class setServiceForeground extends MethodHook {
+        /** ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE (API 34 constant, valid as a value earlier). */
+        private static final int FGS_TYPE_SPECIAL_USE = 0x40000000;
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             
             
+            // The service runs in a proxy stub declared with foregroundServiceType="specialUse".
+            // Android 14+ (targetSdk >= 34) rejects a foreground service whose type is 0 or not
+            // declared in the manifest, so report the stub's type while a notification is shown.
+            boolean hasNotification = false;
+            for (Object a : args) {
+                if (a instanceof android.app.Notification) {
+                    hasNotification = true;
+                    break;
+                }
+            }
             for (int i = args.length - 1; i >= 0; i--) {
                 if (args[i] instanceof Integer) {
-                    args[i] = 0; 
+                    args[i] = (android.os.Build.VERSION.SDK_INT >= 29 && hasNotification)
+                            ? FGS_TYPE_SPECIAL_USE
+                            : 0;
                     break;
                 }
             }

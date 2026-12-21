@@ -52,6 +52,8 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
       - name: KVM
         run: |
           ls -l /dev/kvm || echo "NO /dev/kvm"
@@ -59,6 +61,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm || true
           ls -l /dev/kvm || true
+          sdkmanager --list 2>/dev/null | grep -E "^ *emulator |system-images;android-3[67];google_apis_playstore;arm64" || true
       - name: Emulator API ${{ matrix.api }} + smoke
         uses: reactivecircus/android-emulator-runner@v2
         with:

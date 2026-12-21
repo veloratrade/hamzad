@@ -3,6 +3,7 @@ package com.velora.multiclone
 import android.app.Application
 import android.content.Context
 import android.util.Log
+import org.lsposed.hiddenapibypass.HiddenApiBypass
 import top.niunaijun.blackbox.BlackBoxCore
 import top.niunaijun.blackbox.app.configuration.ClientConfiguration
 
@@ -18,6 +19,11 @@ class MultiCloneApp : Application() {
         super.attachBaseContext(base)
         appContext = base
         CrashLog.init(base)
+        // Lift hidden-API restrictions for this process before the engine touches framework
+        // internals. Works at any targetSdk (Unsafe-based), which lets the app target 34+.
+        step("hiddenApiExemptions") {
+            if (android.os.Build.VERSION.SDK_INT >= 28) HiddenApiBypass.addHiddenApiExemptions("")
+        }
         step("closeCodeInit") { BlackBoxCore.get().closeCodeInit() }
         step("onBeforeMainApplicationAttach") { BlackBoxCore.get().onBeforeMainApplicationAttach(this, base) }
         step("doAttachBaseContext", fatalForEngine = true) {

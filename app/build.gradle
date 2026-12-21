@@ -63,6 +63,11 @@ android {
             useLegacyPackaging true
         }
     }
+    // Stores do not need the dependency list; keeps the APK free of Google-only metadata.
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
     lint {
         checkReleaseBuilds false
         abortOnError false
@@ -81,5 +86,6 @@ dependencies {
     implementation libs.material
     implementation libs.recyclerview
     implementation libs.core.ktx
+    implementation libs.hiddenapibypass
     testImplementation libs.junit
 }

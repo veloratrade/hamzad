@@ -32,6 +32,12 @@
             android:label="@string/pick_title"
             android:parentActivityName=".MainActivity" />
 
+        <activity
+            android:name=".AboutActivity"
+            android:exported="false"
+            android:label="@string/about"
+            android:parentActivityName=".MainActivity" />
+
         <!-- Home-screen shortcut target: opens one clone and closes itself. -->
         <activity
             android:name=".LaunchCloneActivity"

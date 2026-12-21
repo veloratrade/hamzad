@@ -37,6 +37,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<ExtendedFloatingActionButton>(R.id.add).setOnClickListener {
             startActivity(Intent(this, PickAppActivity::class.java))
         }
+        askNotificationsOnce()
         MultiCloneApp.initError?.let { err ->
             if (savedInstanceState == null) {
                 ReportDialog.showError(
@@ -45,6 +46,20 @@ class MainActivity : AppCompatActivity() {
                 )
             }
         }
+    }
+
+    /**
+     * Apps inside copies post their notifications as this app, so on Android 13+ (with a
+     * targetSdk that requires it) ask once for the notification permission.
+     */
+    private fun askNotificationsOnce() {
+        if (android.os.Build.VERSION.SDK_INT < 33 || applicationInfo.targetSdkVersion < 33) return
+        val perm = android.Manifest.permission.POST_NOTIFICATIONS
+        if (checkSelfPermission(perm) == android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        val prefs = getSharedPreferences("multiclone_ui", MODE_PRIVATE)
+        if (prefs.getBoolean("asked_notifications", false)) return
+        prefs.edit().putBoolean("asked_notifications", true).apply()
+        requestPermissions(arrayOf(perm), 33)
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
@@ -69,6 +84,9 @@ class MainActivity : AppCompatActivity() {
         }
         R.id.menu_report -> {
             ReportDialog.open(this); true
+        }
+        R.id.menu_about -> {
+            startActivity(Intent(this, AboutActivity::class.java)); true
         }
         else -> super.onOptionsItemSelected(item)
     }
