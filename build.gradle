@@ -7,8 +7,11 @@ plugins {
 
 ext {
     compileSdkVersion = 36
-    // The virtualization engine needs targetSdk 28: Android applies the soft hidden-API
-    // policy to apps targeting 28, which is what keeps the engine working on Android 15–17.
-    targetSdkVersion = 28
+    // v0.2.0: targetSdk 34 (Myket requires >= 34 for new apps; Bazaar >= 32). Until v0.1.x the
+    // engine relied on targetSdk 28's soft hidden-API policy; from v0.2.0 hidden-API access comes
+    // from HiddenApiBypass (any target), proxy services declare foregroundServiceType="specialUse",
+    // and notification permission is requested. Not yet device-tested at 34 (see
+    // docs/store/targetsdk-findings.md).
+    targetSdkVersion = 34
     minSdk = 26
 }
