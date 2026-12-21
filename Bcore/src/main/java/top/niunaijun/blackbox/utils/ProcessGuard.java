@@ -114,4 +114,20 @@ public final class ProcessGuard {
             return false;
         }
     }
+
+    /**
+     * 0.2.6 round 3 (CI run 50914963812, API 33-37: Play Store's ":background" process of a copy
+     * died with "ClassCastException: Cannot cast thp to ayrg" in
+     * finsky.setup.p2p.CachedPackageContentProvider / finsky.securityhub.SecurityHubContentProvider):
+     * a process installed, besides its own providers, every provider of the package's MAIN
+     * process ("providerInfo.processName equals the package name"). Play Store's main-process
+     * providers then ran in ":background", where the app's per-process component is a different
+     * class. Android installs a provider only in the process it declares (or, multiprocess, in
+     * the client's process). Pure.
+     */
+    public static boolean providerBelongsHere(String processName, String providerProcess, boolean multiprocess) {
+        if (multiprocess) return true;
+        if (processName == null || providerProcess == null) return false;
+        return processName.equals(providerProcess);
+    }
 }

@@ -641,6 +641,20 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                     args[2] = proxyIntent;
                     return method.invoke(who, args);
                 }
+                if (resolveInfo != null) {
+                    // 0.2.6 round 3 (CI run 50906854321, API 33: 128 x "Unknown calling package"
+                    // = 128 x system AppOps "Bad call made by uid <real GMS>. Package <copy pkg>
+                    // does not belong to uid <host>"): the service lives in a copy, but the engine
+                    // could not start its process (crash-loop BACKOFF, "Unable to create ...").
+                    // Until now the call then went on to the real system with the copy's intent,
+                    // i.e. the copy was bound to the PHONE's Google Play services, which refused
+                    // the copy's package. The bind now fails like an unavailable service.
+                    Slog.w(TAG, "MultiCloneBind REFUSED " + intent + ": the copy's service could not be started");
+                    Class<?> rt = method.getReturnType();
+                    if (rt == boolean.class || rt == Boolean.class) return false;
+                    if (rt == long.class || rt == Long.class) return 0L;
+                    return 0;
+                }
             }
             return method.invoke(who, args);
         } catch (InvocationTargetException e) {
@@ -1213,6 +1227,43 @@ public class IActivityManagerProxy extends ClassInvocationStub {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             return 0;
+        }
+    }
+
+    /**
+     * 0.2.6 round 3 (CI run 50914963812, API 34-37 system AppOps: "Bad call made by uid <host>.
+     * Package com.google.android.gms does not belong to uid <host>" from
+     * ActivityManagerService.registerUidObserverForUids -> hasUsageStatsPermission): the calling
+     * package of a copy reached the real ActivityManager. The host package is named instead.
+     */
+    @ProxyMethod("registerUidObserverForUids")
+    public static class registerUidObserverForUids extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            MethodParameterUtils.replaceAllAppPkg(args);
+            try {
+                return method.invoke(who, args);
+            } catch (java.lang.reflect.InvocationTargetException e) {
+                if (e.getCause() instanceof SecurityException) return null;
+                throw e.getCause() != null ? e.getCause() : e;
+            }
+        }
+    }
+
+    /** 0.2.6 round 3 (CI API 33: same AppOps line from ActivityManagerService.getPackageProcessState). */
+    @ProxyMethod("getPackageProcessState")
+    public static class getPackageProcessState extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            MethodParameterUtils.replaceAllAppPkg(args);
+            try {
+                return method.invoke(who, args);
+            } catch (java.lang.reflect.InvocationTargetException e) {
+                if (e.getCause() instanceof SecurityException) {
+                    return 20; // ActivityManager.PROCESS_STATE_NONEXISTENT
+                }
+                throw e.getCause() != null ? e.getCause() : e;
+            }
         }
     }
 

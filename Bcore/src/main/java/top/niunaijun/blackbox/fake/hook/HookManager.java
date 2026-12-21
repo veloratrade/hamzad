@@ -100,6 +100,7 @@ import top.niunaijun.blackbox.fake.service.FeatureFlagUtilsProxy;
 import top.niunaijun.blackbox.fake.service.WorkManagerProxy;
 import top.niunaijun.blackbox.fake.service.IStatusBarServiceProxy;
 import top.niunaijun.blackbox.fake.service.ISafetyCenterManagerProxy;
+import top.niunaijun.blackbox.fake.service.ITetheringConnectorProxy;
 
 
 
@@ -210,6 +211,9 @@ public class HookManager {
             addInjector(new IStatusBarServiceProxy());
             if (android.os.Build.VERSION.SDK_INT >= 33) {
                 addInjector(new ISafetyCenterManagerProxy());
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                addInjector(new ITetheringConnectorProxy());
             }
             
             if (BuildCompat.isR()) {
