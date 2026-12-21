@@ -7,21 +7,28 @@ import com.velora.multiclone.core.Clone
 
 /**
  * Debug-only hook for CI: `am start -n com.velora.multiclone/.SmokeActivity --es pkg <pkg>`
- * adds one copy of <pkg> (if none) and launches it, logging each step under tag MCSMOKE.
+ * logs the copies the engine lists (LIST), adds one copy of <pkg> if there is none (or when
+ * `--ez add true`), then launches a copy (the new one after an add, else the first), logging
+ * each step under tag MCSMOKE. Also used by the upgrade test with an older host build.
  */
 class SmokeActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val pkg = intent.getStringExtra("pkg") ?: "com.velora.mcsmoke"
+        val forceAdd = intent.getBooleanExtra("add", false)
         Log.i(TAG, "HOST_STARTED target=${applicationInfo.targetSdkVersion} initError=${MultiCloneApp.initError}")
         Engine.run({
-            var clones = Engine.listClones(applicationContext).filter { it.packageName == pkg }
-            if (clones.isEmpty()) {
+            val before = Engine.listClones(applicationContext)
+            Log.i(TAG, "LIST n=${before.size} " + before.joinToString(",") { "${it.packageName}@${it.slot}" })
+            var clones = before.filter { it.packageName == pkg }
+            var target: Clone? = clones.firstOrNull()
+            if (clones.isEmpty() || forceAdd) {
                 val r = Engine.addClones(applicationContext, pkg, 1)
                 Log.i(TAG, "ADD created=${r.created} failed=${r.failed}")
                 clones = Engine.listClones(applicationContext).filter { it.packageName == pkg }
+                target = clones.firstOrNull { it.slot in r.created } ?: target
             }
-            val c: Clone = clones.first()
+            val c: Clone = target ?: error("no copy of $pkg after add")
             val gms = runCatching { top.niunaijun.blackbox.BlackBoxCore.get().isInstallGms(c.slot) }.getOrNull()
             Log.i(TAG, "SLOT ${c.slot} gmsInSlot=$gms")
             Engine.launch(applicationContext, c)

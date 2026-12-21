@@ -36,11 +36,13 @@ jobs:
         run: |
           git clone -q https://github.com/jmpews/Dobby.git "$RUNNER_TEMP/dobby"
           cd "$RUNNER_TEMP/dobby" && git checkout -q "$DOBBY_COMMIT"
+          # Upstream lists the arm64 .asm bridges for every arch; they cannot assemble for x86_64.
+          sed -i '/ClosureTrampolineBridge\/arm64\/.*\.asm/d' CMakeLists.txt
           cmake -S . -B b \
             -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=x86_64 -DANDROID_PLATFORM=android-26 -DCMAKE_BUILD_TYPE=Release \
             -DDOBBY_DEBUG=OFF -DDOBBY_GENERATE_SHARED=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5
-          cmake --build b -j4 --target dobby_static || cmake --build b -j4
+          cmake --build b -j4 --target dobby_static
           LIB=$(find b -name 'libdobby*.a' | head -1); echo "built $LIB"
           mkdir -p "$GITHUB_WORKSPACE/Bcore/src/main/cpp/Dobby/x86_64"
           cp "$LIB" "$GITHUB_WORKSPACE/Bcore/src/main/cpp/Dobby/x86_64/libdobby.a"
@@ -52,6 +54,23 @@ jobs:
           cp app/build/outputs/apk/debug/MultiClone-*-debug.apk apks/host.apk
           cp smoketarget/build/outputs/apk/debug/smoketarget-debug.apk apks/probe.apk
           unzip -l apks/host.apk | grep '\.so$'
+      - name: Build v0.1.1 host (x86_64) for the upgrade test
+        run: |
+          # Same engine/app code as the released 0.1.1, built for x86_64 with this job's debug key
+          # so the current debug build installs over it. Only the debug-only SmokeActivity is added.
+          git fetch -q --depth=1 origin tag v0.1.1
+          git worktree add -q "$RUNNER_TEMP/old" v0.1.1
+          cd "$RUNNER_TEMP/old"
+          sed -i "s/abiFilters 'arm64-v8a', *'armeabi-v7a'/abiFilters 'x86_64'/" app/build.gradle
+          sed -i "s/abiFilters 'arm64-v8a' *, *'armeabi-v7a'/abiFilters 'x86_64'/" Bcore/build.gradle
+          grep -n abiFilters app/build.gradle Bcore/build.gradle
+          mkdir -p Bcore/src/main/cpp/Dobby/x86_64 app/src/debug
+          cp "$GITHUB_WORKSPACE/Bcore/src/main/cpp/Dobby/x86_64/libdobby.a" Bcore/src/main/cpp/Dobby/x86_64/
+          cp -r "$GITHUB_WORKSPACE/app/src/debug/." app/src/debug/
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:assembleDebug
+          cp app/build/outputs/apk/debug/MultiClone-*-debug.apk "$GITHUB_WORKSPACE/apks/host-old.apk"
+          unzip -l "$GITHUB_WORKSPACE/apks/host-old.apk" | grep '\.so$'
       - uses: actions/upload-artifact@v4
         with:
           name: apks-x86_64

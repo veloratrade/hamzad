@@ -98,7 +98,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun refresh() {
         loading.visibility = View.VISIBLE
-        Engine.run({ Engine.listClones(this) }) { result ->
+        Engine.run({ Engine.listClones(applicationContext) }) { result ->
             loading.visibility = View.GONE
             val clones = result.getOrElse {
                 if (MultiCloneApp.initError == null) {

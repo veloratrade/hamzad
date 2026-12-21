@@ -128,11 +128,17 @@ class PickAppActivity : AppCompatActivity() {
             .setCancelable(false)
             .show()
         progress.window?.decorView?.layoutDirection = View.LAYOUT_DIRECTION_RTL
-        Engine.run({ Engine.addClones(this, row.pkg, count) }) { result ->
-            progress.dismiss()
+        val app = applicationContext
+        Engine.run({ Engine.addClones(app, row.pkg, count) }) { result ->
+            // Adding can take a while; the user may have left or rotated the screen meanwhile.
+            runCatching { progress.dismiss() }
             val report = result.getOrNull()
             if (report == null) {
-                Toast.makeText(this, getString(R.string.engine_error, result.exceptionOrNull()?.message ?: ""), Toast.LENGTH_LONG).show()
+                Toast.makeText(app, app.getString(R.string.engine_error, result.exceptionOrNull()?.message ?: ""), Toast.LENGTH_LONG).show()
+                return@run
+            }
+            if (isFinishing || isDestroyed) {
+                Toast.makeText(app, report.message(), Toast.LENGTH_LONG).show()
                 return@run
             }
             AlertDialog.Builder(this)

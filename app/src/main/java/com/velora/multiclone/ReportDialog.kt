@@ -36,7 +36,8 @@ object ReportDialog {
 
     /** Shows [message] (Persian) with «گزارش خطا» copy/share buttons. */
     fun showError(activity: Activity, title: String, message: String) {
-        if (activity.isFinishing) return
+        // Engine results arrive asynchronously; the activity may be gone by then (back, rotation).
+        if (activity.isFinishing || activity.isDestroyed) return
         AlertDialog.Builder(activity)
             .setTitle(title)
             .setMessage(message)
@@ -49,7 +50,7 @@ object ReportDialog {
         Thread {
             val text = collect(activity.applicationContext)
             activity.runOnUiThread {
-                if (activity.isFinishing) return@runOnUiThread
+                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                 AlertDialog.Builder(activity)
                     .setTitle(R.string.report)
                     .setMessage(R.string.report_message)
