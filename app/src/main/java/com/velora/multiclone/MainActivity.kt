@@ -196,15 +196,43 @@ class MainActivity : AppCompatActivity() {
             else getString(R.string.nav_notifications) + "، " + getString(R.string.badge_unread, text)
     }
 
+    private var refreshGen = 0
+
     private fun refresh() {
         val gen = ++refreshGen
-        if (adapter.itemCount == 0) loading.visibility = View.VISIBLE
         listError.visibility = View.GONE
         loadInstalledCount(gen)
+        // 0.2.5/#4/#5: show the copies saved on disk at once (no engine server needed), then
+        // replace them with the live list. A busy or restarting engine server no longer empties
+        // the screen (phone, 0.2.4: copies vanished minutes after start). Same cards as the live list.
+        var shownFromDisk = false
+        if (adapter.itemCount == 0) loading.visibility = View.VISIBLE
+        Thread({
+            val disk = Engine.listClonesFromDisk(applicationContext)
+            val gms = Engine.googleSlotsFromDisk()
+            val infos = disk.map { CloneInfo(it, false, it.slot in gms) }
+            runOnUiThread {
+                if (gen != refreshGen || isFinishing || isDestroyed || infos.isEmpty()) return@runOnUiThread
+                if (loading.visibility == View.VISIBLE || adapter.itemCount == 0) {
+                    shownFromDisk = true
+                    loading.visibility = View.GONE
+                    empty.visibility = View.GONE
+                    adapter.submit(infos.take(HomeRules.HOME_GRID_MAX))
+                    seeAll.visibility = View.VISIBLE
+                    statCopies.text = HomeRules.count(infos.size)
+                }
+            }
+        }, "multiclone-disk-list").start()
         Engine.read({ Engine.listClones(applicationContext).map { CloneStatus.of(it) } }) { result ->
             if (gen != refreshGen || isFinishing || isDestroyed) return@read
             loading.visibility = View.GONE
             val clones = result.getOrElse {
+                if (shownFromDisk || adapter.itemCount > 0) {
+                    // Keep the saved copies on screen; they can still be opened (launch
+                    // recovers the engine server first).
+                    empty.visibility = View.GONE
+                    return@read
+                }
                 // The list could not be read: say so and offer a retry. Never show it as "no
                 // copies" — they are still there (0.2.1 showed an empty list here).
                 adapter.submit(emptyList())

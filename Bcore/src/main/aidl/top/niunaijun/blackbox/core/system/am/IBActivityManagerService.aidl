@@ -60,4 +60,7 @@ interface IBActivityManagerService {
     int getUidForIntentSender(in IBinder target, int userId);
 
     int startActivityWithResult(in Intent intent, int userId);
+
+    // 0.2.6 round 2: appId of the copy process with that Linux pid, -1 if none (HostIdentity).
+    int getAppIdForPid(int pid);
 }

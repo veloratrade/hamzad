@@ -13,18 +13,34 @@ import top.niunaijun.blackbox.utils.compat.ContextCompat;
 import top.niunaijun.blackbox.utils.Slog;
 import android.os.Bundle;
 import top.niunaijun.blackbox.utils.AttributionSourceUtils;
+import top.niunaijun.blackbox.utils.HostIdentity;
 
 
 public class ContentProviderStub extends ClassInvocationStub implements BContentProvider {
     public static final String TAG = "ContentProviderStub";
     private IInterface mBase;
     private String mAppPkg;
+    // 0.2.6: for a provider of ANOTHER copy (served by an engine stub process of the host uid),
+    // the uid that process's hooked Binder.getCallingUid() reports for us: since 0.2.6 round 2
+    // our own virtual uid (resolved per call from our pid), before that its callingBUid.
+    // -1 = real provider of the phone.
+    private int mTargetCallerUid = -1;
 
     public IInterface wrapper(final IInterface contentProviderProxy, final String appPkg) {
         mBase = contentProviderProxy;
         mAppPkg = appPkg;
         injectHook();
         return (IInterface) getProxyInvocation();
+    }
+
+    /**
+     * Provider of another copy. Its process checks the AttributionSource we send against its
+     * hooked Binder.getCallingUid(), which is that process's callingBUid, not the host uid
+     * ("Calling uid: 10093 doesn't match source uid: 10490", phone report 0.2.4).
+     */
+    public IInterface wrapperForCopy(final IInterface contentProviderProxy, final String appPkg, int targetCallerUid) {
+        mTargetCallerUid = HostIdentity.copyProviderSourceUid(targetCallerUid, BlackBoxCore.getHostUid());
+        return wrapper(contentProviderProxy, appPkg);
     }
 
     @Override
@@ -50,46 +66,25 @@ public class ContentProviderStub extends ClassInvocationStub implements BContent
         
         
         String methodName = method.getName();
-        
-        
-        
+
+        // 0.2.4: the caller of every provider call (query, call, insert, update, delete,
+        // bulkInsert, openFile, openAssetFile, getType, ...) is the HOST package with the host
+        // uid and no attribution tag (HostIdentity). 0.2.3 and older sent the copy's package with
+        // the host uid ("Package com.android.vending does not belong to 10490", GMS in copies
+        // crashed at start) and, outside call(), overwrote every String argument with it
+        // (including openFile's mode). Payload strings are left alone now.
         if ("call".equals(methodName)) {
-            if (args != null) {
-                Class<?> attributionSourceClass = BRAttributionSource.getRealClass();
-                for (Object arg : args) {
-                    if (arg != null
-                            && attributionSourceClass != null
-                            && arg.getClass().getName().equals(attributionSourceClass.getName())) {
-                        ContextCompat.fixAttributionSourceState(
-                                arg,
-                                mAppPkg != null ? mAppPkg : BlackBoxCore.getHostPkg(),
-                                BlackBoxCore.getHostUid());
-                    }
-                }
-            }
-            AttributionSourceUtils.fixAttributionSourceInArgs(args);
+            // Payload of call(): the host package as an argument means the copy's package.
             replaceCallingPackageStringsForCall(args);
-            maybeLogSamsungAccountCall("before", args, null);
-        } else {
-            
-            if (args != null && args.length > 0) {
-                for (int i = 0; i < args.length; i++) {
-                    Object arg = args[i];
-                    if (arg instanceof String) {
-                        String strArg = (String) arg;
-                        
-                        if (!isSystemProviderAuthority(strArg)) {
-                            
-                            args[i] = mAppPkg;
-                        }
-                    }
-                }
-                
-                AttributionSourceUtils.fixAttributionSourceInArgs(args);
-            }
         }
-        
-        
+        HostIdentity.sanitizeProviderCall(method, args);
+        if (mTargetCallerUid > 0) {
+            HostIdentity.sanitizeAttributionArgs(args, mTargetCallerUid);
+        }
+        if ("call".equals(methodName)) {
+            maybeLogSamsungAccountCall("before", args, null);
+        }
+
         methodName = method.getName();
         if (methodName.equals("query") || methodName.equals("insert") || 
             methodName.equals("update") || methodName.equals("delete") || 

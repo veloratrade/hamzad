@@ -76,22 +76,8 @@ public class SystemProviderStub extends ClassInvocationStub implements BContentP
                     args[0] = hostPkg;
                 }
             }
-            if (args != null) {
-                Class<?> attributionSourceClass = BRAttributionSource.getRealClass();
-                for (int i = 0; i < args.length; i++) {
-                    Object arg = args[i];
-                    
-                    if (arg != null && attributionSourceClass != null && 
-                            arg.getClass().getName().equals(attributionSourceClass.getName())) {
-                        int uid = BActivityThread.getUid();
-                        if (uid <= 0) {
-                            uid = BlackBoxCore.getHostUid();
-                        }
-                        String pkg = mAppPkg != null ? mAppPkg : BlackBoxCore.getHostPkg();
-                        ContextCompat.fixAttributionSourceState(arg, pkg, uid);
-                    }
-                }
-            }
+            // 0.2.4: host package + host uid, no tag (HostIdentity), never the copy's package.
+            top.niunaijun.blackbox.utils.HostIdentity.sanitizeAttributionArgs(args);
             if (mSettingsProvider && isSecureAndroidIdRead(args)) {
                 Bundle result;
                 try {
@@ -115,18 +101,9 @@ public class SystemProviderStub extends ClassInvocationStub implements BContentP
                 if (!isSystemProviderAuthority(authority)) {
                     args[0] = BlackBoxCore.getHostPkg();
                 }
-            } else if (arg != null) {
-                Class<?> attrSourceClass = BRAttributionSource.getRealClass();
-                
-                if (attrSourceClass != null && arg.getClass().getName().equals(attrSourceClass.getName())) {
-                    int uid = BActivityThread.getUid();
-                    if (uid <= 0) {
-                        uid = BlackBoxCore.getHostUid();
-                    }
-                    String pkg = mAppPkg != null ? mAppPkg : BlackBoxCore.getHostPkg();
-                    ContextCompat.fixAttributionSourceState(arg, pkg, uid);
-                }
             }
+            // 0.2.4: host package + host uid, no tag (HostIdentity), never the copy's package.
+            top.niunaijun.blackbox.utils.HostIdentity.sanitizeAttributionArgs(args);
         }
         return method.invoke(mBase, args);
     }

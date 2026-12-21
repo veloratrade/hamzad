@@ -16,5 +16,16 @@
             android:name=".ScreenSmokeActivity"
             android:exported="true"
             android:theme="@style/Theme.MultiClone.Transparent" />
+        <!-- Debug builds only (0.2.5+): real-app side of the share test from a copy. -->
+        <activity
+            android:name=".ShareSinkActivity"
+            android:exported="true"
+            android:theme="@style/Theme.MultiClone.Transparent">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>

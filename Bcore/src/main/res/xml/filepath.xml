@@ -8,6 +8,11 @@
     
     
     <external-files-path name="externalFPath" path="." />
+
+    <!-- 0.2.5: files of apps inside copies live under the host's data dir (blackbox/data/...,
+         not files/ or cache/); sharing them to real apps converts their content URIs to this
+         provider, which needs a root that covers them. -->
+    <root-path name="virtualRoot" path="." />
     
     
 </paths>

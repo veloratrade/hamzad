@@ -40,6 +40,29 @@ public class ITelephonyRegistryProxy extends BinderInvocationStub {
         }
     }
 
+    /**
+     * 0.2.6 round 3 (CI API 34/36: "EsimModuleInit: SecurityException: Package
+     * com.google.android.gms does not belong to <host uid>" at
+     * ITelephonyRegistry.addOnSubscriptionsChangedListener from Google Play services in a copy).
+     */
+    @ProxyMethod("addOnSubscriptionsChangedListener")
+    public static class AddOnSubscriptionsChangedListener extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            MethodParameterUtils.replaceAllAppPkg(args);
+            return method.invoke(who, args);
+        }
+    }
+
+    @ProxyMethod("addOnOpportunisticSubscriptionsChangedListener")
+    public static class AddOnOpportunisticSubscriptionsChangedListener extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            MethodParameterUtils.replaceAllAppPkg(args);
+            return method.invoke(who, args);
+        }
+    }
+
     @ProxyMethod("listen")
     public static class Listen extends MethodHook {
 

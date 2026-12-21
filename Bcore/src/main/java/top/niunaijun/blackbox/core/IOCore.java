@@ -104,6 +104,12 @@ public class IOCore {
 
     
 
+    /** Public folders a copy shares with the phone (0.2.5); Pictures was already shared. */
+    public static final String[] SHARED_PUBLIC_DIRS = {
+            "Download", "Documents", "DCIM", "Movies", "Music", "Recordings", "Ringtones"};
+    static final String[] SHARED_PUBLIC_DIRS_WITH_PICTURES = {
+            "Pictures", "Download", "Documents", "DCIM", "Movies", "Music", "Recordings", "Ringtones"};
+
     public void enableRedirect(Context context) {
         Map<String, String> rule = new LinkedHashMap<>();
         Set<String> blackRule = new HashSet<>();
@@ -135,11 +141,26 @@ public class IOCore {
                 File external = BEnvironment.getExternalUserDir(BlackBoxCore.getUserId());
 
                 
+                // 0.2.5: identity rules first (native redirect takes the first matching rule),
+                // so the phone's shared folders are the real ones for file calls too.
+                for (String shared : SHARED_PUBLIC_DIRS_WITH_PICTURES) {
+                    String real = String.format("/storage/emulated/%d/%s", systemUserId, shared);
+                    rule.put("/sdcard/" + shared, real);
+                    rule.put(real, real);
+                }
                 rule.put("/sdcard", external.getAbsolutePath());
                 rule.put(String.format("/storage/emulated/%d", systemUserId), external.getAbsolutePath());
 
                 blackRule.add("/sdcard/Pictures");
                 blackRule.add(String.format("/storage/emulated/%d/Pictures", systemUserId));
+                // 0.2.5: the phone's shared folders stay the phone's own inside a copy, like
+                // Pictures. DownloadManager (a system service) writes /storage/emulated/0/Download
+                // for real; with the folder redirected the copy then looked for the file in its
+                // private sdcard and every download "failed" (owner: nothing downloads in copies).
+                for (String shared : SHARED_PUBLIC_DIRS) {
+                    blackRule.add("/sdcard/" + shared);
+                    blackRule.add(String.format("/storage/emulated/%d/%s", systemUserId, shared));
+                }
             }
             if (BlackBoxCore.get().isHideRoot()) {
                 hideRoot(rule);

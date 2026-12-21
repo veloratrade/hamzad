@@ -171,11 +171,43 @@ public class BActivityThread extends IBActivityThread.Stub {
         return getAppConfig() == null ? 0 : getAppConfig().userId;
     }
 
+    /**
+     * 0.2.6 round 3 (CI run 50914963812, API 33 "fresh": the engine gave stub slot p2 to the new
+     * copy's app ("init bUid = 110001, bPid = 2 / initProcess: com.velora.mcsmoke"), but the
+     * system first re-delivered to the new :p2 process an old ProxyService$P2 connection of Play
+     * Store ("BIND pkg=com.android.vending ... pid=11679", stack ProxyService.onBind ->
+     * AppServiceDispatcher -> createService -> bindApplication). The process became Play Store,
+     * and the app's activity then ran in it (TARGET_STARTED pkg=com.velora.mcsmoke
+     * process=com.android.vending). A service may bind the process only to the app the engine
+     * assigned this slot to; a stale connection is refused.
+     */
+    private boolean slotAssignedTo(ServiceInfo serviceInfo) {
+        AppConfig cfg = getAppConfig();
+        if (cfg != null && serviceInfo != null && cfg.packageName != null
+                && (cfg.packageName.equals(serviceInfo.packageName)
+                    || top.niunaijun.blackbox.utils.ProcessGuard.sharesProcess(cfg.packageName, serviceInfo.packageName))
+                && (cfg.processName == null || cfg.processName.equals(serviceInfo.processName))) {
+            return true;
+        }
+        Slog.w(TAG, "MultiCloneProc STALE_SLOT service " + (serviceInfo == null ? null
+                : serviceInfo.packageName + "/" + serviceInfo.name + " (" + serviceInfo.processName + ")")
+                + " in a process assigned to " + (cfg == null ? "nothing" : cfg.packageName + " (" + cfg.processName + ")")
+                + ", refusing");
+        return false;
+    }
+
     public void initProcess(AppConfig appConfig) {
         synchronized (mConfigLock) {
             if (this.mAppConfig != null && !this.mAppConfig.packageName.equals(appConfig.packageName)) {
                 
                 throw new RuntimeException("reject init process: " + appConfig.processName + ", this process is : " + this.mAppConfig.processName);
+            }
+            AppBindData boundNow = mBoundApplication;
+            if (boundNow != null && boundNow.appInfo != null && boundNow.appInfo.packageName != null
+                    && !boundNow.appInfo.packageName.equals(appConfig.packageName)) {
+                // 0.2.6 round 3: see slotAssignedTo
+                throw new RuntimeException("reject init process: " + appConfig.processName
+                        + ", this process already runs " + boundNow.appInfo.packageName);
             }
             this.mAppConfig = appConfig;
             IBinder iBinder = asBinder();
@@ -204,9 +236,27 @@ public class BActivityThread extends IBActivityThread.Stub {
 
     public Service createService(ServiceInfo serviceInfo, IBinder token) {
         if (!BActivityThread.currentActivityThread().isInit()) {
+            if (!slotAssignedTo(serviceInfo)) return null;
             BActivityThread.currentActivityThread().bindApplication(serviceInfo.packageName, serviceInfo.processName);
         }
-        ClassLoader classLoader = BRLoadedApk.get(mBoundApplication.info).getClassLoader();
+        // 0.2.5 (phone report 0.2.4): the bind could arrive before the process was bound (NPE on
+        // AppBindData.info -> "Unable to bind to service", FATAL), or for another package than
+        // the one this process runs (Play Store services sent into the Google Play services
+        // process -> ClassNotFoundException with GMS's class loader). Both now fail only this
+        // service; the process and its other services keep running.
+        AppBindData bound = mBoundApplication;
+        if (bound == null || bound.info == null) {
+            Slog.w(TAG, "createService " + serviceInfo.name + ": process not bound yet, refusing");
+            return null;
+        }
+        String boundPkg = bound.appInfo != null ? bound.appInfo.packageName : null;
+        if (boundPkg != null && serviceInfo.packageName != null && !boundPkg.equals(serviceInfo.packageName)
+                && !top.niunaijun.blackbox.utils.ProcessGuard.sharesProcess(boundPkg, serviceInfo.packageName)) {
+            Slog.w(TAG, "createService " + serviceInfo.packageName + "/" + serviceInfo.name
+                    + " routed into the process of " + boundPkg + ", refusing");
+            return null;
+        }
+        ClassLoader classLoader = BRLoadedApk.get(bound.info).getClassLoader();
         Service service;
         try {
             service = (Service) classLoader.loadClass(serviceInfo.name).newInstance();
@@ -259,6 +309,7 @@ public class BActivityThread extends IBActivityThread.Stub {
 
     public JobService createJobService(ServiceInfo serviceInfo) {
         if (!BActivityThread.currentActivityThread().isInit()) {
+            if (!slotAssignedTo(serviceInfo)) return null;
             BActivityThread.currentActivityThread().bindApplication(serviceInfo.packageName, serviceInfo.processName);
         }
         ClassLoader classLoader = BRLoadedApk.get(mBoundApplication.info).getClassLoader();
@@ -318,14 +369,14 @@ public class BActivityThread extends IBActivityThread.Stub {
             final ConditionVariable conditionVariable = new ConditionVariable();
             BlackBoxCore.get().getHandler().post(() -> {
                 
-                Object bindData = createBindApplicationData(packageName, processName);
+                // 0.2.4: the unused createBindApplicationData(...) call is gone: it fetched the whole PackageInfo (GET_PROVIDERS, ~372 KB for Google Play services) once more per process start and threw it away.
                 handleBindApplication(packageName, processName);
                 conditionVariable.open();
             });
             conditionVariable.block();
         } else {
             
-            Object bindData = createBindApplicationData(packageName, processName);
+            // 0.2.4: the unused createBindApplicationData(...) call is gone: it fetched the whole PackageInfo (GET_PROVIDERS, ~372 KB for Google Play services) once more per process start and threw it away.
             handleBindApplication(packageName, processName);
         }
     }
@@ -358,6 +409,9 @@ public class BActivityThread extends IBActivityThread.Stub {
     public synchronized void handleBindApplication(String packageName, String processName) {
         if (isInit())
             return;
+        // One line per copy process start (CI gms smoke: which package runs in which pid).
+        Log.i("MultiCloneProc", "BIND pkg=" + packageName + " process=" + processName
+                + " pid=" + android.os.Process.myPid() + " user=" + getUserId());
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             String webViewSuffix = getUserId() + ":" + packageName + ":" + processName;
@@ -413,6 +467,16 @@ public class BActivityThread extends IBActivityThread.Stub {
         Object boundApplication = BRActivityThread.get(BlackBoxCore.mainThread()).mBoundApplication();
 
         Context packageContext = createPackageContext(applicationInfo);
+        if (packageContext == null) {
+            // 0.2.6 round 3 (CI run 50914963812, API 35 "clean": Play Store updated the phone's
+            // Google Play services (PackageManager "Update system package com.google.android.gms
+            // code path ..."), createPackageContext failed inside LoadedApk split loading and the
+            // host's stub process died with NPE at synchronizeLoadedApkDataPaths). This start of
+            // the copy's process fails cleanly instead; the next start uses the updated package.
+            Slog.e(TAG, "MultiCloneProc BIND_FAILED pkg=" + packageName + " process=" + processName
+                    + ": no package context (the phone's package is being updated?)");
+            return;
+        }
         Object loadedApk = BRContextImpl.get(packageContext).mPackageInfo();
         synchronizeLoadedApkDataPaths(loadedApk, packageContext, applicationInfo);
         BRLoadedApk.get(loadedApk)._set_mSecurityViolation(false);
@@ -1102,8 +1166,8 @@ public class BActivityThread extends IBActivityThread.Stub {
         try {
             for (ProviderInfo providerInfo : providers) {
                 try {
-                    if (processName.equals(providerInfo.processName) ||
-                            providerInfo.processName.equals(context.getPackageName()) || providerInfo.multiprocess) {
+                    if (top.niunaijun.blackbox.utils.ProcessGuard.providerBelongsHere(
+                            processName, providerInfo.processName, providerInfo.multiprocess)) {
                         installProvider(BlackBoxCore.mainThread(), context, providerInfo, null);
                     }
                 } catch (SecurityException se) {
@@ -1284,8 +1348,8 @@ public class BActivityThread extends IBActivityThread.Stub {
         try {
             for (ProviderInfo providerInfo : provider) {
                 try {
-                    if (processName.equals(providerInfo.processName) ||
-                            providerInfo.processName.equals(context.getPackageName()) || providerInfo.multiprocess) {
+                    if (top.niunaijun.blackbox.utils.ProcessGuard.providerBelongsHere(
+                            processName, providerInfo.processName, providerInfo.multiprocess)) {
                         installProvider(BlackBoxCore.mainThread(), context, providerInfo, null);
                     }
                 } catch (Throwable ignored) {
