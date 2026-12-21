@@ -56,8 +56,12 @@ final class IoProbe {
         String files = "mcsmoke-dm-" + stamp + ".txt,mcsmoke-http-" + stamp + ".txt,mcsmoke-media-" + stamp
                 + ".txt,mcsmoke-doc-" + stamp + ".pdf,mcsmoke-pkg-" + stamp + ".apk";
         Log.i(TAG, "IO dm=" + dm + " http=" + http + " media=" + media + " pdf=" + pdf + " apk=" + apk
-                + " share=" + share + " files=" + files);
+                + " share=" + share + " files=" + files
+                + " dlDir=" + Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).getAbsolutePath()
+                + " dmLocal=" + DM_LOCAL[0]);
     }
+
+    static final String[] DM_LOCAL = {"none"};
 
     interface Step { String run() throws Exception; }
 
@@ -83,6 +87,8 @@ final class IoProbe {
             try (Cursor cur = dmgr.query(new DownloadManager.Query().setFilterById(id))) {
                 if (cur != null && cur.moveToFirst()) {
                     int st = cur.getInt(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+                    int li = cur.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI);
+                    if (li >= 0 && cur.getString(li) != null) DM_LOCAL[0] = cur.getString(li).replace(' ', '_');
                     if (st == DownloadManager.STATUS_SUCCESSFUL) {
                         Uri local = dmgr.getUriForDownloadedFile(id);
                         long n = local != null ? count(c.getContentResolver(), local) : -1;
