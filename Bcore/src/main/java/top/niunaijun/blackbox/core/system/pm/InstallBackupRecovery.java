@@ -1,5 +1,6 @@
 package top.niunaijun.blackbox.core.system.pm;
 
+import top.niunaijun.blackbox.utils.CanonicalPaths;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -377,7 +378,7 @@ public final class InstallBackupRecovery {
         }
         try {
             File absoluteFile = file.getAbsoluteFile();
-            return !absoluteFile.getCanonicalPath().equals(normalizedAbsolutePath(absoluteFile));
+            return !CanonicalPaths.isCanonical(absoluteFile);
         } catch (IOException ignored) {
             // Fail closed: don't traverse a directory if its link status is unknown.
             return true;
@@ -391,7 +392,7 @@ public final class InstallBackupRecovery {
         try {
             File parent = file.getAbsoluteFile().getParentFile();
             return parent != null
-                    && !parent.getCanonicalPath().equals(normalizedAbsolutePath(parent));
+                    && !CanonicalPaths.isCanonical(parent);
         } catch (IOException ignored) {
             return true;
         }

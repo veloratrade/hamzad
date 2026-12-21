@@ -1,5 +1,6 @@
 package top.niunaijun.blackbox.core.system.pm;
 
+import top.niunaijun.blackbox.utils.CanonicalPaths;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.PackageParser;
@@ -584,12 +585,12 @@ import top.niunaijun.blackbox.utils.compat.PackageParserCompat;
                     continue;
                 }
                 File absoluteDirectory = appDirectory.getAbsoluteFile();
-                if (!absoluteDirectory.equals(absoluteDirectory.getCanonicalFile())) {
+                if (!CanonicalPaths.isCanonical(absoluteDirectory)) {
                     throw new IOException("Package directory is a symbolic link: " + appDirectory);
                 }
                 File packageConf = new File(absoluteDirectory, "package.conf");
                 File absoluteConf = packageConf.getAbsoluteFile();
-                if (!absoluteConf.isFile() || !absoluteConf.equals(absoluteConf.getCanonicalFile())) {
+                if (!absoluteConf.isFile() || !CanonicalPaths.isCanonical(absoluteConf)) {
                     throw new IOException("Package settings are missing or unsafe: " + packageConf);
                 }
                 byte[] settingsBytes = BzFileUtils.toByteArray(absoluteConf);

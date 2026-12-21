@@ -1,5 +1,6 @@
 package top.niunaijun.blackbox.core.system.pm;
 
+import top.niunaijun.blackbox.utils.CanonicalPaths;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
@@ -1078,8 +1079,8 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
                     + journal.transactionId + "-" + absoluteSource.getName());
             if (!entry.sourcePath.equals(absoluteSource.getPath())
                     || !entry.quarantinePath.equals(quarantine.getPath())
-                    || !absoluteSource.getPath().equals(absoluteSource.getCanonicalPath())
-                    || !quarantine.getPath().equals(quarantine.getCanonicalPath())) {
+                    || !CanonicalPaths.isCanonical(absoluteSource)
+                    || !CanonicalPaths.isCanonical(quarantine)) {
                 throw new IOException("Unsafe uninstall journal path for " + journal.packageName);
             }
         }
@@ -2173,7 +2174,7 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
     private boolean isRegularFileWithoutSymlinks(File file) {
         try {
             File absoluteFile = file.getAbsoluteFile();
-            return absoluteFile.isFile() && absoluteFile.getCanonicalFile().equals(absoluteFile);
+            return absoluteFile.isFile() && CanonicalPaths.isCanonical(absoluteFile);
         } catch (Throwable invalidPath) {
             return false;
         }

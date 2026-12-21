@@ -18,8 +18,8 @@ android {
         //noinspection ExpiredTargetSdkVersion: required by the virtualization engine (see root build.gradle)
         // -PmcTarget=NN overrides it for the emulator smoke test matrix.
         targetSdk(project.findProperty("mcTarget")?.toString()?.toInteger() ?: rootProject.ext.targetSdkVersion)
-        versionCode 3
-        versionName "0.2.0"
+        versionCode 4
+        versionName "0.2.1"
         ndk {
             // 64-bit games + 32-bit games. -PmcAbis=x86_64 (comma list) replaces them for the
             // x86_64 emulator smoke test only; release builds never set it.

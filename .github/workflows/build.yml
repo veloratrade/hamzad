@@ -59,7 +59,7 @@ jobs:
           PY
 
   smoke-build:
-    name: Smoke build (x86_64 debug + v0.1.1 host)
+    name: Smoke build (x86_64 debug + previous hosts)
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -97,23 +97,27 @@ jobs:
           cp app/build/outputs/apk/debug/MultiClone-*-debug.apk apks/host.apk
           cp smoketarget/build/outputs/apk/debug/smoketarget-debug.apk apks/probe.apk
           unzip -l apks/host.apk | grep '\.so$'
-      - name: Build v0.1.1 host (x86_64) for the upgrade test
+      - name: Build previous hosts v0.1.1 and v0.2.0 (x86_64) for the upgrade test
         run: |
-          # Same engine/app code as the released 0.1.1, built for x86_64 with this job's debug key
-          # so the current debug build installs over it. Only the debug-only SmokeActivity is added.
-          git fetch -q --depth=1 origin tag v0.1.1
-          git worktree add -q "$RUNNER_TEMP/old" v0.1.1
-          cd "$RUNNER_TEMP/old"
-          sed -i "s/abiFilters 'arm64-v8a', *'armeabi-v7a'/abiFilters 'x86_64'/" app/build.gradle
-          sed -i "s/abiFilters 'arm64-v8a' *, *'armeabi-v7a'/abiFilters 'x86_64'/" Bcore/build.gradle
-          grep -n abiFilters app/build.gradle Bcore/build.gradle
-          mkdir -p Bcore/src/main/cpp/Dobby/x86_64 app/src/debug
-          cp "$GITHUB_WORKSPACE/Bcore/src/main/cpp/Dobby/x86_64/libdobby.a" Bcore/src/main/cpp/Dobby/x86_64/
-          cp -r "$GITHUB_WORKSPACE/app/src/debug/." app/src/debug/
-          chmod +x gradlew
-          ./gradlew --no-daemon :app:assembleDebug
-          cp app/build/outputs/apk/debug/MultiClone-*-debug.apk "$GITHUB_WORKSPACE/apks/host-old.apk"
-          unzip -l "$GITHUB_WORKSPACE/apks/host-old.apk" | grep '\.so$'
+          # Same engine/app code as those releases, built for x86_64 with this job's debug key so
+          # the current debug build installs over them. Only the debug-only SmokeActivity is replaced
+          # with the current one. 0.1.1 = last working release, 0.2.0 = the broken one users have.
+          for TAG in v0.1.1 v0.2.0; do
+            git fetch -q --depth=1 origin tag $TAG
+            D="$RUNNER_TEMP/old-$TAG"
+            git worktree add -q "$D" $TAG
+            ( cd "$D"
+              sed -i "s/abiFilters 'arm64-v8a', *'armeabi-v7a'/abiFilters 'x86_64'/" app/build.gradle
+              sed -i "s/abiFilters 'arm64-v8a' *, *'armeabi-v7a'/abiFilters 'x86_64'/" Bcore/build.gradle
+              grep -n abiFilters app/build.gradle Bcore/build.gradle
+              mkdir -p Bcore/src/main/cpp/Dobby/x86_64 app/src/debug
+              cp "$GITHUB_WORKSPACE/Bcore/src/main/cpp/Dobby/x86_64/libdobby.a" Bcore/src/main/cpp/Dobby/x86_64/
+              rm -rf app/src/debug && cp -r "$GITHUB_WORKSPACE/app/src/debug" app/src/debug
+              chmod +x gradlew
+              ./gradlew --no-daemon :app:assembleDebug
+              cp app/build/outputs/apk/debug/MultiClone-*-debug.apk "$GITHUB_WORKSPACE/apks/host-$TAG.apk" )
+          done
+          ls -l apks
       - uses: actions/upload-artifact@v4
         with:
           name: apks-x86_64

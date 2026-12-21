@@ -1,5 +1,6 @@
 package top.niunaijun.blackbox.core.system.pm;
 
+import top.niunaijun.blackbox.utils.CanonicalPaths;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.DataInputStream;
@@ -164,7 +165,7 @@ public final class UninstallTransactionManager {
                     return file.delete() && !exists(file);
                 }
                 File absolute = file.getAbsoluteFile();
-                if (!absolute.equals(absolute.getCanonicalFile())) {
+                if (!CanonicalPaths.isCanonical(absolute)) {
                     return file.delete();
                 }
             } catch (IOException error) {
@@ -314,7 +315,7 @@ public final class UninstallTransactionManager {
 
         private void validateDirectoryPath() throws IOException {
             File absolute = directory.getAbsoluteFile();
-            if (!absolute.equals(absolute.getCanonicalFile())) {
+            if (!CanonicalPaths.isCanonical(absolute)) {
                 throw new IOException("Unsafe uninstall journal directory: " + directory);
             }
         }
