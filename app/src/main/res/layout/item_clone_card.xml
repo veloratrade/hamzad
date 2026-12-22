@@ -45,6 +45,18 @@
         android:layout_marginRight="12dp"
         android:scaleType="fitCenter" />
 
+    <!-- «سنجاق»: shown on pinned copies, on the corner of the app icon -->
+    <ImageView
+        android:id="@+id/pin"
+        android:layout_width="18dp"
+        android:layout_height="18dp"
+        android:layout_gravity="right|top"
+        android:layout_marginTop="4dp"
+        android:layout_marginRight="4dp"
+        android:contentDescription="@string/pinned"
+        android:src="@drawable/hz_ic_pin"
+        android:visibility="gone" />
+
     <TextView
         android:id="@+id/title"
         style="@style/HzText.Bold"

@@ -81,7 +81,7 @@ class StatsActivity : HzScreen() {
                     getString(R.string.stats_launch_count, PersianDigits.toPersian(LaunchLog.count(this, c)))
                 val size = text(getString(R.string.measuring), 13f, color = dim)
                 sizeViews[c] = size
-                row(p, appIcon(c.packageName), c.displayName, sub, trailing = size) { CloneCardAdapter.openDetail(this, c) }
+                row(p, CloneLook.badgedIcon(this, c, 40), c.displayName, sub, trailing = size) { CloneCardAdapter.openDetail(this, c) }
             }
             note(getString(R.string.stats_note))
             Thread({
@@ -116,7 +116,7 @@ class CleanupActivity : HzScreen() {
                 val p = panel(10)
                 val size = text(getString(R.string.measuring), 13f, color = dim)
                 sizeViews[c] = size
-                row(p, appIcon(c.packageName), c.displayName)
+                row(p, CloneLook.badgedIcon(this, c, 40), c.displayName)
                 p.addView(size)
                 val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                 actions.addView(pill(getString(R.string.cleanup_clear)) { confirm(getString(R.string.cleanup_confirm, c.displayName)) { clear(listOf(c)) } })

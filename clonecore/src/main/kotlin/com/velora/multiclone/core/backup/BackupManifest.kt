@@ -46,6 +46,10 @@ data class BackupManifest(
         val softKeys: Int = 0,
         /** The copy's own AccountManager accounts in the backup (they come back signed in). */
         val accounts: Boolean = false,
+        /** Its accent color («رنگ نسخه», ARGB) when it had one (0.2.11, PR #9 identity). */
+        val color: Int? = null,
+        /** Its pin sequence («سنجاق») when it was pinned; lower = pinned earlier (0.2.11). */
+        val pinSeq: Long? = null,
     ) {
         val key: String get() = BackupArchive.cloneKey(packageName, slot)
     }
@@ -78,6 +82,8 @@ data class BackupManifest(
                     if (it.fullRestore) put("fullRestore", true)
                     if (it.softKeys > 0) put("softKeys", it.softKeys)
                     if (it.accounts) put("accounts", true)
+                    it.color?.let { c -> put("color", c) }
+                    it.pinSeq?.let { p -> put("pin", p) }
                 }
             },
         )
@@ -133,6 +139,8 @@ data class BackupManifest(
                     fullRestore = c["fullRestore"] == true,
                     softKeys = c.int("softKeys") ?: 0,
                     accounts = c["accounts"] == true,
+                    color = c.int("color"),
+                    pinSeq = c.long("pin"),
                 )
             }
             return BackupManifest(
