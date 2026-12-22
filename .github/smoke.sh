@@ -196,12 +196,20 @@ run_phase() {
   done
   sleep 3
   timeout 30 adb shell screencap -p /sdcard/s.png && timeout 30 adb pull /sdcard/s.png $OUT/$name-screen.png >/dev/null
-  timeout 90 adb logcat -d -v threadtime > $OUT/$name-logcat.txt 2> $OUT/$name-logcat-err.txt
-  local lcrc=$?
-  # 0.2.9 diagnostics (run 51003465992, API 35 killbg/fresh: empty process list while the copy
-  # had logged its pid): keep the whole ps output, its exit code and stderr. Info only.
-  timeout 30 adb shell ps -A -o USER,PID,NAME > $OUT/$name-ps-all.txt 2> $OUT/$name-ps-err.txt
-  local psrc=$?
+  # 0.2.9: the emulator's adb transport can drop for a moment (run 51012101812, API 35 killbg and
+  # clean: `adb logcat -d` rc=255 cut at a 4 KiB boundary, `adb shell ps` rc=1 "adb: device
+  # offline", while the copy had logged its pid; runs 51003465992 killbg/fresh the same). Then the
+  # phase judged an empty process list. On an adb failure: wait for the device and take both again
+  # (once). The verdict is unchanged: the copy's pid must still be a live host-user process.
+  local lcrc psrc try
+  for try in 1 2; do
+    timeout 90 adb logcat -d -v threadtime > $OUT/$name-logcat.txt 2> $OUT/$name-logcat-err.txt
+    lcrc=$?
+    timeout 30 adb shell ps -A -o USER,PID,NAME > $OUT/$name-ps-all.txt 2> $OUT/$name-ps-err.txt
+    psrc=$?
+    [ $lcrc = 0 ] && [ $psrc = 0 ] && break
+    [ $try = 1 ] && { echo "(diag: adb failed: logcat rc=$lcrc ps rc=$psrc [$(tr -d '\r' < $OUT/$name-ps-err.txt | tr '\n' ' ' | cut -c1-120)]; waiting for the device, dumping again)"; timeout 120 adb wait-for-device; sleep 3; }
+  done
   grep -i velora $OUT/$name-ps-all.txt > $OUT/$name-ps.txt || true
   echo "---- MCSMOKE"; grep MCSMOKE $OUT/$name-logcat.txt | sed 's/^.*MCSMOKE *: //' || true
   echo "---- FATAL / engine errors"
