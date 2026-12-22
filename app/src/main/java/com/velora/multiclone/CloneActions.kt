@@ -141,6 +141,22 @@ object CloneActions {
         shown.window?.decorView?.layoutDirection = View.LAYOUT_DIRECTION_RTL
     }
 
+    /**
+     * «سنجاق» / «برداشتن سنجاق»: pinned copies come first on the home list and in the dynamic
+     * shortcuts. Presentation store only. [done] gets whether the copy is pinned now.
+     */
+    fun togglePin(activity: Activity, clone: Clone, done: (Boolean) -> Unit) {
+        val app = activity.applicationContext
+        val pin = !CloneLook.isPinned(clone)
+        if (CloneLook.setPinned(clone, pin)) {
+            Toast.makeText(app, app.getString(if (pin) R.string.pin_done else R.string.unpin_done, clone.displayName), Toast.LENGTH_SHORT).show()
+            Shortcuts.refreshDynamicAsync(app)
+        } else {
+            Toast.makeText(app, R.string.pin_failed, Toast.LENGTH_LONG).show()
+        }
+        done(CloneLook.isPinned(clone))
+    }
+
     /** «حذف» with the 0.2.3 confirmation. [done] gets whether the copy was deleted. */
     fun confirmDelete(activity: Activity, clone: Clone, started: () -> Unit = {}, done: (Boolean) -> Unit) {
         AlertDialog.Builder(activity)

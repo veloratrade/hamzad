@@ -27,13 +27,15 @@ class CloneCardAdapter(
     private var items: List<CloneInfo> = emptyList()
 
     fun submit(newItems: List<CloneInfo>) {
-        items = newItems
+        // «سنجاق»: pinned copies first, in pin order
+        items = CloneLook.ordered(newItems)
         notifyDataSetChanged()
     }
 
     inner class Holder(v: View) : RecyclerView.ViewHolder(v) {
         val icon: ImageView = v.findViewById(R.id.icon)
         val title: TextView = v.findViewById(R.id.title)
+        val pin: View = v.findViewById(R.id.pin)
         val more: View = v.findViewById(R.id.more)
         val statusText: TextView = v.findViewById(R.id.status_text)
         val statusDot: View = v.findViewById(R.id.status_dot)
@@ -68,7 +70,9 @@ class CloneCardAdapter(
         h.itemView.setOnClickListener { openDetail(activity, clone) }
         h.manage.setOnClickListener { openDetail(activity, clone) }
         h.run.setOnClickListener { CloneActions.launch(activity, clone) }
-        h.itemView.setOnLongClickListener { CloneActions.rename(activity, clone) { changed() }; true }
+        h.pin.visibility = if (CloneLook.isPinned(clone)) View.VISIBLE else View.GONE
+        // long-press = the copy's menu («سنجاق», «تغییر نام», «میانبر», «حذف»)
+        h.itemView.setOnLongClickListener { showMenu(h.more, clone); true }
         h.more.setOnClickListener { showMenu(it, clone) }
     }
 
@@ -79,6 +83,10 @@ class CloneCardAdapter(
         val popup = PopupWindow(content, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, true)
         popup.elevation = HzGold.dp(8f)
         popup.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        content.findViewById<TextView>(R.id.menu_pin).apply {
+            setText(if (CloneLook.isPinned(clone)) R.string.unpin else R.string.pin)
+            setOnClickListener { popup.dismiss(); CloneActions.togglePin(activity, clone) { changed() } }
+        }
         content.findViewById<View>(R.id.menu_rename).setOnClickListener {
             popup.dismiss(); CloneActions.rename(activity, clone) { changed() }
         }

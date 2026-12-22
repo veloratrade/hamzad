@@ -90,6 +90,14 @@ https://github.com/Black00Z/Blacks-BlackBox
     <string name="detail_rename">تغییر نام نسخه</string>
     <!-- clone identity (clone switching, phase 1) -->
     <string name="detail_color">رنگ نسخه</string>
+    <string name="pin">سنجاق</string>
+    <string name="unpin">برداشتن سنجاق</string>
+    <string name="pinned">سنجاق‌شده</string>
+    <string name="pin_detail">سنجاق به بالای فهرست</string>
+    <string name="unpin_detail">برداشتن سنجاق (سنجاق‌شده)</string>
+    <string name="pin_done">«%1$s» سنجاق شد.</string>
+    <string name="unpin_done">سنجاق «%1$s» برداشته شد.</string>
+    <string name="pin_failed">سنجاق ذخیره نشد.</string>
     <string name="color_title">رنگ «%1$s»</string>
     <string name="color_saved">رنگ «%1$s» عوض شد.</string>
     <string name="color_failed">رنگ ذخیره نشد.</string>

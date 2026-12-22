@@ -64,9 +64,13 @@ class CopyDetailActivity : AppCompatActivity() {
         }
         bindName()
         bindColor()
+        bindPin()
 
         findViewById<View>(R.id.detail_name_row).setOnClickListener {
             clone?.let { c -> CloneActions.rename(this, c) { renamed -> if (renamed != null) { clone = renamed; bindName() } } }
+        }
+        findViewById<View>(R.id.detail_pin_row).setOnClickListener {
+            clone?.let { c -> CloneActions.togglePin(this, c) { bindPin() } }
         }
         findViewById<View>(R.id.detail_color_row).setOnClickListener {
             clone?.let { c -> CloneActions.pickColor(this, c) { bindColor() } }
@@ -97,6 +101,14 @@ class CopyDetailActivity : AppCompatActivity() {
 
     private fun bindName() {
         name.text = clone?.displayName ?: ""
+    }
+
+    /** «سنجاق» row: pin or unpin, the icon dimmed when not pinned. */
+    private fun bindPin() {
+        val c = clone ?: return
+        val pinned = CloneLook.isPinned(c)
+        findViewById<TextView>(R.id.detail_pin_text).setText(if (pinned) R.string.unpin_detail else R.string.pin_detail)
+        findViewById<View>(R.id.detail_pin_icon).alpha = if (pinned) 1f else 0.45f
     }
 
     /** Clone identity: the number badge and the «رنگ نسخه» swatch in the copy's accent color. */

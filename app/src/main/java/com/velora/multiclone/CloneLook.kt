@@ -7,6 +7,7 @@ import android.graphics.drawable.Drawable
 import android.util.LruCache
 import com.velora.multiclone.core.Clone
 import com.velora.multiclone.core.CloneIdentity
+import com.velora.multiclone.core.PinOrder
 import top.niunaijun.blackbox.core.CloneStyles
 import top.niunaijun.blackbox.utils.CloneBadge
 
@@ -19,6 +20,7 @@ import top.niunaijun.blackbox.utils.CloneBadge
  */
 object CloneLook {
     @Volatile private var cache: Map<String, Int>? = null
+    @Volatile private var pinCache: Map<String, Long>? = null
     private val icons = LruCache<String, Bitmap>(48)
 
     private fun key(c: Clone) = CloneIdentity.key(c.packageName, c.slot)
@@ -53,13 +55,38 @@ object CloneLook {
         ok
     }
 
-    /** A new copy in a slot an earlier copy used starts with a fresh color (presentation only). */
+    /** A new copy in a slot an earlier copy used starts fresh: new color, not pinned (presentation only). */
     fun resetFor(packageName: String, slot: Int) {
         synchronized(this) {
             runCatching { CloneStyles.reset(packageName, slot) }
             cache = null
+            pinCache = null
         }
     }
+
+    // ---- «سنجاق» (pin) ----
+
+    /** Pinned copies: key to pin sequence (lower = pinned earlier). */
+    fun pins(): Map<String, Long> =
+        pinCache ?: runCatching { CloneStyles.pins() }.getOrDefault(emptyMap()).also { pinCache = it }
+
+    fun isPinned(clone: Clone): Boolean = key(clone) in pins()
+
+    /** Pins (after every pinned copy) or unpins [clone]. Returns false when it could not be saved. */
+    fun setPinned(clone: Clone, pinned: Boolean): Boolean = synchronized(this) {
+        val ok = runCatching {
+            val seq = if (pinned) PinOrder.nextSeq(CloneStyles.pins()) else null
+            CloneStyles.setPin(clone.packageName, clone.slot, seq)
+        }.getOrDefault(false)
+        pinCache = null
+        ok
+    }
+
+    /** [infos] with the pinned copies first (pin order), the rest in their order. */
+    fun ordered(infos: List<CloneInfo>): List<CloneInfo> = PinOrder.order(infos, pins()) { key(it.clone) }
+
+    /** Keys of the pinned copies in pin order. */
+    fun pinnedKeys(): List<String> = PinOrder.pinnedKeys(pins())
 
     /** The copy's app icon with its number in its color, [sizePx] square; null if no icon. */
     fun badgedBitmap(context: Context, clone: Clone, sizePx: Int): Bitmap? {

@@ -68,7 +68,8 @@ object Shortcuts {
     }
 
     /**
-     * Dynamic shortcuts = the most-used copies of [clones] ([ShortcutRanking.top] over [LaunchLog]),
+     * Dynamic shortcuts = the pinned copies first, then the most-used copies of [clones]
+     * ([ShortcutRanking.top] over [LaunchLog]),
      * at most 4 and never more than the launcher allows. Copies not in [clones] (deleted) drop
      * out. Call off the UI thread (draws icons); never throws.
      */
@@ -79,7 +80,7 @@ object Shortcuts {
                 ShortcutRanking.Usage(CloneIdentity.key(it.packageName, it.slot), LaunchLog.count(context, it), LaunchLog.last(context, it) ?: 0L)
             }
             val max = ShortcutManagerCompat.getMaxShortcutCountPerActivity(context).let { if (it <= 0) ShortcutRanking.MAX else it }
-            val top = ShortcutRanking.top(usages, max).mapNotNull { byKey[it] }
+            val top = ShortcutRanking.top(usages, max, CloneLook.pinnedKeys()).mapNotNull { byKey[it] }
             val infos = top.mapIndexed { i, c -> info(context, c, rank = i) }
             ShortcutManagerCompat.setDynamicShortcuts(context, infos)
         }.onFailure { CrashLog.record("Shortcuts.refreshDynamic", it) }
