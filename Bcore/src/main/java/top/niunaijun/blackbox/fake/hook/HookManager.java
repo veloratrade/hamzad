@@ -252,6 +252,14 @@ public class HookManager {
             if (BuildCompat.isL()) {
                 addInjector(new IJobServiceProxy());
             }
+
+            // 0.2.9: clipboard calls name the host package (copy crashed: "Package ... does not
+            // belong to <host uid>"), and each copy gets its own Android Keystore aliases
+            // (keystore2, Android 12+; a copy's key was deleted by another copy).
+            addInjector(new top.niunaijun.blackbox.fake.service.IClipboardProxy());
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                addInjector(new top.niunaijun.blackbox.fake.service.IKeystoreServiceProxy());
+            }
         }
         injectAll();
     }
