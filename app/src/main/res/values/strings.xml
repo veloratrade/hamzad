@@ -83,6 +83,18 @@ https://github.com/Black00Z/Blacks-BlackBox
     <string name="detail_settings">تنظیمات نسخه</string>
     <string name="detail_google">سرویس‌های گوگل</string>
     <string name="detail_notifications">اعلان‌ها</string>
+    <string name="detail_full_restore">بازگردانی کامل حساب</string>
+    <string name="detail_full_restore_desc">کلیدهای رمزنگاری این نسخه به‌جای سخت‌افزار گوشی، به‌صورت نرم‌افزاری نگه داشته و رمزشده در پشتیبان گذاشته می‌شوند تا بعد از نصب دوباره و بازیابی، برنامه با همان حساب وارد بماند. برنامه‌هایی که تأیید سخت‌افزاری کلید می‌خواهند (مثل بانک‌ها) ممکن است کار نکنند.</string>
+    <string name="full_restore_confirm_title">بازگردانی کامل حساب روشن شود؟</string>
+    <string name="full_restore_confirm_message">از این به بعد کلیدهای تازه‌ی «%1$s» به‌صورت نرم‌افزاری ساخته می‌شوند و همراه پشتیبان (رمزشده با حساب گوگل یا رمز پشتیبان شما) ذخیره می‌شوند.
+
+• حفاظت سخت‌افزاری این کلیدها را ندارید؛ هر کس به پشتیبان و رمز آن دسترسی داشته باشد می‌تواند حساب را بازگرداند.
+• برنامه‌هایی که تأیید سخت‌افزاری کلید می‌خواهند (بانک‌ها و برنامه‌های پرداخت) ممکن است کار نکنند.
+• کلیدهای قبلی در سخت‌افزار می‌مانند و کار می‌کنند ولی قابل انتقال نیستند؛ اگر این نسخه از قبل وارد حسابی شده، یک بار خروج و ورود دوباره لازم است تا بازگردانی کامل شود.</string>
+    <string name="full_restore_turn_on">روشن کن</string>
+    <string name="full_restore_on">بازگردانی کامل حساب برای «%1$s» روشن شد.</string>
+    <string name="full_restore_off">بازگردانی کامل حساب خاموش شد؛ کلیدهایی که تا حالا نگه داشته شده‌اند پاک نمی‌شوند و کار می‌کنند.</string>
+    <string name="full_restore_failed">تنظیم ذخیره نشد.</string>
     <string name="detail_shortcut">میانبر روی صفحهٔ اصلی</string>
     <string name="detail_storage">فضای مصرفی: %1$s</string>
     <string name="detail_storage_loading">فضای مصرفی: …</string>

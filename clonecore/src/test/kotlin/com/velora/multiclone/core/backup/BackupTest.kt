@@ -359,4 +359,64 @@ class BackupTest {
         val replace = BackupPlanner.steps(plan, existing, BackupPlanner.ConflictChoice.REPLACE)
         assertEquals(0 to true, replace[0].targetSlot to replace[0].replace)
     }
+
+    // ---- full restore: software keystore blobs (format 2) ----
+
+    @Test
+    fun keysBlobRoundTripThroughKeyEnvelopeAndEncryption() {
+        val src = tmp()
+        val data = File(src, "data")
+        write(File(data, "files/session.bin"), "ciphertext")
+        val softKeys = ByteArray(3000) { (it * 7).toByte() }
+        val entry = BackupManifest.Entry("com.hark.android", 1, "Hark", fullRestore = true, softKeys = 2)
+        val source = BackupArchive.Source(entry, mapOf(BackupArchive.PART_DATA to data), mapOf(BackupArchive.KEYS_FILE to softKeys))
+        val st = BackupArchive.scan(source)
+        val m = manifest(listOf(entry.copy(files = st.files, bytes = st.bytes)))
+            .copy(formatVersion = BackupManifest.versionFor(hasKeys = true))
+        assertEquals(2, m.formatVersion)
+
+        // the account key as a new phone gets it: from the key file in Drive, behind the passphrase
+        val key = BackupCrypto.newKey()
+        val env = KeyEnvelope.parse(KeyEnvelope.withPassphrase(key, "pw".toCharArray(), iterations = 1000).toJson())
+        val enc = ByteArrayOutputStream()
+        BackupCrypto.encrypt(enc, BackupCrypto.KeySpec.Account(key), 1024).use { BackupArchive.write(it, m, listOf(source)) }
+        // the key list never appears in the clear in the backup file
+        assertFalse(String(enc.toByteArray(), Charsets.ISO_8859_1).contains("softkeys"))
+
+        val opened = env.open("pw".toCharArray())
+        val dst = tmp()
+        val blobs = HashMap<String, ByteArray>()
+        val (m2, written) = BackupCrypto.decrypt(ByteArrayInputStream(enc.toByteArray())) { BackupCrypto.KeySpec.Account(opened) }
+            .use { input ->
+                BackupArchive.extract(input, { _, part -> File(dst, part) }, onBlob = { k, name, bytes -> blobs["$k/$name"] = bytes })
+            }
+        assertEquals(m, m2)
+        assertTrue(m2.clones[0].fullRestore)
+        assertEquals(2, m2.clones[0].softKeys)
+        assertEquals(1L, written[entry.key])
+        assertArrayEquals(softKeys, blobs["com.hark.android@1/softkeys.bin"])
+        assertFalse("keys are never written as a file", File(dst, "keys").exists())
+        assertEquals("ciphertext", File(dst, "data/files/session.bin").readText())
+    }
+
+    @Test
+    fun backupsWithoutKeysStayFormat1AndOldEntriesParse() {
+        assertEquals(1, BackupManifest.versionFor(hasKeys = false))
+        val m = manifest(listOf(BackupManifest.Entry("com.a.b", 0, "A"))).copy(formatVersion = 1)
+        assertFalse(m.toJson().contains("fullRestore"))
+        val p = BackupManifest.parse(m.toJson())
+        assertFalse(p.clones[0].fullRestore)
+        assertEquals(0, p.clones[0].softKeys)
+        assertEquals(
+            BackupArchive.EntryName("com.a.b@0", "keys", "softkeys.bin", false),
+            BackupArchive.parseEntryName("clones/com.a.b@0/keys/softkeys.bin"),
+        )
+        for (bad in listOf("clones/com.a.b@0/keys/a/b", "clones/com.a.b@0/keys/x/")) {
+            try {
+                BackupArchive.parseEntryName(bad); fail("accepted $bad")
+            } catch (e: BackupArchive.BadArchive) {
+                // expected
+            }
+        }
+    }
 }

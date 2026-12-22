@@ -21,7 +21,13 @@ import java.util.zip.ZipOutputStream
  * clones/<package>@<slot>/data/...   <- blackbox/data/user/<slot>/<package>
  * clones/<package>@<slot>/de/...     <- blackbox/data/user_de/<slot>/<package>
  * clones/<package>@<slot>/ext/...    <- <external files>/blackbox/storage/emulated/<slot>/Android/data/<package>
+ * clones/<package>@<slot>/keys/softkeys.bin  <- the copy's software keystore (full restore), see below
  * ```
+ *
+ * "keys" (format 2): with «بازگردانی کامل حساب» on, a copy's keys live in Hamzad's software
+ * keystore; its key list is put here in plain form (the archive itself is encrypted with the
+ * account's backup key, BackupCrypto) and handed back to the caller on extract, never written
+ * as a file: the caller re-encrypts it for the new install before the copy starts.
  *
  * Left out: caches, code_cache, lib (a link to the app's own libraries), no_backup (Android's
  * "do not back up" folder: device-bound ids) and anything that is not a regular file or
@@ -33,7 +39,12 @@ object BackupArchive {
     const val PART_DATA = "data"
     const val PART_DE = "de"
     const val PART_EXT = "ext"
+    /** In-memory blobs (software keystore), not a folder. */
+    const val PART_KEYS = "keys"
+    const val KEYS_FILE = "softkeys.bin"
     val PARTS = listOf(PART_DATA, PART_DE, PART_EXT)
+    private val ALL_PARTS = PARTS + PART_KEYS
+    private const val MAX_BLOB = 16 shl 20
     private const val CLONES = "clones/"
     private val EXCLUDED_TOP = mapOf(
         PART_DATA to setOf("cache", "code_cache", "lib", "no_backup"),
@@ -46,8 +57,11 @@ object BackupArchive {
 
     fun isSafePackage(name: String) = name.length <= 255 && PACKAGE.matches(name)
 
-    /** One copy to back up: its manifest entry (without counts) and its folders by part. */
-    class Source(val entry: BackupManifest.Entry, val parts: Map<String, File>)
+    /**
+     * One copy to back up: its manifest entry (without counts), its folders by part, and its
+     * in-memory blobs (name -> bytes, part "keys").
+     */
+    class Source(val entry: BackupManifest.Entry, val parts: Map<String, File>, val blobs: Map<String, ByteArray> = emptyMap())
 
     data class Stats(val files: Long, val bytes: Long)
 
@@ -132,6 +146,12 @@ object BackupArchive {
                     zip.closeEntry()
                 }
             }
+            for ((name, bytes) in s.blobs.toSortedMap()) {
+                if (isCancelled()) throw InterruptedException("cancelled")
+                zip.putNextEntry(ZipEntry("$base$PART_KEYS/$name"))
+                zip.write(bytes)
+                zip.closeEntry()
+            }
         }
         zip.finish()
         zip.flush()
@@ -155,7 +175,8 @@ object BackupArchive {
         val slot = key.substringAfterLast('@', "").toIntOrNull()
         if (!isSafePackage(pkg) || slot == null || slot < 0) throw BadArchive("bad clone folder $key")
         val part = segs[1]
-        if (part !in PARTS) throw BadArchive("unknown part $part")
+        if (part !in ALL_PARTS) throw BadArchive("unknown part $part")
+        if (part == PART_KEYS && (isDir || segs.size != 3)) throw BadArchive("bad keys entry $name")
         return EntryName(key, part, segs.drop(2).joinToString("/"), isDir)
     }
 
@@ -189,6 +210,7 @@ object BackupArchive {
         input: InputStream,
         target: (cloneKey: String, part: String) -> File?,
         onBytes: (Long) -> Unit = {},
+        onBlob: (cloneKey: String, name: String, bytes: ByteArray) -> Unit = { _, _, _ -> },
     ): Pair<BackupManifest, Map<String, Long>> {
         val zip = ZipInputStream(input)
         val first = zip.nextEntry ?: throw BadArchive("empty archive")
@@ -202,6 +224,17 @@ object BackupArchive {
             val e = zip.nextEntry ?: break
             val n = parseEntryName(e.name)
             if (n.cloneKey !in known) throw BadArchive("entry for a copy not in the manifest: ${n.cloneKey}")
+            if (n.part == PART_KEYS) {
+                val out = java.io.ByteArrayOutputStream()
+                while (true) {
+                    val c = zip.read(buf)
+                    if (c < 0) break
+                    out.write(buf, 0, c)
+                    if (out.size() > MAX_BLOB) throw BadArchive("keys entry too large")
+                }
+                onBlob(n.cloneKey, n.relPath, out.toByteArray())
+                continue
+            }
             val root = target(n.cloneKey, n.part) ?: continue
             val dest = File(root, n.relPath)
             val rootPath = root.canonicalPath + File.separator
