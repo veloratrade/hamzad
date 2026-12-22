@@ -14,6 +14,8 @@ import top.niunaijun.blackbox.app.BActivityThread;
 import top.niunaijun.blackbox.fake.hook.BinderInvocationStub;
 import top.niunaijun.blackbox.fake.hook.MethodHook;
 import top.niunaijun.blackbox.fake.hook.ProxyMethod;
+import top.niunaijun.blackbox.utils.Slog;
+import top.niunaijun.blackbox.utils.UserQueryFallback;
 
 
 public class IUserManagerProxy extends BinderInvocationStub {
@@ -88,6 +90,23 @@ public class IUserManagerProxy extends BinderInvocationStub {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             return new ArrayList<>();
+        }
+    }
+
+    /** 0.2.11: see {@link UserQueryFallback} (Play services in a copy, "query user" refusal). */
+    @ProxyMethod("getUserInfo")
+    public static class GetUserInfo extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            try {
+                return method.invoke(who, args);
+            } catch (java.lang.reflect.InvocationTargetException e) {
+                Throwable cause = e.getCause() != null ? e.getCause() : e;
+                if (!UserQueryFallback.isQueryUsersRefusal(cause)) throw cause;
+                int id = UserQueryFallback.requestedUser(args, 0);
+                Slog.w("IUserManagerProxy", "getUserInfo(" + id + ") refused to the copy; local stand-in");
+                return BRUserInfo.get()._new(id, "Owner", UserQueryFallback.flags(android.os.Build.VERSION.SDK_INT));
+            }
         }
     }
 }
