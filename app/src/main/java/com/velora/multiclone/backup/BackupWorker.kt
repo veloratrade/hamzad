@@ -19,7 +19,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * «پشتیبان‌گیری خودکار» (0.2.10, BackupSchedule): every 12 hours and once shortly after copies
- * are added, on Wi-Fi (unmetered), to the signed-in account's Drive appDataFolder. Before 0.2.10
+ * are added, on any network (Wi-Fi or mobile data, owner 2026-12-22), to the signed-in account's Drive appDataFolder. Before 0.2.10
  * once a day while charging and idle. Copies are not closed (the user may be using one);
  * a phone with no copies makes no backup, so a fresh install never buries the real backup.
  */

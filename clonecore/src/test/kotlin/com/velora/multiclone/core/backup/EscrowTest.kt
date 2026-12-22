@@ -85,7 +85,7 @@ class EscrowTest {
     @Test
     fun sourceOrderTable() {
         val ring = Keyring.new()
-        val code = "ABCD".toCharArray()
+        val code = RecoveryCode.generate().toCharArray()
         val bs = SecureEnvelope.create(ring, blockStore = true, recoveryCode = null)
         val bsE = SecureEnvelope.create(ring, blockStore = true, recoveryCode = null, escrow = true)
         val codeOnly = SecureEnvelope.create(ring, blockStore = false, recoveryCode = code, params = fast)

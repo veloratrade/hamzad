@@ -21,7 +21,7 @@
     <string name="backup_last_never">هنوز پشتیبانی گرفته نشده.</string>
     <string name="backup_last">آخرین پشتیبان: %1$s</string>
     <string name="backup_last_error">آخرین تلاش انجام نشد: %1$s</string>
-    <string name="backup_auto">پشتیبان‌گیری خودکار هر ۱۲ ساعت و بعد از افزودن نسخه (با وای‌فای)</string>
+    <string name="backup_auto">پشتیبان‌گیری خودکار هر ۱۲ ساعت و بعد از افزودن نسخه (وای‌فای یا داده‌ی همراه)</string>
     <string name="backup_now">الان پشتیبان بگیر</string>
     <string name="backup_restore">انتخاب پشتیبان از گوگل درایو (با گزینه‌ها)</string>
     <string name="backup_passphrase">رمز اضافه برای پشتیبان‌ها (اختیاری)</string>

@@ -23,11 +23,32 @@ class BackupScheduleTest {
     }
 
     @Test
+    fun networkTable() {
+        // owner 2026-12-22: Wi-Fi AND mobile data. constraint name, expected value
+        val rows = listOf(
+            "unmeteredNetwork (Wi-Fi only)" to false,
+            "charging" to false,
+            "deviceIdle" to false,
+            "storageNotLow" to true,
+            "batteryNotLow" to true,
+        )
+        val c = BackupSchedule.constraints
+        val actual = mapOf(
+            "unmeteredNetwork (Wi-Fi only)" to c.unmeteredNetwork,
+            "charging" to c.charging,
+            "deviceIdle" to c.deviceIdle,
+            "storageNotLow" to c.storageNotLow,
+            "batteryNotLow" to c.batteryNotLow,
+        )
+        for ((name, expected) in rows) assertEquals(name, expected, actual[name])
+    }
+
+    @Test
     fun twiceADayNotOnlyWhenChargingAndIdle() {
         assertEquals(12L, BackupSchedule.PERIOD_HOURS)
         assertFalse(BackupSchedule.constraints.charging)
         assertFalse(BackupSchedule.constraints.deviceIdle)
-        assertTrue(BackupSchedule.constraints.unmeteredNetwork)
+        assertFalse(BackupSchedule.constraints.unmeteredNetwork)
         assertTrue(BackupSchedule.constraints.storageNotLow)
     }
 }
