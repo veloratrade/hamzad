@@ -61,10 +61,31 @@ jobs:
           print(f"TOTAL: {total} tests, {fail} failed")
           PY
 
+      # 0.2.8: the logo-design skill's preview sheet of the v2 logo (branding/v2/preview-sheet.html)
+      # rendered to PNG. Information only, never a gate.
+      - name: Logo preview sheet (info)
+        if: always()
+        run: |
+          mkdir -p logo-sheet
+          CH=$(command -v google-chrome || command -v chromium || command -v chromium-browser || true)
+          if [ -n "$CH" ]; then
+            "$CH" --headless=new --no-sandbox --disable-gpu --hide-scrollbars --window-size=1400,7000 \
+              --screenshot="$GITHUB_WORKSPACE/logo-sheet/logo-preview-sheet.png" "file://$GITHUB_WORKSPACE/branding/v2/preview-sheet.html" || true
+          fi
+          cp branding/v2/launcher-sheet-*.png logo-sheet/ 2>/dev/null || true
+          ls -l logo-sheet
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: logo-preview-sheet
+          path: logo-sheet
+          if-no-files-found: warn
+          retention-days: 30
+
   smoke-build:
     name: Smoke build (x86_64 debug + previous hosts)
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -100,20 +121,25 @@ jobs:
           cp app/build/outputs/apk/debug/MultiClone-*-debug.apk apks/host.apk
           cp smoketarget/build/outputs/apk/debug/smoketarget-debug.apk apks/probe.apk
           unzip -l apks/host.apk | grep '\.so$'
-      - name: Build previous hosts v0.1.1, v0.2.0, v0.2.1 (x86_64) for the upgrade test
+      - name: Build previous hosts v0.1.1, v0.2.0, v0.2.1, v0.2.2, 0.2.3 (x86_64) for the upgrade tests
         run: |
           # Same engine/app code as those releases, built for x86_64 with this job's debug key so
           # the current debug build installs over them. Only the debug-only SmokeActivity is replaced
           # with the current one. 0.1.1 = last working release, 0.2.0 = the broken one, 0.2.1 = the
-          # one on the owner's phone (lost its list after the app was in the background).
-          for TAG in v0.1.1 v0.2.0 v0.2.1; do
-            git fetch -q --depth=1 origin tag $TAG
-            D="$RUNNER_TEMP/old-$TAG"
-            git worktree add -q "$D" $TAG
+          # one on the owner's phone (lost its list after the app was in the background), 0.2.2 =
+          # last release, 0.2.3 = main ffdf1ba (installed over 0.2.2 on the owner's phone: copies
+          # no longer listed, GMS crashing in copies) -> gms smoke upgrade path 0.2.2 -> 0.2.3 -> current.
+          # 0.2.4i = 3f36732, the interim 0.2.4 the owner installed (copies came back, then broke again).
+          # 0.2.5i = 0b35649, the interim 0.2.5 (vc8) now on the owner's phone; 0.2.6 installs over it.
+          for SPEC in v0.1.1:v0.1.1 v0.2.0:v0.2.0 v0.2.1:v0.2.1 v0.2.2:v0.2.2 v0.2.3:ffdf1baac5828114311bf45b651cc8e93a55dba8 v0.2.4i:3f367328904284d050e31244c7175d411eea8a3b v0.2.5i:0b35649e8c1dfdd55680c8c9f22c7689d877e2fa; do
+            NAME=${SPEC%%:*}; REF=${SPEC#*:}
+            if [ "${REF#v}" != "$REF" ]; then git fetch -q --depth=1 origin tag $REF; else git fetch -q --depth=1 origin $REF; fi
+            D="$RUNNER_TEMP/old-$NAME"
+            git worktree add -q --detach "$D" $REF
             ( cd "$D"
               sed -i "s/abiFilters 'arm64-v8a', *'armeabi-v7a'/abiFilters 'x86_64'/" app/build.gradle
               sed -i "s/abiFilters 'arm64-v8a' *, *'armeabi-v7a'/abiFilters 'x86_64'/" Bcore/build.gradle
-              grep -n abiFilters app/build.gradle Bcore/build.gradle
+              grep -n "abiFilters" app/build.gradle Bcore/build.gradle || true
               mkdir -p Bcore/src/main/cpp/Dobby/x86_64 app/src/debug
               cp "$GITHUB_WORKSPACE/Bcore/src/main/cpp/Dobby/x86_64/libdobby.a" Bcore/src/main/cpp/Dobby/x86_64/
               rm -rf app/src/debug && cp -r "$GITHUB_WORKSPACE/app/src/debug" app/src/debug
@@ -121,13 +147,14 @@ jobs:
               # older hosts get only SmokeActivity.
               rm -f app/src/debug/java/com/velora/multiclone/RenameSmokeActivity.kt
               rm -f app/src/debug/java/com/velora/multiclone/ScreenSmokeActivity.kt
+              rm -f app/src/debug/java/com/velora/multiclone/ShareSinkActivity.kt
               printf '%s\n' '<?xml version="1.0" encoding="utf-8"?>' \
                 '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application>' \
                 '<activity android:name=".SmokeActivity" android:exported="true" android:theme="@style/Theme.MultiClone.Transparent" />' \
                 '</application></manifest>' > app/src/debug/AndroidManifest.xml
               chmod +x gradlew
               ./gradlew --no-daemon :app:assembleDebug -PmcAbis=x86_64
-              cp app/build/outputs/apk/debug/MultiClone-*-debug.apk "$GITHUB_WORKSPACE/apks/host-$TAG.apk" )
+              cp app/build/outputs/apk/debug/MultiClone-*-debug.apk "$GITHUB_WORKSPACE/apks/host-$NAME.apk" )
           done
           ls -l apks
       - uses: actions/upload-artifact@v4
@@ -187,8 +214,9 @@ jobs:
           name: smoke-api${{ matrix.api }}
           path: smoke-out
           retention-days: 14
-      # 0.2.4 UI: main screen (with the copy) and copy detail, before (0.2.1 host) and after
-      # (this build), plus side-by-side composites with design/mockups. Information only: this
+      # UI screenshots: main screen (with the copy) and copy detail, before (0.2.1 host) and after
+      # (this build), side by side with design/mockups (0.2.8: hamzad-home-v2.png), plus every
+      # screen reachable from the new home. Information only: this
       # step never decides the smoke result.
       - name: Screenshots side by side with the mockups
         if: always()
@@ -208,7 +236,7 @@ jobs:
     name: GMS smoke API ${{ matrix.api }} (Google Play image)
     needs: smoke-build
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 100
     strategy:
       fail-fast: false
       matrix:
@@ -272,8 +300,11 @@ jobs:
 
   release:
     name: Signed release APK (only after the emulator smoke passed)
-    # Owner rule: no APK leaves CI unless the emulator smoke passed on this exact commit.
+    # Owner rule: no APK leaves CI unless the unit tests and the emulator smoke passed on this
+    # exact commit. 0.2.8 (owner decision 2026-12-22): the GMS smoke (Google Play images) runs
+    # first and its result is reported, but it does not hold back the signed APK.
     needs: [test, smoke, gms-smoke]
+    if: ${{ always() && needs.test.result == 'success' && needs.smoke.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -299,6 +330,8 @@ jobs:
           MC_STORE_PASSWORD: ${{ secrets.MC_STORE_PASSWORD }}
           MC_KEY_ALIAS: ${{ secrets.MC_KEY_ALIAS }}
           MC_KEY_PASSWORD: ${{ secrets.MC_KEY_PASSWORD }}
+          # Optional override of the OAuth Web client ID (default: hamzadWebClientId in gradle.properties).
+          HAMZAD_WEB_CLIENT_ID: ${{ secrets.HAMZAD_WEB_CLIENT_ID }}
         run: ./gradlew --no-daemon --stacktrace :app:assembleRelease
 
       - name: Verify signature
@@ -306,7 +339,13 @@ jobs:
         run: |
           APK=$(ls app/build/outputs/apk/release/MultiClone-*.apk | head -1)
           BT=$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)
-          "$ANDROID_HOME/build-tools/$BT/apksigner" verify --verbose --print-certs "$APK"
+          "$ANDROID_HOME/build-tools/$BT/apksigner" verify --verbose --print-certs "$APK" | tee "$RUNNER_TEMP/certs.txt"
+          # Same release key as every earlier release (owner rule): otherwise the APK cannot be
+          # installed over the one on the phone without uninstalling it (= losing every copy).
+          WANT=89b0f117cb275fa7bb164f7b223b084f32bc5d1ba90b68fb9cdeaf9ad10318fb
+          GOT=$(grep -m1 "certificate SHA-256 digest" "$RUNNER_TEMP/certs.txt" | awk '{print $NF}')
+          echo "signer SHA-256: $GOT"
+          test "$GOT" = "$WANT" || { echo "signing certificate mismatch (want $WANT)"; exit 1; }
           "$ANDROID_HOME/build-tools/$BT/aapt2" dump badging "$APK" | grep -E "^package:|sdkVersion|native-code" || true
           ls -l "$APK"; sha256sum "$APK"
           echo "path=$APK" >> "$GITHUB_OUTPUT"

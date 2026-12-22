@@ -46,6 +46,20 @@ public class IConnectivityManagerProxy extends BinderInvocationStub {
         return false;
     }
 
+    /**
+     * 0.2.4: IConnectivityManager names its caller with (String callingPackageName,
+     * String callingAttributionTag) on listenForNetwork, requestNetwork,
+     * pendingRequestForNetwork, pendingListenForNetwork, getNetworkCapabilities, ... and the
+     * system checks the package against the calling (host) uid: "Package
+     * com.google.android.gms does not belong to 10490" crashed GMS in copies. Every call gets
+     * the host package and no tag before any hook below runs (HostIdentity).
+     */
+    @Override
+    public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+        top.niunaijun.blackbox.utils.HostIdentity.sanitizeCallingPackageCall(method, args);
+        return super.invoke(proxy, method, args);
+    }
+
     
     private static Object createNetworkInfo(int type, int subType, String typeName, String subTypeName) {
         try {

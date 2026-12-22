@@ -2,55 +2,92 @@ package com.velora.multiclone
 
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
-import android.util.TypedValue
 import android.view.Gravity
-import android.view.LayoutInflater
 import android.view.View
-import android.view.ViewGroup
 import android.widget.ImageView
-import android.widget.PopupWindow
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
-import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.drawerlayout.widget.DrawerLayout
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.velora.multiclone.core.Clone
+import com.velora.multiclone.core.AppEvent
 import com.velora.multiclone.core.ErrorReport
-import com.velora.multiclone.core.PersianDigits
+import com.velora.multiclone.core.HomeRules
 
 /**
- * Main screen (0.2.4, design/mockups/hamzad-ui.png): glass cards, one per copy. Tap a card =
- * copy detail; tap the app icon = «اجرا»; ⋮ = «تغییر نام» / «میانبر» / «حذف»; long-press =
- * «تغییر نام» (as in 0.2.3); ⚙ = the settings menu; gold «افزودن نسخه» = pick an app.
- * A list that could not be read shows the error + «تلاش دوباره», never "no copies".
+ * Home screen (0.2.8, design/mockups/hamzad-home-v2.png). Everything on it is real:
+ * - stats: launchable apps that can be copied, number of copies, storage used by all copies;
+ * - «ساخت کلون جدید» = pick an app; «کلون‌های من» = up to four copies, «مشاهده همه» = all;
+ * - card: «اجرا», «مدیریت» (copy detail), ⋮ («تغییر نام» / «میانبر» / «حذف»), long-press = rename;
+ * - tools: تنظیمات پیشرفته, آمار و گزارش‌ها, پاکسازی و مدیریت فضا, امنیت و حریم خصوصی;
+ * - bottom bar: اعلان‌ها (in-app events, unread badge), خانه, پروفایل (= درباره); crown = درباره;
+ * - ☰ = drawer with the same destinations.
+ * A list that could not be read shows the error + «تلاش دوباره» + «گزارش خطا», never "no copies".
  */
 class MainActivity : AppCompatActivity() {
     private lateinit var list: RecyclerView
     private lateinit var empty: TextView
     private lateinit var loading: View
     private lateinit var listError: View
-    private val adapter = CloneAdapter()
+    private lateinit var drawer: DrawerLayout
+    private lateinit var statInstalled: TextView
+    private lateinit var statCopies: TextView
+    private lateinit var statStorage: TextView
+    private lateinit var badge: TextView
+    private lateinit var seeAll: View
+    private val adapter by lazy { CloneCardAdapter(this, changed = { refresh() }, busy = { loading.visibility = View.VISIBLE }) }
+    private var refreshGen = 0
+    private var asking = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         forceRtl()
-        window.setBackgroundDrawable(MainBackdropDrawable())
+        window.setBackgroundDrawable(HomeBackdropDrawable(resources))
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.BLACK
         window.decorView.systemUiVisibility = window.decorView.systemUiVisibility or
             View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
         setContentView(R.layout.activity_main)
+        drawer = findViewById(R.id.main_root)
+        // DrawerLayout paints the status bar itself (theme colour); the mockup shows the art there.
+        drawer.setStatusBarBackgroundColor(Color.TRANSPARENT)
+        drawer.setScrimColor(Color.argb(170, 0, 0, 0))
         list = findViewById(R.id.list)
         empty = findViewById(R.id.empty)
         loading = findViewById(R.id.loading)
         listError = findViewById(R.id.list_error)
+        statInstalled = findViewById(R.id.stat_installed)
+        statCopies = findViewById(R.id.stat_copies)
+        statStorage = findViewById(R.id.stat_storage)
+        badge = findViewById(R.id.nav_badge)
+        seeAll = findViewById(R.id.see_all)
+
+        list.layoutManager = GridLayoutManager(this, 2)
+        list.adapter = adapter
+        list.isNestedScrollingEnabled = false
+
+        styleViews()
+
         findViewById<View>(R.id.list_retry).setOnClickListener { refresh() }
         findViewById<View>(R.id.list_report).setOnClickListener { ReportDialog.open(this) }
-        list.layoutManager = LinearLayoutManager(this)
-        list.adapter = adapter
-        findViewById<View>(R.id.add_glow).background = RadialGlowDrawable(Color.argb(110, 226, 190, 105))
-        findViewById<View>(R.id.add).setOnClickListener {
-            startActivity(Intent(this, PickAppActivity::class.java))
+        findViewById<View>(R.id.add).setOnClickListener { startActivity(Intent(this, PickAppActivity::class.java)) }
+        seeAll.setOnClickListener { open(CopiesActivity::class.java) }
+        findViewById<View>(R.id.menu).setOnClickListener { drawer.openDrawer(Gravity.LEFT) }
+        findViewById<View>(R.id.crown).setOnClickListener { open(AboutActivity::class.java) }
+        findViewById<View>(R.id.tool_settings).setOnClickListener { open(AdvancedSettingsActivity::class.java) }
+        findViewById<View>(R.id.tool_stats).setOnClickListener { open(StatsActivity::class.java) }
+        findViewById<View>(R.id.tool_cleanup).setOnClickListener { open(CleanupActivity::class.java) }
+        findViewById<View>(R.id.tool_security).setOnClickListener { open(SecurityActivity::class.java) }
+        findViewById<View>(R.id.nav_notifications).setOnClickListener { open(NotificationsActivity::class.java) }
+        findViewById<View>(R.id.nav_profile).setOnClickListener { open(AboutActivity::class.java) }
+        findViewById<View>(R.id.nav_home).setOnClickListener {
+            findViewById<androidx.core.widget.NestedScrollView>(R.id.home_scroll).smoothScrollTo(0, 0)
         }
-        findViewById<View>(R.id.settings).setOnClickListener { v -> SettingsMenu.show(this, v) }
+        buildDrawer()
+        if (intent?.getBooleanExtra(EXTRA_OPEN_DRAWER, false) == true) drawer.post { drawer.openDrawer(Gravity.LEFT, false) }
         askNotificationsOnce()
         MultiCloneApp.initError?.let { err ->
             if (savedInstanceState == null) {
@@ -60,6 +97,53 @@ class MainActivity : AppCompatActivity() {
                 )
             }
         }
+    }
+
+    private fun styleViews() {
+        HzGold.goldText(findViewById(R.id.title))
+        findViewById<View>(R.id.stats).background = GoldEdgeDrawable(radiusDp = 22f, strokeDp = 1.3f)
+        findViewById<View>(R.id.tools).background = GoldEdgeDrawable(radiusDp = 22f, strokeDp = 1.3f)
+        findViewById<View>(R.id.add).background = GoldPillDrawable()
+        findViewById<View>(R.id.add_plus).background = GoldRingDrawable()
+        findViewById<View>(R.id.crown).background = GoldRingDrawable(ringDp = 2f)
+        findViewById<View>(R.id.see_all_circle).background = GoldRingDrawable(ringDp = 1.5f)
+        findViewById<View>(R.id.bottom_nav).background = NavBarDrawable()
+        findViewById<View>(R.id.list_retry).background = GoldPillDrawable()
+        findViewById<View>(R.id.my_copies_line).background = GradientDrawable(
+            GradientDrawable.Orientation.RIGHT_LEFT, intArrayOf(HzGold.LIGHT, HzGold.DEEP, Color.TRANSPARENT)
+        )
+        badge.background = GradientDrawable().apply { cornerRadius = HzGold.dp(10f); setColor(Color.parseColor("#FFE5383B")) }
+        // the green «فعال» dot uses bg_dot tinted by the card; the title's glow
+        findViewById<TextView>(R.id.title).setShadowLayer(HzGold.dp(10f), 0f, 0f, Color.argb(120, 240, 190, 80))
+    }
+
+    private fun buildDrawer() {
+        val box = findViewById<LinearLayout>(R.id.drawer_items)
+        HzGold.goldText(findViewById(R.id.drawer_title))
+        fun item(icon: Int, label: Int, action: () -> Unit) {
+            val row = layoutInflater.inflate(R.layout.item_drawer, box, false)
+            row.findViewById<ImageView>(R.id.drawer_icon).setImageResource(icon)
+            row.findViewById<TextView>(R.id.drawer_label).setText(label)
+            row.setOnClickListener { drawer.closeDrawers(); action() }
+            box.addView(row)
+        }
+        item(R.drawable.hz_ic_home, R.string.nav_home2) {}
+        item(R.drawable.hz_ic_apps, R.string.my_copies) { open(CopiesActivity::class.java) }
+        item(R.drawable.hz_ic_plus, R.string.cta_title) { startActivity(Intent(this, PickAppActivity::class.java)) }
+        item(R.drawable.hz_ic_chart, R.string.stats_title) { open(StatsActivity::class.java) }
+        item(R.drawable.hz_ic_broom, R.string.cleanup_title) { open(CleanupActivity::class.java) }
+        item(R.drawable.hz_ic_shield, R.string.security_title) { open(SecurityActivity::class.java) }
+        item(R.drawable.hz_ic_gear, R.string.settings_title) { open(AdvancedSettingsActivity::class.java) }
+        item(R.drawable.hz_ic_bell, R.string.notifications_title) { open(NotificationsActivity::class.java) }
+        item(R.drawable.hz_ic_bug, R.string.report) { ReportDialog.open(this) }
+        item(R.drawable.hz_ic_info, R.string.about) { open(AboutActivity::class.java) }
+    }
+
+    private fun open(cls: Class<*>) = startActivity(Intent(this, cls))
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_OPEN_DRAWER, false)) drawer.post { drawer.openDrawer(Gravity.LEFT, false) }
     }
 
     /**
@@ -78,100 +162,116 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (AppLock.needed(this)) {
+            drawer.visibility = View.INVISIBLE
+            if (!asking) { asking = AppLock.ask(this); if (!asking) { AppLock.markUnlocked(); drawer.visibility = View.VISIBLE } }
+            if (asking) return
+        }
+        drawer.visibility = View.VISIBLE
         refresh()
+        bindBadge()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == AppLock.REQUEST) {
+            asking = false
+            if (resultCode == RESULT_OK) AppLock.markUnlocked() else finish()
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (drawer.isDrawerOpen(Gravity.LEFT)) drawer.closeDrawers() else super.onBackPressed()
+    }
+
+    private fun bindBadge() {
+        val unread = EventStore.unread(this)
+        val text = HomeRules.badge(unread)
+        badge.visibility = if (text == null) View.GONE else View.VISIBLE
+        badge.text = text ?: ""
+        findViewById<View>(R.id.nav_notifications).contentDescription =
+            if (text == null) getString(R.string.nav_notifications)
+            else getString(R.string.nav_notifications) + "، " + getString(R.string.badge_unread, text)
     }
 
     private fun refresh() {
-        loading.visibility = View.VISIBLE
+        val gen = ++refreshGen
         listError.visibility = View.GONE
+        loadInstalledCount(gen)
+        // 0.2.5/#4/#5: show the copies saved on disk at once (no engine server needed), then
+        // replace them with the live list. A busy or restarting engine server no longer empties
+        // the screen (phone, 0.2.4: copies vanished minutes after start). Same cards as the live list.
+        var shownFromDisk = false
+        if (adapter.itemCount == 0) loading.visibility = View.VISIBLE
+        Thread({
+            val disk = Engine.listClonesFromDisk(applicationContext)
+            val gms = Engine.googleSlotsFromDisk()
+            val infos = disk.map { CloneInfo(it, false, it.slot in gms) }
+            runOnUiThread {
+                if (gen != refreshGen || isFinishing || isDestroyed || infos.isEmpty()) return@runOnUiThread
+                if (loading.visibility == View.VISIBLE || adapter.itemCount == 0) {
+                    shownFromDisk = true
+                    loading.visibility = View.GONE
+                    empty.visibility = View.GONE
+                    adapter.submit(infos.take(HomeRules.HOME_GRID_MAX))
+                    seeAll.visibility = View.VISIBLE
+                    statCopies.text = HomeRules.count(infos.size)
+                }
+            }
+        }, "multiclone-disk-list").start()
         Engine.read({ Engine.listClones(applicationContext).map { CloneStatus.of(it) } }) { result ->
+            if (gen != refreshGen || isFinishing || isDestroyed) return@read
             loading.visibility = View.GONE
             val clones = result.getOrElse {
+                if (shownFromDisk || adapter.itemCount > 0) {
+                    // Keep the saved copies on screen; they can still be opened (launch
+                    // recovers the engine server first).
+                    empty.visibility = View.GONE
+                    return@read
+                }
                 // The list could not be read: say so and offer a retry. Never show it as "no
                 // copies" — they are still there (0.2.1 showed an empty list here).
                 adapter.submit(emptyList())
                 empty.visibility = View.GONE
                 listError.visibility = View.VISIBLE
+                statCopies.text = HomeRules.count(null)
+                statStorage.text = HomeRules.storage(null)
+                seeAll.visibility = View.INVISIBLE
+                if (!listErrorLogged) { listErrorLogged = true; EventStore.add(this, AppEvent.Kind.ERROR, getString(R.string.event_list_error)); bindBadge() }
                 return@read
             }
-            adapter.submit(clones)
+            val all = clones.map { it.clone }
+            adapter.submit(clones.take(HomeRules.HOME_GRID_MAX))
             empty.visibility = if (clones.isEmpty()) View.VISIBLE else View.GONE
+            seeAll.visibility = if (clones.isEmpty()) View.INVISIBLE else View.VISIBLE
+            statCopies.text = HomeRules.count(clones.size)
+            loadStorage(gen, all)
         }
     }
 
-    private fun openDetail(clone: Clone) {
-        startActivity(
-            Intent(this, CopyDetailActivity::class.java)
-                .putExtra(CopyDetailActivity.EXTRA_PKG, clone.packageName)
-                .putExtra(CopyDetailActivity.EXTRA_SLOT, clone.slot)
-        )
+    private fun loadInstalledCount(gen: Int) {
+        Thread({
+            val n = runCatching { InstalledApps.count(applicationContext) }.getOrNull()
+            runOnUiThread { if (gen == refreshGen && !isDestroyed) statInstalled.text = HomeRules.count(n) }
+        }, "hamzad-apps-count").start()
     }
 
-    /** ⋮ of a card: glass menu under the button, right edges aligned (mockup card 2). */
-    private fun showCardMenu(anchor: View, clone: Clone) {
-        val content = layoutInflater.inflate(R.layout.popup_clone_menu, null)
-        val popup = PopupWindow(content, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, true)
-        popup.elevation = dp(8f)
-        popup.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-        anchor.isActivated = true
-        popup.setOnDismissListener { anchor.isActivated = false }
-        content.findViewById<View>(R.id.menu_rename).setOnClickListener {
-            popup.dismiss(); CloneActions.rename(this, clone) { refresh() }
-        }
-        content.findViewById<View>(R.id.menu_shortcut).setOnClickListener {
-            popup.dismiss(); CloneActions.addShortcut(this, clone)
-        }
-        content.findViewById<View>(R.id.menu_delete).setOnClickListener {
-            popup.dismiss()
-            CloneActions.confirmDelete(this, clone, started = { loading.visibility = View.VISIBLE }) { refresh() }
-        }
-        popup.showAsDropDown(anchor, 0, dp(4f).toInt(), Gravity.RIGHT)
+    private fun loadStorage(gen: Int, all: List<com.velora.multiclone.core.Clone>) {
+        if (all.isEmpty()) { statStorage.text = HomeRules.storage(0L); return }
+        Thread({
+            var total = 0L; var ok = true
+            for (c in all) { val b = CloneStatus.storageBytes(c); if (b == null) ok = false else total += b }
+            runOnUiThread { if (gen == refreshGen && !isDestroyed) statStorage.text = HomeRules.storage(if (ok) total else null) }
+        }, "hamzad-storage-total").start()
     }
 
-    private fun dp(v: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics)
+    companion object {
+        /** Opens the ☰ drawer on start (used by the debug screenshot hook). */
+        const val EXTRA_OPEN_DRAWER = "hz_open_drawer"
 
-    private inner class CloneAdapter : RecyclerView.Adapter<CloneAdapter.Holder>() {
-        private var items: List<CloneInfo> = emptyList()
-
-        fun submit(newItems: List<CloneInfo>) {
-            items = newItems
-            notifyDataSetChanged()
-        }
-
-        inner class Holder(v: View) : RecyclerView.ViewHolder(v) {
-            val icon: ImageView = v.findViewById(R.id.icon)
-            val badge: TextView = v.findViewById(R.id.badge)
-            val title: TextView = v.findViewById(R.id.title)
-            val more: View = v.findViewById(R.id.more)
-            val statusText: TextView = v.findViewById(R.id.status_text)
-            val statusDot: View = v.findViewById(R.id.status_dot)
-            val playChip: View = v.findViewById(R.id.play_chip)
-        }
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
-            Holder(LayoutInflater.from(parent.context).inflate(R.layout.item_clone, parent, false))
-
-        override fun getItemCount() = items.size
-
-        override fun onBindViewHolder(h: Holder, position: Int) {
-            val info = items[position]
-            val clone = info.clone
-            h.title.text = clone.displayName
-            h.badge.text = PersianDigits.toPersian(clone.number)
-            h.badge.contentDescription = getString(R.string.badge_content, PersianDigits.toPersian(clone.number))
-            h.icon.setImageDrawable(
-                runCatching { packageManager.getApplicationIcon(clone.packageName) }
-                    .getOrElse { getDrawable(R.mipmap.ic_launcher) }
-            )
-            // The emulator smoke finds a copy on this screen by its package (uiautomator dump).
-            h.icon.contentDescription = clone.packageName
-            h.statusText.setText(if (info.running) R.string.status_running else R.string.status_stopped)
-            h.statusDot.background.mutate().setTint(getColor(if (info.running) R.color.hz_running else R.color.hz_stopped))
-            h.playChip.visibility = if (info.googlePlay) View.VISIBLE else View.GONE
-            h.itemView.setOnClickListener { openDetail(clone) }
-            h.itemView.setOnLongClickListener { CloneActions.rename(this@MainActivity, clone) { refresh() }; true }
-            h.icon.setOnClickListener { CloneActions.launch(this@MainActivity, clone) }
-            h.more.setOnClickListener { showCardMenu(it, clone) }
-        }
+        /** One «فهرست خوانده نشد» event per app start, not one per retry. */
+        private var listErrorLogged = false
     }
 }

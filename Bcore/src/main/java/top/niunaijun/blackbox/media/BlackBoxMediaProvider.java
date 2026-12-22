@@ -48,6 +48,7 @@ public class BlackBoxMediaProvider extends ContentProvider {
             notifyMediaChange(uri);
             return insertedUri;
         } catch (Exception e) {
+            top.niunaijun.blackbox.utils.Slog.w("BlackBoxMediaProvider", "insert " + uri + " refused: " + e);
             return null;
         }
     }

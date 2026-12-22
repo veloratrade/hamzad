@@ -185,6 +185,11 @@ public class ActivityManagerCommonProxy {
                     // detecting the host Samsung Account package when fallback is disabled (see
                     // IPackageManagerProxy), so this request is never attempted.
 
+                    // 0.2.5: the intent leaves the copy; its content URIs must be readable there.
+                    int converted = top.niunaijun.blackbox.utils.OutgoingUris.rewrite(intent);
+                    if (converted > 0) {
+                        Slog.d(TAG, "MultiCloneShare converted " + converted + " URI(s) for " + intent.getAction());
+                    }
                     launchOpenHostActivityInOwnTaskIfNeeded(intent, args);
                     return method.invoke(who, args);
                 }

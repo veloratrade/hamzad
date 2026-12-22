@@ -6,6 +6,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
+import com.velora.multiclone.core.AppEvent
 import com.velora.multiclone.core.Clone
 import com.velora.multiclone.core.CloneNaming
 import com.velora.multiclone.core.ErrorReport
@@ -20,6 +21,10 @@ object CloneActions {
         Engine.run({ Engine.launch(activity.applicationContext, clone) }) { result ->
             if (activity.isFinishing || activity.isDestroyed) return@run
             val error = result.exceptionOrNull()
+            if (error == null && result.getOrNull() == true) LaunchLog.record(activity, clone)
+            if (error != null || result.getOrNull() != true) {
+                EventStore.add(activity, AppEvent.Kind.ERROR, activity.getString(R.string.event_launch_failed, clone.displayName))
+            }
             if (error != null) {
                 ReportDialog.showError(
                     activity, activity.getString(R.string.error_title),
@@ -63,6 +68,7 @@ object CloneActions {
                     renamed
                 }) { result ->
                     result.onSuccess {
+                        EventStore.add(app, AppEvent.Kind.RENAMED, app.getString(R.string.event_renamed, clone.displayName, it.displayName))
                         Toast.makeText(app, app.getString(R.string.renamed, it.displayName), Toast.LENGTH_SHORT).show()
                     }.onFailure {
                         Toast.makeText(app, app.getString(R.string.rename_failed, it.message ?: ""), Toast.LENGTH_LONG).show()
@@ -91,8 +97,11 @@ object CloneActions {
         Engine.run({ Engine.delete(app, clone) }) { result ->
             if (result.isSuccess) {
                 Shortcuts.remove(app, clone)
+                LaunchLog.forget(app, clone)
+                EventStore.add(app, AppEvent.Kind.DELETED, app.getString(R.string.event_deleted, clone.displayName))
                 Toast.makeText(app, app.getString(R.string.deleted, clone.displayName), Toast.LENGTH_SHORT).show()
             } else {
+                EventStore.add(app, AppEvent.Kind.ERROR, app.getString(R.string.event_delete_failed, clone.displayName))
                 Toast.makeText(app, app.getString(R.string.delete_failed, result.exceptionOrNull()?.message ?: ""), Toast.LENGTH_LONG).show()
             }
             done(result.isSuccess)

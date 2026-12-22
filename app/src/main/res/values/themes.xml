@@ -58,9 +58,9 @@
         <item name="colorPrimary">@color/hz_run</item>
         <item name="colorOnPrimary">#FFFFFFFF</item>
         <item name="colorSecondary">@color/hz_gold</item>
-        <item name="android:windowBackground">@color/hz_main_bg</item>
+        <item name="android:windowBackground">@color/hz_home_bg</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
-        <item name="android:navigationBarColor">@color/hz_main_bg</item>
+        <item name="android:navigationBarColor">@color/hz_home_bg</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
 
@@ -155,5 +155,113 @@
         <item name="android:background">?attr/selectableItemBackground</item>
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>
+    </style>
+
+    <!-- 0.2.8 home screen v2 -->
+    <style name="HzStatCell">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:gravity">center</item>
+        <item name="android:orientation">vertical</item>
+    </style>
+    <style name="HzStatIcon">
+        <item name="android:layout_width">24dp</item>
+        <item name="android:layout_height">24dp</item>
+        <item name="android:importantForAccessibility">no</item>
+    </style>
+    <style name="HzStatValue" parent="HzText.Bold">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">24dp</item>
+        <item name="android:layout_marginTop">4dp</item>
+        <item name="android:paddingLeft">4dp</item>
+        <item name="android:paddingRight">4dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:autoSizeTextType">uniform</item>
+        <item name="android:autoSizeMinTextSize">11sp</item>
+        <item name="android:autoSizeMaxTextSize">18sp</item>
+    </style>
+    <style name="HzStatLabel" parent="HzText">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">3dp</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textColor">@color/hz_text_dim</item>
+        <item name="android:textSize">12sp</item>
+    </style>
+    <style name="HzStatDivider">
+        <item name="android:layout_width">1dp</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:layout_marginTop">14dp</item>
+        <item name="android:layout_marginBottom">14dp</item>
+        <item name="android:background">@color/hz_gold_divider</item>
+    </style>
+    <style name="HzToolCell">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:gravity">center</item>
+        <item name="android:orientation">vertical</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+        <item name="android:background">?attr/selectableItemBackground</item>
+    </style>
+    <style name="HzToolIcon">
+        <item name="android:layout_width">28dp</item>
+        <item name="android:layout_height">28dp</item>
+        <item name="android:importantForAccessibility">no</item>
+    </style>
+    <style name="HzToolLabel" parent="HzText">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">5dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:lineSpacingMultiplier">1.1</item>
+        <item name="android:textColor">@color/hz_text_dim</item>
+        <item name="android:textSize">12sp</item>
+    </style>
+    <style name="HzNavLabel2" parent="HzText">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">3dp</item>
+        <item name="android:textColor">@color/hz_text_dim</item>
+        <item name="android:textSize">13sp</item>
+    </style>
+    <!-- «درباره» (پروفایل / crown) and «انتخاب برنامه» in the 0.2.8 black-and-gold look, with an action bar -->
+    <style name="Theme.Hamzad.Bar" parent="Theme.Material3.Dark">
+        <item name="fontFamily">@font/vazirmatn</item>
+        <item name="android:fontFamily">@font/vazirmatn</item>
+        <item name="textAppearanceHeadlineSmall">@style/TextAppearance.Hamzad.HeadlineSmall</item>
+        <item name="textAppearanceTitleSmall">@style/TextAppearance.Hamzad.TitleSmall</item>
+        <item name="textAppearanceTitleMedium">@style/TextAppearance.Hamzad.TitleMedium</item>
+        <item name="textAppearanceTitleLarge">@style/TextAppearance.Hamzad.TitleLarge</item>
+        <item name="textAppearanceBodyLarge">@style/TextAppearance.Hamzad.BodyLarge</item>
+        <item name="textAppearanceBodyMedium">@style/TextAppearance.Hamzad.BodyMedium</item>
+        <item name="textAppearanceBodySmall">@style/TextAppearance.Hamzad.BodySmall</item>
+        <item name="textAppearanceLabelLarge">@style/TextAppearance.Hamzad.LabelLarge</item>
+        <item name="colorPrimary">@color/hz_gold</item>
+        <item name="colorOnPrimary">@color/hz_on_gold</item>
+        <item name="colorSecondary">@color/hz_gold</item>
+        <item name="colorSurface">#FF0B0A08</item>
+        <item name="android:colorBackground">#FF000000</item>
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:statusBarColor">@android:color/black</item>
+        <item name="android:navigationBarColor">@android:color/black</item>
+        <item name="actionBarStyle">@style/HzActionBar</item>
+    </style>
+    <style name="HzActionBar" parent="Widget.Material3.ActionBar.Solid">
+        <item name="background">@android:color/black</item>
+        <item name="titleTextStyle">@style/HzActionBarTitle</item>
+    </style>
+    <style name="HzActionBarTitle" parent="TextAppearance.Material3.TitleLarge">
+        <item name="android:textColor">@color/hz_gold</item>
+        <item name="android:fontFamily">@font/vazirmatn</item>
+        <item name="fontFamily">@font/vazirmatn</item>
+    </style>
+    <!-- the other 0.2.8 screens (copies, stats, cleanup, settings, security, notifications) -->
+    <style name="Theme.Hamzad.Gold">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:navigationBarColor">@android:color/black</item>
     </style>
 </resources>

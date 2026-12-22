@@ -60,6 +60,12 @@ class SmokeActivity : Activity() {
             val c: Clone = target ?: error("no copy of $pkg after add")
             val gms = runCatching { top.niunaijun.blackbox.BlackBoxCore.get().isInstallGms(c.slot) }.getOrNull()
             Log.i(TAG, "SLOT ${c.slot} gmsInSlot=$gms")
+            // 0.2.5 io smoke: marker in the copy's own files dir -> the probe runs IoProbe once.
+            if (intent.getBooleanExtra("io", false)) {
+                val dir = top.niunaijun.blackbox.core.env.BEnvironment.getDataFilesDir(c.packageName, c.slot)
+                dir.mkdirs()
+                Log.i(TAG, "IO_MARK ${java.io.File(dir, "io-once").createNewFile()}")
+            }
             val launched = Engine.launch(applicationContext, c)
             // Google packages in the copy's slot after the launch-time sync (gms smoke).
             val after = listOf("com.google.android.gsf", "com.google.android.gms", "com.android.vending")

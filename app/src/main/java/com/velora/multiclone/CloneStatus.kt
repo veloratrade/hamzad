@@ -40,6 +40,40 @@ object CloneStatus {
         dirs.sumOf { sizeOf(it) }
     }.getOrNull()
 
+    /** The copy's cache folders (data/cache, data/code_cache, external Android/data/<pkg>/cache). */
+    fun cacheDirs(clone: Clone): List<File> = runCatching {
+        listOfNotNull(
+            BEnvironment.getDataDir(clone.packageName, clone.slot)?.let { File(it, "cache") },
+            BEnvironment.getDataDir(clone.packageName, clone.slot)?.let { File(it, "code_cache") },
+            BEnvironment.getDeDataDir(clone.packageName, clone.slot)?.let { File(it, "cache") },
+            BEnvironment.getExternalDataDir(clone.packageName, clone.slot)?.let { File(it, "cache") },
+        )
+    }.getOrDefault(emptyList())
+
+    /** «حافظه‌ی موقت» of a copy in bytes (null = folders not available). Off the UI thread. */
+    fun cacheBytes(clone: Clone): Long? = runCatching { cacheDirs(clone).sumOf { sizeOf(it) } }.getOrNull()
+
+    /**
+     * Deletes the contents of the copy's cache folders (the folders themselves stay). Only the
+     * copy's own files: links are not followed. Returns the bytes freed. Stop the copy first.
+     */
+    fun clearCache(clone: Clone): Long {
+        var freed = 0L
+        for (dir in cacheDirs(clone)) {
+            if (!dir.isDirectory) continue
+            dir.listFiles()?.forEach { child -> freed += deleteTree(child) }
+        }
+        return freed
+    }
+
+    private fun deleteTree(f: File): Long {
+        if (java.nio.file.Files.isSymbolicLink(f.toPath())) { f.delete(); return 0 }
+        var n = 0L
+        if (f.isDirectory) f.listFiles()?.forEach { n += deleteTree(it) } else n += f.length()
+        f.delete()
+        return n
+    }
+
     private fun sizeOf(f: File?): Long {
         if (f == null || !f.exists()) return 0
         var total = 0L

@@ -69,9 +69,60 @@ public class ProbeActivity extends Activity {
             sb.append(" licensing=ERR");
         }
         Log.i(TAG, sb.toString());
+        wakeGoogle();
+        // 0.2.6 round 2: GoogleApi calls (AppSet, fused location) every 30 s while alive.
+        GmsApiProbe.start(this);
+        // 0.2.5: downloads / MediaStore / share from inside the copy (only when asked, so the
+        // other smoke phases keep their timing).
+        if (getIntent() != null && getIntent().getBooleanExtra("io", false) || new File(getFilesDir(), "io-once").exists()) {
+            new File(getFilesDir(), "io-once").delete();
+            IoProbe.start(this);
+        }
         TextView tv = new TextView(this);
         tv.setText(sb.toString());
         setContentView(tv);
+    }
+
+    /**
+     * 0.2.4 gms smoke: makes Google Play services and Play Store run inside the copy, the way an
+     * app that uses them does (bind their services, read the Gservices provider). The smoke then
+     * watches logcat for 30 s: no crash of a copy process and no "does not belong to <uid>"
+     * (0.2.3 on Android 17: GMS / Play Store processes in copies crashed at start).
+     */
+    private void wakeGoogle() {
+        StringBuilder sb = new StringBuilder("WAKE");
+        sb.append(" gms=").append(bind(new Intent("com.google.android.gms.measurement.START")
+                .setPackage("com.google.android.gms")));
+        sb.append(" vending=").append(bind(new Intent("com.android.vending.licensing.ILicensingService")
+                .setPackage("com.android.vending")));
+        try (android.database.Cursor c = getContentResolver().query(
+                android.net.Uri.parse("content://com.google.android.gsf.gservices"),
+                null, null, new String[]{"android_id"}, null)) {
+            sb.append(" gservices=ok:").append(c == null ? "null" : String.valueOf(c.getCount()));
+        } catch (Throwable t) {
+            sb.append(" gservices=ERR:").append(t.getClass().getSimpleName()).append(":")
+                    .append(String.valueOf(t.getMessage()).replace(' ', '_'));
+        }
+        Log.i(TAG, sb.toString());
+    }
+
+    private String bind(Intent intent) {
+        try {
+            boolean ok = bindService(intent, new android.content.ServiceConnection() {
+                @Override
+                public void onServiceConnected(android.content.ComponentName name, android.os.IBinder service) {
+                    Log.i(TAG, "WAKE_CONNECTED " + name.flattenToShortString());
+                }
+
+                @Override
+                public void onServiceDisconnected(android.content.ComponentName name) {
+                    Log.i(TAG, "WAKE_DISCONNECTED " + name.flattenToShortString());
+                }
+            }, BIND_AUTO_CREATE);
+            return String.valueOf(ok);
+        } catch (Throwable t) {
+            return "ERR:" + t.getClass().getSimpleName();
+        }
     }
 
     private int bumpRuns() {

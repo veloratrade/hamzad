@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_backup_hint">نسخه‌ی پشتیبان کلون‌ها در Google Drive و بازگرداندن آن</string>
+    <string name="backup_menu">پشتیبان‌گیری و بازیابی</string>
+    <string name="backup_title">پشتیبان‌گیری و بازیابی</string>
+    <string name="backup_intro">از نسخه‌ها و داده‌هایشان در گوگل درایو خودتان نسخه‌ی پشتیبان بگیرید و روی گوشی دیگر یا بعد از نصب دوباره برگردانید. فقط با حساب گوگل وارد شوید؛ بقیه خودکار است.</string>
+
+    <string name="backup_account_title">حساب گوگل</string>
+    <string name="backup_signed_out">وارد نشده‌اید.</string>
+    <string name="backup_signed_in">وارد شده با %1$s</string>
+    <string name="backup_sign_in">ورود با گوگل</string>
+    <string name="backup_sign_out">خروج از حساب</string>
+    <string name="backup_sign_out_title">خروج از حساب گوگل؟</string>
+    <string name="backup_sign_out_message">پشتیبان‌گیری خودکار متوقف می‌شود. پشتیبان‌های قبلی در درایو شما می‌مانند و نسخه‌های روی گوشی دست نمی‌خورند.</string>
+    <string name="backup_sign_in_failed">ورود انجام نشد: %1$s</string>
+    <string name="backup_permission_denied">بدون اجازه‌ی دسترسی به پوشه‌ی پنهان برنامه در درایو، پشتیبان‌گیری در گوگل ممکن نیست.</string>
+    <string name="backup_needs_sign_in">اجازه‌ی دسترسی به درایو دیگر معتبر نیست؛ دوباره «ورود با گوگل» را بزنید.</string>
+    <string name="backup_scope_note">همزاد فقط به پوشه‌ی پنهانِ مخصوص خودش در درایو شما دسترسی دارد، نه به فایل‌های شما.</string>
+
+    <string name="backup_drive_title">پشتیبان در گوگل درایو</string>
+    <string name="backup_last_never">هنوز پشتیبانی گرفته نشده.</string>
+    <string name="backup_last">آخرین پشتیبان: %1$s</string>
+    <string name="backup_last_error">آخرین تلاش انجام نشد: %1$s</string>
+    <string name="backup_auto">پشتیبان‌گیری خودکار روزانه (با وای‌فای، هنگام شارژ)</string>
+    <string name="backup_now">الان پشتیبان بگیر</string>
+    <string name="backup_restore">بازیابی از گوگل درایو</string>
+    <string name="backup_passphrase">رمز اضافه برای پشتیبان‌ها (اختیاری)</string>
+    <string name="backup_google_off">پشتیبان‌گیری در گوگل درایو در این نسخه‌ی برنامه فعال نیست. ذخیره در فایل روی گوشی کار می‌کند.</string>
+
+    <string name="backup_file_title">فایل روی گوشی</string>
+    <string name="backup_file_note">بدون گوگل هم می‌توانید پشتیبان را در یک فایل رمزدار ذخیره کنید و بعداً از همان فایل برگردانید.</string>
+    <string name="backup_export">ذخیره در فایل</string>
+    <string name="backup_import">بازیابی از فایل</string>
+
+    <string name="backup_caveat">توجه: بعضی برنامه‌ها ورود حساب را به همان گوشی گره می‌زنند؛ بعد از بازیابی ممکن است لازم باشد دوباره وارد حسابشان شوید. خود برنامه‌ها در پشتیبان نیستند؛ برای بازیابی هر نسخه، برنامه‌ی اصلی‌اش باید روی گوشی نصب باشد.</string>
+
+    <string name="backup_stage_preparing">در حال آماده‌سازی…</string>
+    <string name="backup_stage_packing">در حال جمع‌کردن داده‌ها… %1$s</string>
+    <string name="backup_stage_uploading">در حال ارسال به درایو… %1$s از %2$s</string>
+    <string name="backup_stage_downloading">در حال دریافت از درایو… %1$s</string>
+    <string name="backup_stage_restoring">در حال بازیابی… %1$s</string>
+    <string name="backup_keep_open">تا پایان کار، این صفحه را باز نگه دارید.</string>
+    <string name="backup_busy">کار قبلی هنوز تمام نشده.</string>
+
+    <string name="backup_now_confirm_title">پشتیبان‌گیری از %1$s نسخه؟</string>
+    <string name="backup_now_confirm_message">نسخه‌های در حال اجرا برای پشتیبان‌گیری درست بسته می‌شوند.</string>
+    <string name="backup_done">پشتیبان گرفته شد: %1$s نسخه، %2$s.</string>
+    <string name="backup_failed">پشتیبان‌گیری انجام نشد: %1$s</string>
+    <string name="backup_first_started">اولین پشتیبان شما در حال ساخت است.</string>
+
+    <string name="backup_offer_title">پشتیبان پیدا شد</string>
+    <string name="backup_offer_message">یک پشتیبان در درایو شما هست:\n%1$s\n%2$s نسخه، از گوشی %3$s.\n\nبرگردانده شود؟</string>
+    <string name="backup_offer_restore">بازیابی</string>
+    <string name="backup_offer_later">بعداً</string>
+    <string name="backup_none_found">پشتیبانی در درایو این حساب پیدا نشد.</string>
+    <string name="backup_list_title">کدام پشتیبان؟</string>
+    <string name="backup_list_item">%1$s · %2$s نسخه · %3$s</string>
+
+    <string name="restore_conflict_title">بعضی نسخه‌ها همین حالا روی گوشی هستند</string>
+    <string name="restore_conflict_message">این نسخه‌ها روی گوشی هم هستند:\n%1$s\n\nچه کنیم؟ داده‌ی فعلی هیچ‌وقت پاک نمی‌شود.</string>
+    <string name="restore_as_new">به‌صورت نسخه‌ی جدید</string>
+    <string name="restore_replace">جایگزین کن</string>
+    <string name="restore_skip">رد شوند</string>
+    <string name="restore_replace_confirm_title">جایگزینی داده‌ی این نسخه‌ها؟</string>
+    <string name="restore_replace_confirm_message">داده‌ی فعلی این نسخه‌ها پاک نمی‌شود؛ به پوشه‌ی «restore-safety» داخل فضای همزاد منتقل می‌شود و داده‌ی پشتیبان جایش می‌نشیند.</string>
+    <string name="restore_nothing">چیزی برای بازیابی نماند.</string>
+    <string name="restore_missing">این برنامه‌ها روی گوشی نصب نیستند؛ اول از فروشگاه نصبشان کنید و دوباره بازیابی کنید:\n%1$s</string>
+    <string name="restore_done_title">بازیابی انجام شد</string>
+    <string name="restore_partial_title">بازیابی کامل انجام نشد</string>
+    <string name="restore_done_list">برگشت: %1$s</string>
+    <string name="restore_failed_list">انجام نشد: %1$s</string>
+    <string name="restore_relogin_note">اگر برنامه‌ای حسابش را نشناخت، یک بار دوباره وارد شوید.</string>
+    <string name="restore_failed">بازیابی انجام نشد: %1$s</string>
+
+    <string name="passphrase_title">رمز اضافه</string>
+    <string name="passphrase_enter">رمز اضافه‌ی پشتیبان‌ها را وارد کنید.</string>
+    <string name="passphrase_wrong">رمز درست نبود؛ دوباره وارد کنید.</string>
+    <string name="passphrase_new">یک رمز انتخاب کنید (حداقل ۶ نویسه). بدون این رمز، پشتیبان‌ها روی گوشی دیگر باز نمی‌شوند؛ آن را جایی امن نگه دارید.</string>
+    <string name="passphrase_export">این فایل بدون حساب گوگل ساخته می‌شود؛ برایش رمز بگذارید (حداقل ۶ نویسه). بدون رمز، فایل باز نمی‌شود.</string>
+    <string name="passphrase_hint">رمز</string>
+    <string name="passphrase_repeat">تکرار رمز</string>
+    <string name="passphrase_mismatch">دو رمز یکی نیستند یا کوتاه‌اند.</string>
+    <string name="passphrase_off_title">برداشتن رمز اضافه؟</string>
+    <string name="passphrase_off_message">پشتیبان‌ها همچنان رمزنگاری می‌شوند و با ورود به همین حساب گوگل باز می‌شوند.</string>
+    <string name="passphrase_saved">تنظیم رمز اضافه ذخیره شد.</string>
+
+    <string name="export_done">فایل پشتیبان ذخیره شد: %1$s نسخه.</string>
+    <string name="export_failed">ذخیره‌ی فایل انجام نشد: %1$s</string>
+    <string name="import_needs_account">این فایل با حساب گوگل ساخته شده؛ اول با همان حساب وارد شوید.</string>
+</resources>

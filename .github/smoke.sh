@@ -311,6 +311,20 @@ ui_dump $SHOTS/after-detail-ui.xml
 timeout 20 adb shell input keyevent KEYCODE_BACK; sleep 3
 ui_dump $SHOTS/after-back-ui.xml
 grep -q "id/detail_run" $SHOTS/after-back-ui.xml && { timeout 20 adb shell input keyevent KEYCODE_BACK; sleep 2; }
+# 0.2.8: every screen reachable from the new home (debug hook opens the non-exported ones)
+NSHOT=0
+for S in drawer copies stats cleanup settings security notifications about pick; do
+  timeout 30 adb shell am start -n $HOST/.ScreenSmokeActivity --es screen $S >/dev/null 2>&1; sleep 7
+  shot $SHOTS/after-$S.png; ui_dump $SHOTS/after-$S-ui.xml
+  [ -s $SHOTS/after-$S.png ] && NSHOT=$((NSHOT+1))
+  timeout 20 adb shell input keyevent KEYCODE_BACK; sleep 2
+done
+# the home screen scrolled to the bottom (tools row + bottom bar under the grid)
+timeout 60 adb shell am start -W -n $HOST/.MainActivity >/dev/null 2>&1; sleep 4
+timeout 20 adb shell input swipe 160 560 160 80 700; sleep 3
+shot $SHOTS/after-main-bottom.png
+go_home; sleep 2
+res "screens (info) 0.2.8 screens captured: $NSHOT/9"
 density_reset
 res "screens (info) after: main $( [ -s $SHOTS/after-main.png ] && echo captured || echo MISSING ), copy listed: $(ui_lists_copy $SHOTS/after-main-ui.xml && echo yes || echo no); detail $( [ -s $SHOTS/after-detail.png ] && echo captured || echo MISSING ), opened: $(grep -q 'id/detail_run' $SHOTS/after-detail-ui.xml && echo yes || echo no)"
 

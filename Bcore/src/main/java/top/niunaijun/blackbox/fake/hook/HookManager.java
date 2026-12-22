@@ -98,6 +98,9 @@ import top.niunaijun.blackbox.utils.compat.BuildCompat;
 import top.niunaijun.blackbox.fake.service.ISettingsProviderProxy;
 import top.niunaijun.blackbox.fake.service.FeatureFlagUtilsProxy;
 import top.niunaijun.blackbox.fake.service.WorkManagerProxy;
+import top.niunaijun.blackbox.fake.service.IStatusBarServiceProxy;
+import top.niunaijun.blackbox.fake.service.ISafetyCenterManagerProxy;
+import top.niunaijun.blackbox.fake.service.ITetheringConnectorProxy;
 
 
 
@@ -202,6 +205,15 @@ public class HookManager {
             
             if (BuildCompat.isS()) {
                 addInjector(new ISensitiveContentProtectionManagerProxy());
+            }
+
+            // 0.2.6 round 2: privileged calls of Google Play services / Play Store in copies
+            addInjector(new IStatusBarServiceProxy());
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                addInjector(new ISafetyCenterManagerProxy());
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                addInjector(new ITetheringConnectorProxy());
             }
             
             if (BuildCompat.isR()) {

@@ -39,7 +39,8 @@ public class BProcessManagerService implements ISystemService {
 
     public static BProcessManagerService sBProcessManagerService = new BProcessManagerService();
     private final Map<Integer, Map<String, ProcessRecord>> mProcessMap = new HashMap<>();
-    private final List<ProcessRecord> mPidsSelfLocked = new ArrayList<>();
+    // 0.2.6 round 2: copy-on-write so findProcessByPidNoLock can read it without mProcessLock.
+    private final List<ProcessRecord> mPidsSelfLocked = new java.util.concurrent.CopyOnWriteArrayList<>();
     private final Object mProcessLock = new Object();
 
     public static BProcessManagerService get() {
@@ -77,14 +78,52 @@ public class BProcessManagerService implements ISystemService {
                         app.initLock.block();
                     }
                     if (app.bActivityThread != null) {
-                        return app;
+                        // 0.2.5: a record whose process is gone (death notice not yet handled)
+                        // must not be handed out: its stub slot may already run another app.
+                        boolean alive;
+                        try {
+                            alive = app.bActivityThread.asBinder().isBinderAlive();
+                        } catch (Throwable t) {
+                            alive = false;
+                        }
+                        if (alive) {
+                            return app;
+                        }
+                        Slog.w(TAG, "stale process record " + processName + " (bpid " + app.bpid + "), dropping");
+                        bProcess.remove(processKey);
+                        mPidsSelfLocked.remove(app);
+                        app = null;
                     }
+                }
+                // 0.2.5 crash-loop backoff (ProcessGuard): a process of a copy that keeps dying
+                // right after its start waits before the next start, so it cannot keep the
+                // engine server busy.
+                String guardKey = top.niunaijun.blackbox.utils.ProcessGuard.key(userId, packageName, processName);
+                long wait = top.niunaijun.blackbox.utils.ProcessGuard.BACKOFF.waitMs(guardKey,
+                        top.niunaijun.blackbox.utils.ProcessGuard.now());
+                if (wait > 0) {
+                    Slog.w(TAG, "MultiCloneProc BACKOFF pkg=" + packageName + " proc=" + processName
+                            + " user=" + userId + " waitMs=" + wait);
+                    return null;
                 }
                 bpid = getUsingBPidL();
                 Slog.d(TAG, "init bUid = " + buid + ", bPid = " + bpid);
             }
             if (bpid == -1) {
                 throw new RuntimeException("No processes available");
+            }
+            // 0.2.5: one stub slot (bpid) = one process record; an explicit slot (restart path)
+            // drops any other record still holding it.
+            for (ProcessRecord other : new ArrayList<>(mPidsSelfLocked)) {
+                if (other.bpid == bpid && !(other.getPackageName().equals(packageName)
+                        && other.processName.equals(processName) && other.userId == userId)) {
+                    Slog.w(TAG, "slot p" + bpid + " was still recorded for " + other.processName + ", dropping that record");
+                    mPidsSelfLocked.remove(other);
+                    Map<String, ProcessRecord> m = mProcessMap.get(BUserHandle.getUid(other.userId, other.buid));
+                    if (m != null) {
+                        m.remove(getProcessKey(other.getPackageName(), other.processName), other);
+                    }
+                }
             }
             app = new ProcessRecord(info, processName);
             app.uid = Process.myUid();
@@ -105,7 +144,12 @@ public class BProcessManagerService implements ISystemService {
                 mPidsSelfLocked.remove(app);
                 app = null;
             } else {
-                app.pid = getPid(BlackBoxCore.getContext(), ProxyManifest.getProcessName(app.bpid));
+                if (app.pid <= 0) {
+                    app.pid = getPid(BlackBoxCore.getContext(), ProxyManifest.getProcessName(app.bpid));
+                }
+                top.niunaijun.blackbox.utils.ProcessGuard.BACKOFF.started(
+                        top.niunaijun.blackbox.utils.ProcessGuard.key(userId, packageName, processName),
+                        top.niunaijun.blackbox.utils.ProcessGuard.now());
             }
         }
         return app;
@@ -173,7 +217,9 @@ public class BProcessManagerService implements ISystemService {
         bundle.putParcelable(AppConfig.KEY, appConfig);
         Bundle init = ProviderCall.callSafely(record.getProviderAuthority(), "_Black_|_init_process_", null, bundle);
         IBinder appThread = BundleCompat.getBinder(init, "_Black_|_client_");
-        record.pid = getPid(BlackBoxCore.getContext(), ProxyManifest.getProcessName(record.bpid));
+        int reportedPid = init == null ? -1 : init.getInt("_Black_|_pid_", -1);
+        record.pid = reportedPid > 0 ? reportedPid
+                : getPid(BlackBoxCore.getContext(), ProxyManifest.getProcessName(record.bpid));
         if (appThread == null || !appThread.isBinderAlive()) {
             record.kill();
             return false;
@@ -227,6 +273,16 @@ public class BProcessManagerService implements ISystemService {
     }
 
     public void onProcessDie(ProcessRecord record) {
+        try {
+            long delay = top.niunaijun.blackbox.utils.ProcessGuard.BACKOFF.died(
+                    top.niunaijun.blackbox.utils.ProcessGuard.key(record.userId, record.getPackageName(), record.processName),
+                    top.niunaijun.blackbox.utils.ProcessGuard.now());
+            if (delay > 0) {
+                Slog.w(TAG, "MultiCloneProc CRASHLOOP pkg=" + record.getPackageName() + " proc=" + record.processName
+                        + " user=" + record.userId + " nextStartInMs=" + delay);
+            }
+        } catch (Throwable ignored) {
+        }
         synchronized (mProcessLock) {
             record.kill();
             int processUid = BUserHandle.getUid(record.userId, record.buid);
@@ -372,6 +428,16 @@ public class BProcessManagerService implements ISystemService {
             return 0;
         }
         return callingProcess.userId;
+    }
+
+    /** Same as findProcessByPid without mProcessLock (copy-on-write list). */
+    public ProcessRecord findProcessByPidNoLock(int pid) {
+        if (pid <= 0) return null;
+        for (ProcessRecord processRecord : mPidsSelfLocked) {
+            if (processRecord.pid == pid)
+                return processRecord;
+        }
+        return null;
     }
 
     public ProcessRecord findProcessByPid(int pid) {

@@ -447,6 +447,16 @@ public class BActivityManager extends BlackManager<IBActivityManagerService> {
         }
     }
 
+    /** appId of the copy process with that pid, -1 if none or the engine is unreachable. */
+    public int getAppIdForPid(int pid) {
+        try {
+            IBActivityManagerService s = getService();
+            return s == null ? -1 : s.getAppIdForPid(pid);
+        } catch (Throwable e) {
+            return -1;
+        }
+    }
+
     public String getCallingPackage(IBinder token, int userId) {
         try {
             return getService().getCallingPackage(token, userId);
