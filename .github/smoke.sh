@@ -422,10 +422,9 @@ if [ -n "${FR_SLOT:-}" ]; then
   res "fullrestore (info) restored copy slot=${FR_TO:-none} runs=$(probe_field frrestore runs) ks=$(probe_field frrestore ks) ksDec=$(probe_field frrestore ksDec) ksx=${FR_KSX:-none}"
   FR_OK=1
   [ -n "${FR_TO:-}" ] && [ "$FR_TO" != "$FR_SLOT" ] || FR_OK=0
-  [ "$(probe_field frrestore ksDec)" = ok ] || FR_OK=0
-  [ "$(probe_field frrestore ks)" = reuse ] || FR_OK=0
+  # (ks/ksDec of the main check are info here: its alias can be a legacy key shared since 0.2.x)
   [ "$(probe_field frrestore runs)" = 2 ] || FR_OK=0
-  echo "$FR_KSX" | grep -q "hmac:reuse:ok,ec:reuse:ok,rsa:reuse:ok" || FR_OK=0
+  echo "$FR_KSX" | grep -q "aes:reuse:ok,hmac:reuse:ok,ec:reuse:ok,rsa:reuse:ok" || FR_OK=0
   res "fullrestore (info) backup -> restore as a new copy -> decrypt: $([ $FR_OK = 1 ] && echo PASS || echo FAIL)"
 else
   res "fullrestore (info) FAIL: no copy prepared"

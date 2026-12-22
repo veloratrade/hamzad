@@ -77,12 +77,12 @@ class FullRestoreSmokeActivity : Activity() {
     private fun restoreAsNewCopy(pkg: String, slot: Int): Int {
         val clone = BackupService.listClones(applicationContext).first { it.packageName == pkg && it.slot == slot }
         val file = File(cacheDir, "frsmoke${BackupService.EXT}")
-        val spec = BackupCrypto.KeySpec.Passphrase("smoke".toCharArray(), 1000)
+        val spec = BackupCrypto.KeySpec.Passphrase("smoke".toCharArray())
         val m = FileOutputStream(file).use {
             BackupService.writeBackup(applicationContext, it, spec, BackupManifest.KIND_MANUAL, listOf(clone), stopClones = true)
         }
         Log.i(TAG, "FRSMOKE BACKUP slot=$slot format=${m.formatVersion} softKeys=${m.clones[0].softKeys} fullRestore=${m.clones[0].fullRestore}")
-        val opened = BackupService.open(file, temp = true) { BackupCrypto.KeySpec.Passphrase("smoke".toCharArray(), 1000) }
+        val opened = BackupService.open(file, temp = true) { BackupCrypto.KeySpec.Passphrase("smoke".toCharArray()) }
         val (plan, existing) = BackupService.plan(applicationContext, opened)
         val steps = BackupPlanner.steps(plan, existing, BackupPlanner.ConflictChoice.AS_NEW_COPY)
         val res = BackupService.restore(applicationContext, opened, steps, emptyList())

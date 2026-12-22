@@ -24,7 +24,8 @@ import javax.crypto.spec.GCMParameterSpec;
  * ksDec=ok|none|FAIL:<reason> (the value stored on an earlier run still decrypts),
  * clip=ok|ERR:<exception> (clipboard queries from a copy; was SecurityException).
  * Full-restore smoke (only when the file "ksx" is in the app's files dir):
- * ksx=hmac:new|reuse:ok,ec:...,rsa:... — an HMAC-SHA256 key (its MAC of a fixed message must
+ * ksx=aes:new|reuse:ok,hmac:...,ec:...,rsa:... — an AES-256-GCM key (a value encrypted on the first
+ * run must decrypt later, also after a backup/restore), an HMAC-SHA256 key (its MAC of a fixed message must
  * stay the same across runs and a backup/restore), an EC P-256 key (sign, verified with its
  * certificate) and an RSA-2048 key (OAEP encrypt with its certificate, decrypt in the keystore).
  */
@@ -86,6 +87,40 @@ final class KeystoreProbe {
 
     private static String extended(Context c, KeyStore ks) {
         StringBuilder sb = new StringBuilder();
+        // AES-256-GCM session key like Hark's, under an alias no older host ever used (the
+        // main check's alias can be a shared legacy key from before 0.2.9)
+        try {
+            boolean had = ks.containsAlias("mcsmoke_fr_session");
+            File f = new File(c.getFilesDir(), "mcsmoke-fr.bin");
+            String r;
+            if (had && f.isFile()) {
+                byte[] raw = Files.readAllBytes(f.toPath());
+                Cipher d = Cipher.getInstance("AES/GCM/NoPadding");
+                d.init(Cipher.DECRYPT_MODE, (SecretKey) ks.getKey("mcsmoke_fr_session", null), new GCMParameterSpec(128, raw, 0, 12));
+                r = "mcsmoke-fr".equals(new String(d.doFinal(raw, 12, raw.length - 12), StandardCharsets.UTF_8)) ? "ok" : "FAIL:value";
+            } else if (f.isFile()) {
+                r = "FAIL:key_missing";
+            } else {
+                KeyGenerator g = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+                g.init(new KeyGenParameterSpec.Builder("mcsmoke_fr_session", KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                        .setKeySize(256)
+                        .build());
+                SecretKey key = g.generateKey();
+                Cipher e = Cipher.getInstance("AES/GCM/NoPadding");
+                e.init(Cipher.ENCRYPT_MODE, key);
+                byte[] iv = e.getIV();
+                byte[] ct = e.doFinal("mcsmoke-fr".getBytes(StandardCharsets.UTF_8));
+                byte[] out = Arrays.copyOf(iv, iv.length + ct.length);
+                System.arraycopy(ct, 0, out, iv.length, ct.length);
+                Files.write(f.toPath(), out);
+                r = "ok";
+            }
+            sb.append("aes:").append(had ? "reuse" : "new").append(':').append(r).append(',');
+        } catch (Throwable t) {
+            sb.append("aes:FAIL:").append(t.getClass().getSimpleName()).append(',');
+        }
         // HMAC-SHA256
         try {
             boolean had = ks.containsAlias("mcsmoke_hmac");
