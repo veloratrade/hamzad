@@ -16,7 +16,7 @@ import com.velora.multiclone.core.Clone
 
 /**
  * The copy cards of the 0.2.8 home grid and of «کلون‌های من» (same card): tap = copy detail,
- * «مدیریت» = copy detail, «اجرا» = launch, ⋮ = «تغییر نام» / «میانبر» / «حذف», long-press =
+ * «مدیریت» = copy detail, «اجرا» = launch, ⋮ = «سنجاق» / «مورد علاقه» (0.2.13) / «تغییر نام» / «میانبر» / «حذف», long-press =
  * «تغییر نام» (as since 0.2.3). [changed] runs after a rename or delete; [busy] when a delete starts.
  */
 class CloneCardAdapter(
@@ -36,6 +36,7 @@ class CloneCardAdapter(
         val icon: ImageView = v.findViewById(R.id.icon)
         val title: TextView = v.findViewById(R.id.title)
         val pin: View = v.findViewById(R.id.pin)
+        val fav: View = v.findViewById(R.id.fav)
         val more: View = v.findViewById(R.id.more)
         val statusText: TextView = v.findViewById(R.id.status_text)
         val statusDot: View = v.findViewById(R.id.status_dot)
@@ -65,6 +66,7 @@ class CloneCardAdapter(
         )
         // The emulator smoke finds a copy on this screen by its package (uiautomator dump).
         h.icon.contentDescription = clone.packageName
+        h.fav.visibility = if (FavoriteStore.isFavorite(clone.packageName, activity)) View.VISIBLE else View.GONE
         if (info.needsApp) {
             // 0.2.10: the phone app is uninstalled/archived; the copy and its data stay, the card
             // sends the user to the store. Nothing on it can delete the copy.
@@ -101,6 +103,10 @@ class CloneCardAdapter(
         content.findViewById<TextView>(R.id.menu_pin).apply {
             setText(if (CloneLook.isPinned(clone)) R.string.unpin else R.string.pin)
             setOnClickListener { popup.dismiss(); CloneActions.togglePin(activity, clone) { changed() } }
+        }
+        content.findViewById<TextView>(R.id.menu_fav).apply {
+            setText(if (FavoriteStore.isFavorite(clone.packageName, activity)) R.string.favorite_remove else R.string.favorite_add)
+            setOnClickListener { popup.dismiss(); CloneActions.toggleFavorite(activity, clone) { changed() } }
         }
         content.findViewById<View>(R.id.menu_rename).setOnClickListener {
             popup.dismiss(); CloneActions.rename(activity, clone) { changed() }

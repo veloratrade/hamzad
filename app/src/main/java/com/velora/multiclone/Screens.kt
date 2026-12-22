@@ -11,6 +11,7 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.velora.multiclone.core.AppEvent
 import com.velora.multiclone.core.Clone
+import com.velora.multiclone.core.Favorites
 import com.velora.multiclone.core.HomeRules
 import com.velora.multiclone.core.PersianDigits
 import com.velora.multiclone.core.RelativeTime
@@ -48,13 +49,25 @@ class CopiesActivity : HzScreen() {
                 goldButton(content, getString(R.string.cta_title)) { startActivity(Intent(this, PickAppActivity::class.java)) }
                 return@loadCopies
             }
+            // 0.2.13 «فقط مورد علاقه»: a filter of this list (pinned and favorite order unchanged)
+            val only = FavoriteStore.onlyFavorites(this)
+            val filter = pill((if (only) "★ " else "☆ ") + getString(R.string.favorites_only)) {
+                FavoriteStore.setOnlyFavorites(this, !only); content.removeAllViews(); build()
+            }
+            filter.setTextColor(getColor(if (only) R.color.hz_gold else R.color.hz_text_dim))
+            content.addView(filter, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(6) })
+            val shown = if (only) Favorites.onlyFavorites(clones, FavoriteStore.all(this)) { it.clone.packageName } else clones
+            if (shown.isEmpty()) {
+                val p = panel(14); p.addView(text(getString(R.string.favorites_only_empty), 15f, color = dim))
+                return@loadCopies
+            }
             val rv = RecyclerView(this).apply {
                 layoutManager = GridLayoutManager(this@CopiesActivity, 2)
                 isNestedScrollingEnabled = false
                 overScrollMode = View.OVER_SCROLL_NEVER
             }
             rv.adapter = adapter
-            adapter.submit(clones)
+            adapter.submit(shown)
             content.addView(rv, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         }
     }

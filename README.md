@@ -30,6 +30,15 @@ services in the middle of the run; smoke.sh runs an adb command again only when 
 the emulator ("device offline"), every other failure still fails (`.github/adb-retry.sh`, tested
 by `.github/adb-retry-test.sh` in the Unit tests job). The release job still `needs:` the smoke.
 
+«قابلیت اسکرول کردن برنامه‌ها»: the home grid shows every copy (was the first 4) and the home screen
+scrolls through them. «انتخاب برنامه» redesigned: search box, sections «مورد علاقه» / «برنامه‌ها» /
+«برنامه‌های سیستمی» in Persian alphabet order, real icons, «N نسخه» on apps that already have copies,
+loading / no-apps / no-results states (`AppPicker`, table-driven tests). «مورد علاقه»: star an app
+(☆ in the picker, long-press a picker row, or «مورد علاقه» in a copy's ⋮ menu); every copy of it
+gets a ★ and is listed right after the pinned copies (pins keep their order; a pinned favorite
+stays in its pin place); «کلون‌های من» has a «فقط مورد علاقه» filter (`Favorites`, tested).
+Stored in the host's settings (kept across restarts/updates; not part of a copy backup).
+
 ## 0.2.12 (versionCode 15)
 0.2.11 plus: Bluetooth in copies. Google Play services in a copy died on API 35/36 with
 "Calling uid: <host> doesn't match source uid" from IBluetooth.getBondedDevices: the IBluetooth that

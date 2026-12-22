@@ -158,6 +158,17 @@ object CloneActions {
     }
 
     /** «حذف» with the 0.2.3 confirmation. [done] gets whether the copy was deleted. */
+    /**
+     * 0.2.13 «مورد علاقه» / «حذف از مورد علاقه»: stars the copy's app (every copy of it). Favorite
+     * copies come right after the pinned ones; the app is listed under «مورد علاقه» in the picker.
+     */
+    fun toggleFavorite(activity: Activity, clone: Clone, done: (Boolean) -> Unit) {
+        val app = activity.applicationContext
+        val on = FavoriteStore.toggle(app, clone.packageName)
+        Toast.makeText(app, app.getString(if (on) R.string.favorite_done else R.string.unfavorite_done, clone.displayName), Toast.LENGTH_SHORT).show()
+        done(on)
+    }
+
     fun confirmDelete(activity: Activity, clone: Clone, started: () -> Unit = {}, done: (Boolean) -> Unit) {
         AlertDialog.Builder(activity)
             .setTitle(activity.getString(R.string.delete_title, clone.displayName))

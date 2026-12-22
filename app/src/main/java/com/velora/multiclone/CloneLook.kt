@@ -7,6 +7,7 @@ import android.graphics.drawable.Drawable
 import android.util.LruCache
 import com.velora.multiclone.core.Clone
 import com.velora.multiclone.core.CloneIdentity
+import com.velora.multiclone.core.Favorites
 import com.velora.multiclone.core.PinOrder
 import top.niunaijun.blackbox.core.CloneStyles
 import top.niunaijun.blackbox.utils.CloneBadge
@@ -88,8 +89,12 @@ object CloneLook {
         ok
     }
 
-    /** [infos] with the pinned copies first (pin order), the rest in their order. */
-    fun ordered(infos: List<CloneInfo>): List<CloneInfo> = PinOrder.order(infos, pins()) { key(it.clone) }
+    /**
+     * [infos] with the pinned copies first (pin order), then the copies of «مورد علاقه» apps
+     * (0.2.13), then the rest, each in their order ([Favorites.order]).
+     */
+    fun ordered(infos: List<CloneInfo>): List<CloneInfo> =
+        Favorites.order(infos, pins(), runCatching { FavoriteStore.all() }.getOrDefault(emptySet()), { key(it.clone) }, { it.clone.packageName })
 
     /** Keys of the pinned copies in pin order. */
     fun pinnedKeys(): List<String> = PinOrder.pinnedKeys(pins())
