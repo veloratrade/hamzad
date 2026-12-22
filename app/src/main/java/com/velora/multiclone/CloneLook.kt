@@ -64,6 +64,12 @@ object CloneLook {
         }
     }
 
+    /** Drops the cached colors and pins (after a restore wrote them). */
+    fun invalidate() {
+        cache = null
+        pinCache = null
+    }
+
     // ---- «سنجاق» (pin) ----
 
     /** Pinned copies: key to pin sequence (lower = pinned earlier). */

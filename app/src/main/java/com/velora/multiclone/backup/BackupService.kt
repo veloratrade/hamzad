@@ -6,6 +6,7 @@ import android.os.Looper
 import android.util.Log
 import com.velora.multiclone.CrashLog
 import com.velora.multiclone.Engine
+import com.velora.multiclone.CloneLook
 import com.velora.multiclone.core.Clone
 import com.velora.multiclone.core.backup.BackupArchive
 import com.velora.multiclone.core.backup.BackupCrypto
@@ -19,6 +20,7 @@ import com.velora.multiclone.core.backup.RecoveryCode
 import com.velora.multiclone.core.backup.KeySources
 import com.velora.multiclone.core.backup.SecureEnvelope
 import com.velora.multiclone.core.backup.RestoreSafety
+import com.velora.multiclone.core.backup.LookRestore
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
@@ -34,6 +36,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import top.niunaijun.blackbox.BlackBoxCore
 import top.niunaijun.blackbox.core.CloneLabels
+import top.niunaijun.blackbox.core.CloneStyles
 import top.niunaijun.blackbox.core.env.BEnvironment
 import top.niunaijun.blackbox.core.softks.FullRestore
 import top.niunaijun.blackbox.core.softks.SoftKeyStore
@@ -305,6 +308,9 @@ object BackupService {
         if (stopClones) {
             for (c in list) runCatching { engine { BlackBoxCore.get().stopPackage(c.packageName, c.slot) } }
         }
+        // 0.2.11: each copy's look (PR #9: color, «سنجاق») goes into its entry; the name already did
+        val styleColors = runCatching { CloneStyles.all() }.getOrDefault(emptyMap())
+        val stylePins = runCatching { CloneStyles.pins() }.getOrDefault(emptyMap())
         val sources = list.map { c ->
             val (vn, vc) = versionOf(context, c.packageName)
             val keys = runCatching { FullRestore.exportPlain(c.slot, c.packageName) }
@@ -321,6 +327,8 @@ object BackupService {
                     fullRestore = FullRestore.isOn(c.slot, c.packageName),
                     softKeys = if (keys != null) FullRestore.liveKeys(c.slot, c.packageName) else 0,
                     accounts = blobs.containsKey(BackupArchive.ACCOUNTS_FILE),
+                    color = styleColors[CloneStyles.key(c.packageName, c.slot)],
+                    pinSeq = stylePins[CloneStyles.key(c.packageName, c.slot)],
                 ),
                 parts(c.packageName, c.slot),
                 blobs,
@@ -540,7 +548,25 @@ object BackupService {
             runCatching { engine { Engine.syncGoogleServices(context.applicationContext, s.targetSlot) } }
             restored += s.entry.customName ?: s.entry.appLabel
         }
+        restoreLook(ready.values.toList())
         return RestoreResult(restored, failed, missingApps)
+    }
+
+    /**
+     * 0.2.11 (owner): the restored copies get back their color and pin («سنجاق») from the backup
+     * ([LookRestore]); the phone's other copies keep theirs. Presentation only, never fails a restore.
+     */
+    private fun restoreLook(steps: List<BackupPlanner.Step>) {
+        if (steps.isEmpty()) return
+        runCatching {
+            val targets = steps.map { LookRestore.Target(it.entry.packageName, it.targetSlot, it.entry.color, it.entry.pinSeq) }
+            val plan = LookRestore.plan(CloneStyles.pins(), targets)
+            for (t in targets) CloneLook.resetFor(t.packageName, t.slot)
+            if (plan.colors.isNotEmpty()) CloneStyles.putAll(plan.colors)
+            for (t in targets) plan.pins[t.key]?.let { CloneStyles.setPin(t.packageName, t.slot, it) }
+            CloneLook.invalidate()
+            Log.i(TAG, "restore look: colors=${plan.colors.size} pinned=${targets.count { it.key in plan.pins }}")
+        }.onFailure { CrashLog.record("restore look", it) }
     }
 
     /**
