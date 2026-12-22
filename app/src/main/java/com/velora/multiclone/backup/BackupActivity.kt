@@ -416,6 +416,7 @@ class BackupActivity : AppCompatActivity() {
                 BackupPrefs.recordBackup(this, m.createdAt)
                 refreshUi()
                 toast(getString(R.string.backup_done, fa(m.clones.size), size(m.totalBytes)))
+                nudgeRecoveryCode(email)
             }.onFailure {
                 if (it !is NeedsConsent) BackupPrefs.recordError(this, errorText(it))
                 handleFailure(it, R.string.backup_failed)
@@ -824,6 +825,35 @@ class BackupActivity : AppCompatActivity() {
             .setNegativeButton(R.string.cancel) { _, _ -> answered = true; done(null) }
             .setOnDismissListener { if (!answered) { answered = true; done(null) } }
             .show()
+    }
+
+    /**
+     * Review 2026-12-22: with only Google Block Store holding the backup key (the default on a
+     * phone with a screen lock), clearing Hamzad's storage, reinstalling it with Google backup
+     * off, or a phone without Google restore loses the key, and then no backup can be opened:
+     * exactly the "copies are gone" case backups exist for. After a backup, once per account, the
+     * user is asked to make a recovery code (shown once, can be saved/shared). Never automatic.
+     */
+    private fun nudgeRecoveryCode(email: String) {
+        val prefs = getSharedPreferences("hamzad_backup_nudge", MODE_PRIVATE)
+        val k = "code_nudge_" + email.lowercase()
+        if (prefs.getBoolean(k, false)) return
+        job({ BackupService.keyProtection(drive(email)) }) { r ->
+            val env = r.getOrNull() ?: return@job
+            if (env.recovery != null) { prefs.edit().putBoolean(k, true).apply(); return@job }
+            if (isFinishing || isDestroyed) return@job
+            AlertDialog.Builder(this)
+                .setTitle(R.string.code_nudge_title)
+                .setMessage(R.string.code_nudge_text)
+                .setPositiveButton(R.string.code_new_make) { _, _ ->
+                    prefs.edit().putBoolean(k, true).apply()
+                    job({ BackupService.newRecoveryCode(this, drive(email), email, recoveryUi, askPassphrase) }) { r2 ->
+                        r2.onSuccess { toast(getString(R.string.code_new_done)) }.onFailure { handleFailure(it, R.string.backup_failed) }
+                    }
+                }
+                .setNegativeButton(R.string.code_nudge_later) { _, _ -> prefs.edit().putBoolean(k, true).apply() }
+                .show()
+        }
     }
 
     private fun confirmNewRecoveryCode() {
