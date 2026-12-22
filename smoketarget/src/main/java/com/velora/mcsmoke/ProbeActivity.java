@@ -74,9 +74,19 @@ public class ProbeActivity extends Activity {
         GmsApiProbe.start(this);
         // 0.2.5: downloads / MediaStore / share from inside the copy (only when asked, so the
         // other smoke phases keep their timing).
-        if (getIntent() != null && getIntent().getBooleanExtra("io", false) || new File(getFilesDir(), "io-once").exists()) {
-            new File(getFilesDir(), "io-once").delete();
-            IoProbe.start(this);
+        // 0.2.10: the marker may hold the download URL (emulator smoke: local server via adb reverse).
+        File ioMark = new File(getFilesDir(), "io-once");
+        if (getIntent() != null && getIntent().getBooleanExtra("io", false) || ioMark.exists()) {
+            String url = getIntent() != null ? getIntent().getStringExtra("iourl") : null;
+            if (url == null && ioMark.isFile()) {
+                try {
+                    url = new String(Files.readAllBytes(ioMark.toPath()), StandardCharsets.UTF_8).trim();
+                } catch (Throwable t) {
+                    Log.w(TAG, "io marker unreadable", t);
+                }
+            }
+            ioMark.delete();
+            IoProbe.start(this, url);
         }
         TextView tv = new TextView(this);
         tv.setText(sb.toString());
