@@ -25,6 +25,8 @@ import top.niunaijun.blackbox.app.BActivityThread;
 import top.niunaijun.blackbox.fake.service.context.providers.ContentProviderStub;
 import top.niunaijun.blackbox.fake.service.context.providers.SystemProviderStub;
 import top.niunaijun.blackbox.fake.service.context.providers.VirtualMediaProviderStub;
+import top.niunaijun.blackbox.utils.ProviderPublishWait;
+import top.niunaijun.blackbox.utils.Slog;
 import top.niunaijun.blackbox.utils.compat.BuildCompat;
 
 
@@ -65,6 +67,16 @@ public class ContentProviderDelegate {
     }
 
     public static void update(Object holder, String auth) {
+        update(holder, auth, -1);
+    }
+
+    /**
+     * userId: the user the copy asked the provider for (ActivityThread's ProviderKey), -1 when
+     * unknown. 0.2.10: an empty holder (provider process still starting, Android 12+) is not
+     * wrapped as such; the provider published later is (ProviderPublishWait).
+     */
+    public static void update(Object holder, String auth, int userId) {
+        if (holder == null) return;
         IInterface iInterface;
         if (BuildCompat.isOreo()) {
             iInterface = BRContentProviderHolderOreo.get(holder).provider();
@@ -72,6 +84,20 @@ public class ContentProviderDelegate {
             iInterface = BRIActivityManagerContentProviderHolder.get(holder).provider();
         }
 
+        if (iInterface == null) {
+            if (BuildCompat.isS() && userId >= 0
+                    && ProviderPublishWait.needsWait(true, ProviderPublishWait.booleanField(holder, "mLocal"))) {
+                Object key = ProviderPublishWait.providerKey(BlackBoxCore.mainThread(), auth, userId);
+                Object published = ProviderPublishWait.awaitHolder(key, ProviderPublishWait.TIMEOUT_MS);
+                if (published != null && published != holder) {
+                    update(published, auth, -1);
+                    Slog.d(TAG, "wrapped provider published later: " + auth);
+                } else {
+                    Slog.w(TAG, "provider not published in time, left to the system: " + auth);
+                }
+            }
+            return;
+        }
         if (iInterface instanceof Proxy)
             return;
         IInterface bContentProvider = wrapProvider(iInterface, auth);

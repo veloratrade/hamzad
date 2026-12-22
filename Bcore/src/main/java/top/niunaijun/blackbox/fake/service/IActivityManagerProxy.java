@@ -290,7 +290,7 @@ public class IActivityManagerProxy extends ClassInvocationStub {
 
                     content = method.invoke(who, args);
                     if (content != null) {
-                        ContentProviderDelegate.update(content, (String) auth);
+                        ContentProviderDelegate.update(content, (String) auth, userArg(args));
                     }
                     Slog.d(TAG, "Passing through open host provider: " + auth
                             + " -> " + openHostProviderInfo.packageName);
@@ -324,7 +324,7 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                         || auth.equals("com.huawei.android.launcher.settings")
                         || auth.equals("com.hihonor.android.launcher.settings"))) {
                     content = method.invoke(who, args);
-                    ContentProviderDelegate.update(content, (String) auth);
+                    ContentProviderDelegate.update(content, (String) auth, userArg(args));
                     return content;
                 } else {
                     
@@ -390,6 +390,12 @@ public class IActivityManagerProxy extends ClassInvocationStub {
 
         protected int getUserIndex() {
             return getAuthIndex() + 1;
+        }
+
+        /** The userId argument of getContentProvider (ActivityThread's ProviderKey), -1 if absent. */
+        protected int userArg(Object[] args) {
+            int i = getUserIndex();
+            return args != null && i < args.length && args[i] instanceof Integer ? (Integer) args[i] : -1;
         }
     }
 
