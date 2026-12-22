@@ -67,7 +67,7 @@ object CloneIdentity {
     }
 }
 
-/** Dynamic launcher shortcuts: which copies get them (the most used, at most [MAX]). */
+/** Dynamic launcher shortcuts: which copies get them (pinned first, then the most used, at most [MAX]). */
 object ShortcutRanking {
     const val MAX = 4
 
@@ -75,13 +75,45 @@ object ShortcutRanking {
     data class Usage(val key: String, val count: Int, val lastUsed: Long)
 
     /**
-     * Keys of the copies for the dynamic shortcuts, best first: opened at least once, most opens
-     * first, then most recent, then key (stable). At most min([max], [MAX]).
+     * Keys of the copies for the dynamic shortcuts, best first: the [pinned] copies (pin order,
+     * only those in [usages]), then copies opened at least once, most opens first, then most
+     * recent, then key (stable); copies never opened fill the rest in the given order.
+     * At most min([max], [MAX]).
      */
-    fun top(usages: Collection<Usage>, max: Int = MAX): List<String> =
-        usages.filter { it.count > 0 }
+    fun top(usages: Collection<Usage>, max: Int = MAX, pinned: List<String> = emptyList()): List<String> {
+        val known = usages.mapTo(HashSet()) { it.key }
+        // Pinned copies first, in their pin order (even when never opened).
+        val pins = pinned.filter { it in known }.distinct()
+        val ranked = usages.filter { it.count > 0 && it.key !in pins }
             .sortedWith(compareByDescending<Usage> { it.count }.thenByDescending { it.lastUsed }.thenBy { it.key })
             .map { it.key }
-            .distinct()
-            .take(max.coerceIn(0, MAX))
+        // Room left: copies never opened, in the given (list) order, so the launcher menu is
+        // useful from the first day and always shows each copy under its current name.
+        val unused = usages.filter { it.count <= 0 && it.key !in pins }.map { it.key }
+        return (pins + ranked + unused).distinct().take(max.coerceIn(0, MAX))
+    }
+}
+
+/**
+ * «سنجاق» (pin): pinned copies come first on the home list and in the shortcuts. A pin is stored
+ * as a sequence number (key to seq, presentation store only); a lower number was pinned earlier.
+ */
+object PinOrder {
+    /** The keys of [pins] in pin order (earliest first; ties by key, so stable). */
+    fun pinnedKeys(pins: Map<String, Long>): List<String> =
+        pins.entries.sortedWith(compareBy<Map.Entry<String, Long>>({ it.value }, { it.key })).map { it.key }
+
+    /**
+     * [items] with the pinned ones first in pin order, then the others in their given order
+     * (unchanged). Pinning or unpinning one copy never moves the other pinned copies.
+     */
+    fun <T> order(items: List<T>, pins: Map<String, Long>, key: (T) -> String): List<T> {
+        if (pins.isEmpty()) return items
+        val rank = pinnedKeys(pins).withIndex().associate { (i, k) -> k to i }
+        val pinned = items.filter { key(it) in rank }.sortedBy { rank.getValue(key(it)) }
+        return pinned + items.filter { key(it) !in rank }
+    }
+
+    /** Sequence number for a new pin: after every existing one. */
+    fun nextSeq(pins: Map<String, Long>): Long = (pins.values.maxOrNull() ?: 0L) + 1L
 }
