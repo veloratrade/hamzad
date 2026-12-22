@@ -89,7 +89,20 @@ public class SystemProviderStub extends ClassInvocationStub implements BContentP
                 result.putString("value", DeviceSpoofManager.getAndroidIdForCurrentUser());
                 return result;
             }
-            return method.invoke(mBase, args);
+            try {
+                return method.invoke(mBase, args);
+            } catch (java.lang.reflect.InvocationTargetException e) {
+                Throwable cause = top.niunaijun.blackbox.utils.SettingsWrites.unwrap(e);
+                // 0.2.10: a copy cannot write the phone's settings (GMS 26.49 ComponentEnabler
+                // wrote Settings.Secure and died, "clean gms30s FAIL"); drop the write.
+                if (mSettingsProvider && top.niunaijun.blackbox.utils.SettingsWrites.isWriteCall(args)
+                        && top.niunaijun.blackbox.utils.SettingsWrites.isRefusal(cause)) {
+                    top.niunaijun.blackbox.utils.Slog.w("SystemProviderStub",
+                            "settings write refused for the copy, dropped: " + cause);
+                    return new Bundle();
+                }
+                throw cause;
+            }
         }
         
         
@@ -105,7 +118,13 @@ public class SystemProviderStub extends ClassInvocationStub implements BContentP
             // 0.2.4: host package + host uid, no tag (HostIdentity), never the copy's package.
             top.niunaijun.blackbox.utils.HostIdentity.sanitizeAttributionArgs(args);
         }
-        return method.invoke(mBase, args);
+        try {
+            return method.invoke(mBase, args);
+        } catch (java.lang.reflect.InvocationTargetException e) {
+            // the provider's own exception, not the reflective wrapper (which the caller sees as
+            // UndeclaredThrowableException and cannot catch)
+            throw top.niunaijun.blackbox.utils.SettingsWrites.unwrap(e);
+        }
     }
 
     private boolean isSystemProviderAuthority(String authority) {
