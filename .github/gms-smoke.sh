@@ -45,29 +45,25 @@ shot() { timeout 30 adb shell screencap -p /sdcard/shot.png >/dev/null 2>&1 && t
 field() { grep "MCSMOKE.*TARGET_STARTED" "$1" | tail -1 | grep -oE " $2=[^ ]*" | cut -d= -f2; }
 CUR_VER=$(sed -n 's/.*versionName "\(.*\)".*/\1/p' app/build.gradle | head -1)
 
-# 0.2.13: Play Store auto-updates Google Play services / Play Store while the smoke runs (run
+# 0.2.13: Play Store updates itself and Google Play services in the middle of the smoke (run
 # 51142601359: API 34/36 GMS 25.08 -> 26.49 and Play Store 45.3 -> 55.1 mid-run; the package being
-# replaced kills and freezes GMS, API 35 then lost adb and every later phase). Play Store's default
-# is "auto-update over Wi-Fi only", so Wi-Fi is switched off and the image's mobile data (same
-# internet) is used. Only if mobile data gives no validated network is Wi-Fi switched back on.
-# Never a gate; the release job does not depend on this job. The versions before and after the
-# run are reported so an update that still happens is visible.
+# replaced kills and freezes GMS, API 35 then lost adb and every later phase). Switching Wi-Fi off
+# was not enough (Play Store still updated over mobile data, PR #16 first run). So the real Play
+# Store app gets no network for the run: Android 13+ firewall chain 3 (`cmd connectivity
+# set-package-networking-enabled false com.android.vending`, per-uid, no root). Copies are not
+# affected (a copy's Play Store runs in the host app's process and uid), Google Play services keep
+# their network. Never a gate; the release job does not depend on this job. The versions before
+# and after the run are reported so an update that still happens is visible.
 gver() { timeout 60 adb shell dumpsys package "$1" 2>/dev/null | grep -m1 -oE "versionName=[^ ]+" | cut -d= -f2 | tr -d '\r'; }
 G0=$(gver com.google.android.gms); V0=$(gver com.android.vending)
-default_net() { timeout 30 adb shell dumpsys connectivity 2>/dev/null | grep -m1 -E "^ *Active default network:" | grep -oE "[0-9]+$"; }
-timeout 30 adb shell svc data enable >/dev/null 2>&1 || true
-timeout 30 adb shell svc wifi disable >/dev/null 2>&1 || true
-NET=none
-for i in $(seq 1 12); do
-  sleep 5
-  if timeout 30 adb shell dumpsys connectivity 2>/dev/null | grep "NetworkAgentInfo" | grep -E "CELLULAR|MOBILE" | grep -q "VALIDATED" && [ -n "$(default_net)" ]; then NET=mobile; break; fi
-done
-if [ $NET != mobile ]; then
-  timeout 30 adb shell svc wifi enable >/dev/null 2>&1 || true
-  NET=wifi; sleep 15
-fi
-timeout 30 adb shell dumpsys connectivity > $OUT/connectivity.txt 2>&1 || true
-res "(info) network for the run: $NET (Wi-Fi off = no Play Store auto-updates); gms=$G0 vending=$V0"
+timeout 30 adb shell cmd connectivity set-chain3-enabled true > $OUT/playstore-netblock.txt 2>&1
+timeout 30 adb shell cmd connectivity set-package-networking-enabled false com.android.vending >> $OUT/playstore-netblock.txt 2>&1
+PS_NET=$(timeout 30 adb shell cmd connectivity get-package-networking-enabled com.android.vending 2>&1 | tr -d '\r' | tail -1)
+echo "get-package-networking-enabled: $PS_NET" >> $OUT/playstore-netblock.txt
+# a download that was already running stops with the process
+timeout 30 adb shell am force-stop com.android.vending >/dev/null 2>&1 || true
+case "$PS_NET" in *deny*|*false*) PS_BLOCK=on ;; *) PS_BLOCK="off ($PS_NET)" ;; esac
+res "(info) Play Store network blocked for the run: $PS_BLOCK; gms=$G0 vending=$V0"
 
 timeout 60 adb shell pm list packages | grep -E "com.google.android.gms$|com.android.vending$|com.google.android.gsf$" | tee $OUT/google-packages.txt
 timeout 60 adb shell dumpsys package com.google.android.gms | grep -m2 -E "versionName|versionCode" | tee -a $OUT/google-packages.txt
@@ -435,8 +431,8 @@ check_gms clean
 gms_procs clean gate
 
 G1=$(gver com.google.android.gms); V1=$(gver com.android.vending)
-if [ "$G0" = "$G1" ] && [ "$V0" = "$V1" ]; then res "(info) no Google update during the run: gms=$G1 vending=$V1 network=$NET"
-else res "(info) Google packages UPDATED during the run: gms $G0 -> $G1, vending $V0 -> $V1 network=$NET"; fi
+if [ "$G0" = "$G1" ] && [ "$V0" = "$V1" ]; then res "(info) no Google update during the run: gms=$G1 vending=$V1 (Play Store blocked: $PS_BLOCK)"
+else res "(info) Google packages UPDATED during the run: gms $G0 -> $G1, vending $V0 -> $V1 (Play Store blocked: $PS_BLOCK)"; fi
 echo "======== results (GMS, API $SDK)"; cat $OUT/result.txt
 [ $RESULT = 0 ] && echo "GMS SMOKE PASS" || echo "GMS SMOKE FAIL"
 [ $RESULT = 0 ] && echo PASS > $OUT/verdict.txt || echo FAIL > $OUT/verdict.txt
