@@ -74,4 +74,11 @@ interface IBAccountManagerService {
 //        String packageName, in UserHandle userHandle);
 
 //    void onAccountAccessed(String token);
+
+    /* Hamzad backup («بازیابی کامل»): the accounts of the types [packageName] authenticates in
+       [userId], as AccountsCodec bytes; null when there are none. */
+    byte[] exportAccounts(int userId, String packageName);
+    /* Puts accounts from exportAccounts back into [userId] (added or updated, never removed).
+       Returns how many, -1 on a damaged blob. */
+    int importAccounts(int userId, String packageName, in byte[] data);
 }

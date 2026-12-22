@@ -36,6 +36,8 @@ public class ProbeActivity extends Activity {
         sb.append(" filesDir=").append(getFilesDir().getAbsolutePath());
         // 0.2.9: per-copy Android Keystore + clipboard from a copy (KeystoreProbe).
         sb.append(KeystoreProbe.run(this));
+        // 0.2.10: this app's own AccountManager account (account backup/restore check).
+        sb.append(AccountProbe.run(this));
         PackageManager pm = getPackageManager();
         sb.append(" gms=").append(version(pm, "com.google.android.gms"));
         sb.append(" vending=").append(version(pm, "com.android.vending"));

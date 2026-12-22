@@ -8,8 +8,11 @@ import java.nio.file.Files;
 
 /**
  * The per-copy «بازگردانی کامل حساب» switch: a file "full_restore" in the copy's software
- * keystore folder holding "1" (on) or "0" (off). Missing = off (the default; copies made before
- * this option stay as they were). Read by the copy's own process at key creation time.
+ * keystore folder holding "1" (on) or "0" (off). 0.2.9 final (owner decision 2026-12-22): on
+ * for every copy by default, so a missing file means ON; only an explicit "0" (the per-copy
+ * switch under «پیشرفته», for an app that has trouble) turns it off. Read by the copy's own
+ * process at key creation time. Keys a copy already keeps (in hardware or software) are never
+ * touched by this switch.
  */
 public final class FullRestoreFlag {
     public static final String FILE = "full_restore";
@@ -18,12 +21,17 @@ public final class FullRestoreFlag {
 
     public static boolean isOn(File dir) {
         File f = new File(dir, FILE);
-        if (!f.isFile()) return false;
+        if (!f.isFile()) return true;
         try {
-            return "1".equals(new String(Files.readAllBytes(f.toPath()), StandardCharsets.US_ASCII).trim());
+            return !"0".equals(new String(Files.readAllBytes(f.toPath()), StandardCharsets.US_ASCII).trim());
         } catch (IOException e) {
-            return false;
+            return true;
         }
+    }
+
+    /** Whether the copy's folder holds an explicit "0" (the user turned it off). */
+    public static boolean isExplicitlyOff(File dir) {
+        return !isOn(dir);
     }
 
     public static void set(File dir, boolean on) throws IOException {

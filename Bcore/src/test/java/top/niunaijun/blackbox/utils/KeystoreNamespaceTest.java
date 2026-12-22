@@ -26,6 +26,21 @@ public class KeystoreNamespaceTest {
 
     @Rule public TemporaryFolder tmp = new TemporaryFolder();
 
+    @Test public void ownerOfARealAlias() {
+        String real = new KeystoreNamespace(3, "com.hark.android").toReal(HARK);
+        String[] o = KeystoreNamespace.owner(real);
+        assertEquals("3", o[0]);
+        assertEquals("com.hark.android", o[1]);
+        assertEquals(HARK, o[2]);
+        assertEquals("a:b", KeystoreNamespace.owner("hamzad:0:x.y:a:b")[2]);
+        assertNull(KeystoreNamespace.owner(HARK));
+        assertNull(KeystoreNamespace.owner("hamzad:x:com.a:k"));
+        assertNull(KeystoreNamespace.owner("hamzad::com.a:k"));
+        assertNull(KeystoreNamespace.owner("hamzad:1:com.a:"));
+        assertNull(KeystoreNamespace.owner("hamzad:1:com.a"));
+        assertNull(KeystoreNamespace.owner(null));
+    }
+
     @Test public void eachCopyHasItsOwnRealAlias() {
         KeystoreNamespace slot0 = new KeystoreNamespace(0, "com.hark.android");
         KeystoreNamespace slot3 = new KeystoreNamespace(3, "com.hark.android");

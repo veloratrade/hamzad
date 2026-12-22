@@ -21,16 +21,16 @@
     <string name="backup_last_never">هنوز پشتیبانی گرفته نشده.</string>
     <string name="backup_last">آخرین پشتیبان: %1$s</string>
     <string name="backup_last_error">آخرین تلاش انجام نشد: %1$s</string>
-    <string name="backup_auto">پشتیبان‌گیری خودکار روزانه (با وای‌فای، هنگام شارژ)</string>
+    <string name="backup_auto">پشتیبان‌گیری خودکار هر ۱۲ ساعت و بعد از افزودن نسخه (وای‌فای یا داده‌ی همراه)</string>
     <string name="backup_now">الان پشتیبان بگیر</string>
-    <string name="backup_restore">بازیابی از گوگل درایو</string>
+    <string name="backup_restore">انتخاب پشتیبان از گوگل درایو (با گزینه‌ها)</string>
     <string name="backup_passphrase">رمز اضافه برای پشتیبان‌ها (اختیاری)</string>
     <string name="backup_google_off">پشتیبان‌گیری در گوگل درایو در این نسخه‌ی برنامه فعال نیست. ذخیره در فایل روی گوشی کار می‌کند.</string>
 
     <string name="backup_file_title">فایل روی گوشی</string>
-    <string name="backup_file_note">بدون گوگل هم می‌توانید پشتیبان را در یک فایل رمزدار ذخیره کنید و بعداً از همان فایل برگردانید.</string>
+    <string name="backup_file_note">بدون گوگل هم می‌توانید پشتیبان را در یک فایل رمزدار ذخیره کنید و بعداً با کد بازیابی همان فایل برگردانید.</string>
     <string name="backup_export">ذخیره در فایل</string>
-    <string name="backup_import">بازیابی از فایل</string>
+    <string name="backup_import">بازیابی از فایل (با گزینه‌ها)</string>
 
     <string name="backup_caveat">توجه: بعضی برنامه‌ها ورود حساب را به همان گوشی گره می‌زنند؛ بعد از بازیابی ممکن است لازم باشد دوباره وارد حسابشان شوید. خود برنامه‌ها در پشتیبان نیستند؛ برای بازیابی هر نسخه، برنامه‌ی اصلی‌اش باید روی گوشی نصب باشد.</string>
 
@@ -62,7 +62,7 @@
     <string name="restore_replace">جایگزین کن</string>
     <string name="restore_skip">رد شوند</string>
     <string name="restore_replace_confirm_title">جایگزینی داده‌ی این نسخه‌ها؟</string>
-    <string name="restore_replace_confirm_message">داده‌ی فعلی این نسخه‌ها پاک نمی‌شود؛ به پوشه‌ی «restore-safety» داخل فضای همزاد منتقل می‌شود و داده‌ی پشتیبان جایش می‌نشیند.</string>
+    <string name="restore_replace_confirm_message">داده‌ی فعلی این نسخه‌ها پاک نمی‌شود؛ به پوشه‌ی «restore-safety» داخل فضای همزاد منتقل می‌شود و داده‌ی پشتیبان جایش می‌نشیند. هر وقت خواستید، از بخش «نسخه‌های کنار گذاشته‌شده» در همین صفحه برش گردانید.</string>
     <string name="restore_nothing">چیزی برای بازیابی نماند.</string>
     <string name="restore_missing">این برنامه‌ها روی گوشی نصب نیستند؛ اول از فروشگاه نصبشان کنید و دوباره بازیابی کنید:\n%1$s</string>
     <string name="restore_done_title">بازیابی انجام شد</string>
@@ -87,4 +87,64 @@
     <string name="export_done">فایل پشتیبان ذخیره شد: %1$s نسخه.</string>
     <string name="export_failed">ذخیره‌ی فایل انجام نشد: %1$s</string>
     <string name="import_needs_account">این فایل با حساب گوگل ساخته شده؛ اول با همان حساب وارد شوید.</string>
+    <!-- «نسخه‌های کنار گذاشته‌شده» (restore-safety) -->
+    <string name="safety_title">نسخه‌های کنار گذاشته‌شده</string>
+    <string name="safety_note">وقتی بازیابی با «جایگزین کن» انجام شود، داده‌ی قبلی نسخه پاک نمی‌شود و این‌جا نگه داشته می‌شود. با «برگرداندن» همان داده سر جایش برمی‌گردد و داده‌ی فعلی نسخه هم پاک نمی‌شود؛ خودش این‌جا کنار گذاشته می‌شود.</string>
+    <string name="safety_empty">چیزی کنار گذاشته نشده است.</string>
+    <string name="safety_loading">در حال خواندن…</string>
+    <string name="safety_load_failed">فهرست خوانده نشد: %1$s</string>
+    <string name="safety_stamp">کنار گذاشته در %1$s</string>
+    <string name="safety_slot">نسخه‌ی %1$s</string>
+    <string name="safety_keys">کلیدهای ورود</string>
+    <string name="safety_from_backup">داده‌ی پشتیبانی که با برگرداندن کنار رفت</string>
+    <string name="safety_missing_copy">این نسخه دیگر نیست؛ دوباره ساخته می‌شود</string>
+    <string name="safety_undo">برگرداندن</string>
+    <string name="safety_undo_confirm_title">برگرداندن داده‌ی «%1$s»؟</string>
+    <string name="safety_undo_confirm_message">نسخه بسته می‌شود و داده‌ای که %1$s کنار گذاشته شد سر جایش برمی‌گردد. داده‌ی فعلی این نسخه پاک نمی‌شود؛ در همین فهرست کنار گذاشته می‌شود تا اگر خواستید دوباره برش گردانید.</string>
+    <string name="safety_undo_done_title">برگردانده شد</string>
+    <string name="safety_undo_done">داده‌ی قبلی «%1$s» برگشت.</string>
+    <string name="safety_undo_done_aside">داده‌ای که تا الان در این نسخه بود پاک نشد و در «نسخه‌های کنار گذاشته‌شده» نگه داشته شد.</string>
+    <string name="safety_undo_reinstalled">نسخه دوباره در همان جایگاه ساخته شد.</string>
+    <string name="safety_undo_failed">برگرداندن انجام نشد.\n\n%1$s</string>
+    <string name="safety_stage">در حال برگرداندن داده…</string>
+    <!-- 0.2.9 final: simple screen -->
+    <string name="backup_intro_simple">همه‌ی نسخه‌ها با داده، کلیدهای ورود و نامشان در یک پشتیبان رمزدار. بازگردانی همه را برمی‌گرداند؛ داده‌ی فعلی پاک نمی‌شود و کنار گذاشته می‌شود.</string>
+    <string name="backup_full">پشتیبان‌گیری کامل</string>
+    <string name="restore_full">بازگردانی کامل</string>
+    <string name="backup_main_sign_in">ورود با گوگل (پشتیبان خودکار در درایو)</string>
+    <string name="backup_main_drive">پشتیبان در گوگل درایو (%1$s)</string>
+    <string name="backup_main_file">بدون حساب گوگل: پشتیبان در یک فایل رمزدار روی گوشی</string>
+    <string name="backup_main_auto_on">پشتیبان خودکار (هر ۱۲ ساعت و بعد از افزودن نسخه) روشن است.</string>
+    <string name="backup_relogin">این نسخه‌ها برای بکاپ کامل یک بار ورود دوباره لازم دارند: %1$s</string>
+    <string name="backup_relogin_how">(از حساب برنامه خارج و دوباره وارد شوید؛ کلیدی که به اثرانگشت/قفل صفحه یا تأیید سخت‌افزاری بسته است همیشه روی گوشی می‌ماند.)</string>
+    <string name="safety_toggle">بازگشت به قبل از بازیابی</string>
+    <string name="advanced_toggle">پیشرفته</string>
+    <string name="restore_full_confirm_title">بازگردانی کامل؟</string>
+    <string name="restore_full_confirm_message">همه‌ی %1$s نسخه‌ی پشتیبان %2$s برگردانده می‌شوند. داده‌ی فعلی نسخه‌های هم‌نام پاک نمی‌شود؛ کنار گذاشته می‌شود و از «بازگشت به قبل از بازیابی» قابل برگرداندن است.</string>
+    <string name="restore_full_none">پشتیبانی در گوگل درایو این حساب پیدا نشد.</string>
+    <!-- recovery code (0.2.9 final) -->
+    <string name="code_title">کد بازیابی</string>
+    <string name="code_new_message">این کد فقط همین یک بار نشان داده می‌شود. آن را کپی کنید و جایی امن (مدیر رمز، کاغذ) نگه دارید. پشتیبان‌های درایو با ورود به همان حساب گوگل هم باز می‌شوند؛ این کد راه دوم است و برای فایل پشتیبانِ روی گوشی لازم است. همزاد این کد را ندارد.</string>
+    <string name="code_copy">کپی</string>
+    <string name="code_copied">کد بازیابی کپی شد.</string>
+    <string name="code_share">ذخیره یا ارسال برای خودم</string>
+    <string name="code_share_text">کد بازیابی پشتیبان همزاد: %1$s</string>
+    <string name="code_saved">ذخیره کردم</string>
+    <string name="code_enter">کد بازیابی ۲۴ نویسه‌ای این پشتیبان را وارد کنید (خط تیره و حروف کوچک/بزرگ مهم نیست).</string>
+    <string name="code_wrong_again">کد درست نبود؛ دوباره وارد کنید.</string>
+    <string name="code_hint">مثلاً 7KQ2-M9XD-…</string>
+    <string name="code_new_title">ساخت کد بازیابی تازه</string>
+    <string name="code_new_confirm">یک کد بازیابی تازه ساخته و یک بار نشان داده می‌شود؛ کد قبلی دیگر کار نمی‌کند. پشتیبان‌ها و کلیدها عوض نمی‌شوند. پشتیبان‌های درایو با حساب گوگل هم باز می‌شوند؛ این کد راه دوم و اختیاری است.</string>
+    <string name="code_new_make">بساز</string>
+    <string name="code_new_done">کد بازیابی تازه ذخیره شد.</string>
+    <string name="device_this">همین گوشی</string>
+    <string name="device_other">گوشی دیگر</string>
+    <!-- first launch (owner 2026-12-22): optional Google sign-in = automatic backup -->
+    <string name="first_run_backup_title">پشتیبان خودکار نسخه‌ها</string>
+    <string name="first_run_backup_text">اگر با حساب گوگل (Gmail) وارد شوید، همزاد هر ۱۲ ساعت و بعد از افزودن هر نسخه از همه‌ی نسخه‌ها و داده‌شان پشتیبان رمزدار می‌گیرد و در پوشه‌ی پنهان همزاد در گوگل درایو خودتان نگه می‌دارد. اگر نسخه‌ها پاک شوند (حتی پس از پاک کردن داده یا نصب دوباره یا روی گوشی تازه)، فقط با ورود به همین حساب گوگل و «بازیابی کامل» برمی‌گردند. ورود اختیاری است و بعداً هم از منو ← «پشتیبان‌گیری و بازیابی» ممکن است.</string>
+    <string name="first_run_backup_sign_in">ورود با گوگل</string>
+    <string name="first_run_backup_skip">فعلاً نه</string>
+    <string name="code_nudge_title">کد بازیابی بسازید</string>
+    <string name="code_nudge_text">کلید باز کردن پشتیبان‌ها الان فقط روی این گوشی (و در پشتیبان گوگلِ گوشی) است. اگر همزاد حذف یا «پاک کردن داده» شود و پشتیبان گوگلِ گوشی خاموش باشد، هیچ پشتیبانی باز نمی‌شود. با یک «کد بازیابی» که جای امنی نگه می‌دارید، همیشه می‌توانید همه‌ی نسخه‌ها را برگردانید.</string>
+    <string name="code_nudge_later">بعداً</string>
 </resources>

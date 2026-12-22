@@ -105,4 +105,36 @@ object CloneList {
 
     fun slotsOf(clones: List<Clone>, packageName: String): Set<Int> =
         clones.filter { it.packageName == packageName }.mapTo(HashSet()) { it.slot }
+
+    /**
+     * Copies saved on disk that the live engine list does not have (owner 2026-12-22: "copies
+     * suddenly vanished"). A copy runs from the phone's own app (installBySystem); when that app
+     * is uninstalled, archived (Android 15 / Play auto-archive of unused apps) or mid-update, the
+     * engine does not load the copy and the list drops it, although its data stays on disk.
+     */
+    fun hiddenOnDisk(live: List<Clone>, disk: List<Clone>): List<Clone> {
+        val seen = live.mapTo(HashSet()) { it.packageName to it.slot }
+        return disk.filter { (it.packageName to it.slot) !in seen }
+    }
+
+    /** State of a copy's original app on the phone. */
+    enum class PhoneApp { INSTALLED, ARCHIVED, MISSING }
+
+    /**
+     * 0.2.10 (owner): the list shown to the user. Live copies, then every copy saved on disk whose
+     * phone app is uninstalled or archived, marked [Listed.needsApp] («نیاز به برنامه») so it
+     * never drops out of the list; its data stays on disk and it comes back when the app is
+     * reinstalled / unarchived. A hidden copy whose app IS on the phone (engine did not load it)
+     * is not added here (it is reported in the notifications instead).
+     */
+    data class Listed(val clone: Clone, val needsApp: Boolean)
+
+    fun withMissingApps(live: List<Clone>, disk: List<Clone>, phoneApp: (String) -> PhoneApp): List<Listed> {
+        val state = HashMap<String, PhoneApp>()
+        val missing = hiddenOnDisk(live, disk).filter { state.getOrPut(it.packageName) { phoneApp(it.packageName) } != PhoneApp.INSTALLED }
+        return live.map { Listed(it, false) } + sorted(missing).map { Listed(it, true) }
+    }
+
+    /** Every copy once (live entries win), for a backup that must not miss a hidden copy. */
+    fun union(live: List<Clone>, disk: List<Clone>): List<Clone> = sorted(live + hiddenOnDisk(live, disk))
 }

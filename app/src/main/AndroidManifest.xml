@@ -60,6 +60,7 @@
         <activity
             android:name=".backup.BackupActivity"
             android:exported="false"
+            android:theme="@style/Theme.Hamzad.Bar"
             android:label="@string/backup_title"
             android:parentActivityName=".MainActivity" />
 

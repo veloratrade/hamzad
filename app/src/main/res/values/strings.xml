@@ -84,7 +84,7 @@ https://github.com/Black00Z/Blacks-BlackBox
     <string name="detail_google">سرویس‌های گوگل</string>
     <string name="detail_notifications">اعلان‌ها</string>
     <string name="detail_full_restore">بازگردانی کامل حساب</string>
-    <string name="detail_full_restore_desc">کلیدهای رمزنگاری این نسخه به‌جای سخت‌افزار گوشی، به‌صورت نرم‌افزاری نگه داشته و رمزشده در پشتیبان گذاشته می‌شوند تا بعد از نصب دوباره و بازیابی، برنامه با همان حساب وارد بماند. برنامه‌هایی که تأیید سخت‌افزاری کلید می‌خواهند (مثل بانک‌ها) ممکن است کار نکنند.</string>
+    <string name="detail_full_restore_desc">روشن (پیش‌فرض): کلیدهای ورود این نسخه به‌صورت نرم‌افزاری نگه داشته و رمزشده در پشتیبان گذاشته می‌شوند تا بعد از بازگردانی، برنامه با همان حساب وارد بماند. کلیدهایی که به اثرانگشت/قفل صفحه یا تأیید سخت‌افزاری بسته‌اند خودکار روی سخت‌افزار گوشی می‌مانند. فقط اگر برنامه‌ای مشکل داشت خاموشش کنید.</string>
     <string name="full_restore_confirm_title">بازگردانی کامل حساب روشن شود؟</string>
     <string name="full_restore_confirm_message">از این به بعد کلیدهای تازه‌ی «%1$s» به‌صورت نرم‌افزاری ساخته می‌شوند و همراه پشتیبان (رمزشده با حساب گوگل یا رمز پشتیبان شما) ذخیره می‌شوند.
 
@@ -175,4 +175,16 @@ https://github.com/Black00Z/Blacks-BlackBox
     <string name="event_launch_failed">«%1$s» باز نشد.</string>
     <string name="event_cleaned">حافظه‌ی موقت «%1$s» پاک شد (%2$s).</string>
     <string name="event_list_error">فهرست کلون‌ها خوانده نشد (نسخه‌ها سر جایشان هستند).</string>
+    <string name="detail_advanced">پیشرفته</string>
+    <string name="full_restore_off_confirm_title">بازگردانی کامل حساب خاموش شود؟</string>
+    <string name="full_restore_off_confirm_message">کلیدهای تازه‌ی «%1$s» دوباره روی سخت‌افزار گوشی ساخته می‌شوند و در پشتیبان نمی‌آیند؛ بعد از بازگردانی باید دوباره وارد حسابش شوید. کلیدهایی که تا حالا نگه داشته شده‌اند پاک نمی‌شوند.</string>
+    <string name="full_restore_turn_off">خاموش کن</string>
+    <!-- owner 2026-12-22: a copy on disk that the engine did not load (not deleted) -->
+    <string name="event_copy_hidden_app_missing">«%1$s» به برنامه‌ی اصلی‌اش (%2$s) نیاز دارد: روی گوشی نصب نیست یا بایگانی (Archive) شده. داده‌ی نسخه پاک نشده و در فهرست با «نیاز به برنامه» مانده است؛ با نصب دوباره یا بازگرداندن برنامه از فروشگاه، نسخه دوباره اجرا می‌شود.</string>
+    <string name="needs_app">نیاز به برنامه</string>
+    <string name="needs_app_title">برنامه‌ی اصلی لازم است</string>
+    <string name="needs_app_text">برنامه‌ی اصلی «%1$s» (%2$s) روی گوشی نصب نیست یا بایگانی شده است. داده‌ی این نسخه سر جایش است و پاک نمی‌شود. برنامه را از فروشگاه دوباره نصب یا بازگردانی کنید تا نسخه دوباره اجرا شود.</string>
+    <string name="needs_app_store">نصب از فروشگاه</string>
+    <string name="needs_app_no_store">فروشگاهی برای نصب این برنامه روی گوشی پیدا نشد.</string>
+    <string name="event_copy_hidden_engine">«%1$s» (%2$s) روی گوشی ذخیره است ولی بارگذاری نشد. داده‌ی آن پاک نشده است؛ همزاد را ببندید و دوباره باز کنید یا از «گزارش خطا» خبر دهید.</string>
 </resources>

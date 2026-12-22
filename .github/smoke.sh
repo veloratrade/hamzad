@@ -19,6 +19,11 @@
 #              reinstall and shown on the main screen, empty name restores the default    (gate)
 #   fullrestore: «بازگردانی کامل حساب» on a new copy, keys made in software, backup -> restore as
 #              another new copy -> the value encrypted before still decrypts           (info)
+#   accountrestore: in that copy the probe adds its own AccountManager account (password +
+#              user data); after backup -> restore to a fresh copy the account is there   (gate)
+#   undorestore: a new copy with marker data, backup, ORIGINAL written, restore REPLACE, the
+#              restore-safety entry put back («برگرداندن») -> ORIGINAL in data/de/ext/keys,
+#              the backup's data moved aside (not lost)                                (info)
 #   io       : (0.2.10) inside the old copy, one file saved to Download by each of 5 methods:
 #              DownloadManager, HttpURLConnection to the public Download folder, MediaStore.Downloads
 #              insert of a .txt, a .pdf (IS_PENDING) and an .apk. The download source is a file
@@ -446,9 +451,48 @@ if [ -n "${FR_SLOT:-}" ]; then
   [ "$(probe_field frrestore runs)" = 2 ] || FR_OK=0
   echo "$FR_KSX" | grep -q "aes:reuse:ok,hmac:reuse:ok,ec:reuse:ok,rsa:reuse:ok" || FR_OK=0
   res "fullrestore (info) backup -> restore as a new copy -> decrypt: $([ $FR_OK = 1 ] && echo PASS || echo FAIL)"
+  # 0.2.10 (gate): the copy's own AccountManager account (added inside the copy by the probe)
+  # is in the backup and comes back in the fresh copy the backup is restored to.
+  AC_OK=1
+  res "accountrestore before: acct=$(probe_field frprep acct) acctAdded=$(probe_field frprep acctAdded) acctPw=$(probe_field frprep acctPw) acctTok=$(probe_field frprep acctTok)"
+  res "accountrestore after:  slot=${FR_TO:-none} acct=$(probe_field frrestore acct) acctPw=$(probe_field frrestore acctPw) acctTok=$(probe_field frrestore acctTok) $(grep -oE 'FRSMOKE BACKUP.*accounts=[a-z]+' $OUT/frrestore-logcat.txt | grep -oE 'accounts=[a-z]+' | head -1)"
+  grep -oE "restore accounts .*" $OUT/frrestore-logcat.txt | head -3 | sed 's/^/accountrestore: /' | tee -a $OUT/result.txt
+  # The prepare run's probe line can be lost when adb drops during that phase (API 35 CI runs on
+  # cbf9a9e: "device offline" right after prepare, frprep probe fields empty although the restored
+  # copy had the account). An EMPTY before-report is then accepted only because the checks below
+  # still prove the add: the restored fresh copy must hold the account with its password and the
+  # random token the prepare run wrote (acctTok=ok). A before-report with any other value fails.
+  AC_BEFORE="$(probe_field frprep acct)"
+  if [ -z "$AC_BEFORE" ]; then
+    echo "accountrestore: prepare probe line not captured (adb drop); relying on the restored copy's token"
+  elif [ "$AC_BEFORE" != "1:smoke@hamzad" ]; then
+    echo "accountrestore: the probe could not add its account in the copy"; AC_OK=0
+  fi
+  [ -n "${FR_TO:-}" ] && [ "$FR_TO" != "$FR_SLOT" ] || { echo "accountrestore: not restored to a fresh copy"; AC_OK=0; }
+  [ "$(probe_field frrestore acct)" = "1:smoke@hamzad" ] || { echo "accountrestore: account missing in the restored copy"; AC_OK=0; }
+  [ "$(probe_field frrestore acctPw)" = ok ] || { echo "accountrestore: password not restored"; AC_OK=0; }
+  [ "$(probe_field frrestore acctTok)" = ok ] || { echo "accountrestore: user data not restored"; AC_OK=0; }
+  verdict accountrestore $AC_OK
 else
   res "fullrestore (info) FAIL: no copy prepared"
+  verdict accountrestore 0
 fi
+go_home; sleep 2
+
+# ---- undorestore (info): «برگرداندن» of the data a REPLACE restore moved to restore-safety.
+echo "======== phase undorestore (info)"
+adb logcat -c
+timeout 30 adb shell am start -n $HOST/.UndoRestoreSmokeActivity --es pkg $PKG >/dev/null 2>&1
+for i in $(seq 1 48); do sleep 5; timeout 30 adb logcat -d -s MCSMOKE:I | grep -q "URSMOKE DONE" && break; done
+timeout 90 adb logcat -d -v threadtime > $OUT/undorestore-logcat.txt
+grep -E "MCSMOKE|MultiCloneBackup" $OUT/undorestore-logcat.txt | sed 's/^.*\(MCSMOKE\|MultiCloneBackup\) *: //' | cut -c1-600 | head -40 || true
+res "undorestore (info) $(grep -oE 'URSMOKE PREPARED.*' $OUT/undorestore-logcat.txt | head -1)"
+res "undorestore (info) $(grep -oE 'URSMOKE ARGON2.*' $OUT/undorestore-logcat.txt | head -1)"
+res "undorestore (info) $(grep -oE 'URSMOKE LISTED.*' $OUT/undorestore-logcat.txt | head -1)"
+res "undorestore (info) $(grep -oE 'URSMOKE RESULT.*' $OUT/undorestore-logcat.txt | head -1)"
+UR_V=$(grep -oE 'URSMOKE RESULT.* verdict=[A-Z]+' $OUT/undorestore-logcat.txt | grep -oE '[A-Z]+$' | head -1)
+grep -q "URSMOKE DONE ok=false" $OUT/undorestore-logcat.txt && res "undorestore (info) error: $(grep -oE 'URSMOKE DONE.*' $OUT/undorestore-logcat.txt | head -1 | cut -c1-400)"
+res "undorestore (info) create -> backup -> restore REPLACE -> undo -> original data back: ${UR_V:-FAIL}"
 go_home; sleep 2
 
 # ---- rename: «تغییر نام» on the old copy, its shortcut relabelled, the name survives a host

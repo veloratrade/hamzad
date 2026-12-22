@@ -42,6 +42,8 @@ object BackupArchive {
     /** In-memory blobs (software keystore), not a folder. */
     const val PART_KEYS = "keys"
     const val KEYS_FILE = "softkeys.bin"
+    /** The copy's own AccountManager accounts (engine AccountsCodec bytes), «بازیابی کامل». */
+    const val ACCOUNTS_FILE = "accounts.bin"
     val PARTS = listOf(PART_DATA, PART_DE, PART_EXT)
     private val ALL_PARTS = PARTS + PART_KEYS
     private const val MAX_BLOB = 16 shl 20
