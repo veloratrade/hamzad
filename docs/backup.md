@@ -1,23 +1,143 @@
-# Backup & restore to Google Drive (0.2.7)
+# پشتیبان‌گیری و بازگردانی همزاد (Backup & restore)
 
-## User flow (nothing to configure)
-1. Menu → «پشتیبان‌گیری و بازیابی» → «ورود با گوگل» (Credential Manager / Sign in with Google: pick an account, no registration).
-2. Approve Google's consent screen for **drive.appdata only** (the app's hidden folder in the user's own Drive; no access to their files).
-3. Done: daily automatic backup is ON (Wi-Fi/unmetered + charging + idle). If this account already has a backup from another phone or an earlier install, it is offered right away («بازیابی», one tap). With no backup yet and copies on the phone, the first backup starts at once.
+## برای کاربر
 
-## Encryption (zero-config)
-- First backup creates a random 256-bit key and stores it in appDataFolder as `hamzad-key.json`; it is cached on the phone wrapped by an Android Keystore key. Same account on another phone = same key, nothing to type.
-- Backup files (`hamzad-backup-YYYYMMDD-HHMMSS.hmzb`): chunked AES-256-GCM (1 MiB chunks, STREAM nonces, header as AAD; tampering/truncation rejected). Format: `clonecore/.../backup/BackupCrypto.kt`.
-- Honest limit: with the default, the key sits next to the backups, so the backups are as private as the Google account. Optional «رمز اضافه» (off by default) wraps the key with PBKDF2-HMAC-SHA256 (310 000 iterations) + AES-GCM; PBKDF2 instead of Argon2 because it is built into Android/JVM (no native lib).
-- Local file export («ذخیره در فایل», SAF): signed in → same account key; not signed in → a passphrase for that file.
+- **پشتیبان‌گیری کامل**: همه‌ی نسخه‌ها، داده‌شان، کلیدهای ورود (بازگردانی کامل حساب) و نامشان در یک پشتیبان رمزدار.
+  با حساب گوگل: در پوشه‌ی پنهان همزاد در گوگل درایو؛ بدون حساب گوگل: یک فایل رمزدار روی گوشی.
+- **بازگردانی کامل**: همه را برمی‌گرداند. داده‌ی فعلی نسخه‌ها پاک نمی‌شود؛ کنار گذاشته می‌شود و از
+  «بازگشت به قبل از بازیابی» با «برگرداندن» قابل برگشت است.
+- پشتیبان خودکار هر ۱۲ ساعت و چند دقیقه پس از افزودن هر نسخه (با هر اینترنتی: وای‌فای یا داده‌ی همراه — تصمیم مالک ۲۰۲۶-۱۲-۲۲؛ قبلاً فقط وای‌فای) با همین محتوا، بعد از ورود با گوگل روشن است.
+- بازیابی فقط با حساب گوگل: بعد از «پاک کردن داده»، نصب دوباره یا روی گوشی تازه (حتی با پشتیبان گوگلِ گوشی خاموش)، ورود با همان حساب گوگل برای باز کردن پشتیبان‌ها کافی است. «کد بازیابی» راه دوم و اختیاری است.
+- نسخه‌ای که برنامه‌ی اصلی‌اش از گوشی حذف یا بایگانی شده، با «نیاز به برنامه» در فهرست می‌ماند و از آن‌جا به فروشگاه می‌رود.
+- «پیشرفته»: انتخاب یک پشتیبان خاص (جدید/جایگزین/رد)، فایل روی گوشی، کد بازیابی تازه، خروج از حساب.
 
-## What a backup contains
-Zip (inside the encryption): `manifest.json` first (format version, app version, device, date, clone list), then per copy `clones/<pkg>@<slot>/{data,de,ext}/…` = `blackbox/data/user/<slot>/<pkg>`, `data/user_de/<slot>/<pkg>`, external `Android/data/<pkg>`. Left out: cache, code_cache, lib, no_backup, symlinks. Not included: the apps (APKs) themselves and accounts added inside copies via the engine's account manager.
+## مدل امنیتی (خلاصه)
 
-## Restore rules
-- The phone's own app must be installed (copies run from it); missing apps are listed.
-- A copy already on the phone in the same slot is never overwritten silently: choose «نسخه‌ی جدید» (next free slot), «جایگزین کن» (current data moved to `restore-safety/<time>/` first, never deleted) or «رد شوند».
-- Apps that bind sessions to the device/Keystore may need a new login after restore.
+هر کاربر کلید تصادفی ۲۵۶ بیتی خودش را دارد که روی گوشی ساخته می‌شود؛ هیچ کلید یا رمز ثابتی در برنامه نیست.
+کلید در Google Block Store گوشی، و از 0.2.10 (تصمیم مالک، ۱۴۰۵/۱۰/۰۱ = 2026-12-22) در پوشه‌ی پنهان همزاد در
+گوگل درایو همان حساب هم نگه داشته می‌شود، تا بازیابی با حساب گوگل به‌تنهایی کار کند. یعنی پشتیبان‌های درایو به اندازه‌ی
+خود حساب گوگل امن‌اند: هر کس به حساب گوگل (و همزاد) دسترسی داشته باشد، آن‌ها را باز می‌کند. فایل پشتیبانی که از درایو
+بیرون برده شود، بدون آن حساب باز نمی‌شود. «کد بازیابی» اختیاری راه دوم است.
 
-## Developer setup (owner, once)
-Google Cloud project `hamzad-518420`: Drive API enabled; OAuth consent screen with scope `.../auth/drive.appdata` (Testing → only listed test users can sign in until published); Android OAuth client for `com.velora.multiclone` + release SHA-1 `40:8A:8F:4B:86:3A:C0:81:3A:A9:BC:63:33:35:36:18:35:DD:B6:2A`; Web OAuth client whose ID is `hamzadWebClientId` in `gradle.properties` (override: env / Actions secret `HAMZAD_WEB_CLIENT_ID`; empty = Google part hidden, file export still works). Debug builds are signed with another key: add an Android client with the debug SHA-1 to test them.
+## Details (for developers / reviewers)
+
+### Keys
+
+- `Keyring` (clonecore): the account's random 256-bit AES keys, `SecureRandom` on the phone. `current`
+  encrypts new backups; older keys only open older backups (e.g. the key of the pre-0.2.9-final plain
+  `hamzad-key.json`).
+- Drive appDataFolder holds `hz-k2.json` (`SecureEnvelope`): public key ids (8-byte truncated
+  SHA-256 of a domain-separated key) and, since 0.2.10, **`escrow`** plus any of the older ones:
+  - `escrow` (owner's decision 2026-12-22, "restore must work with the Google account alone"):
+    the keyring sealed with AES-256-GCM under a random 256-bit key kept in the same file
+    (AAD = format, current id, ids). It makes the Drive backups exactly as private as the Google
+    account (the appDataFolder is private to Hamzad's OAuth client; the user's own Drive UI does
+    not show it). It survives «Clear storage», uninstall/reinstall and a new phone with phone
+    backup off, which Block Store alone does not. New key files always get it; a key file made
+    before 0.2.10 gets it the first time a phone holds the keyring (Google sign-in
+    `ensureEscrow`, any backup or restore). A key file that this phone cannot open (pre-0.2.10,
+    Block Store gone, no escrow yet) still asks for its recovery code once, then gets the escrow.
+  - older places:
+  - `blockStore: true` — the keyring is in Google Block Store, key `hamzad.backup.keyring.v2`,
+    stored with `setShouldBackupToCloud(true)` **only when** `isEndToEndEncryptionAvailable()` is
+    true (screen lock set, Android 9+). Readable only by this app (package + signing certificate);
+    restored by Google's own phone restore (or reinstall with Google backup on); **or**
+  - `recovery`: the keyring sealed with AES-256-GCM under `Argon2id(recovery code)`
+    (m = 64 MiB, t = 3, p = 1, 16-byte salt, parameters stored), AAD = format, current id, ids.
+  Both can be present («ساخت کد بازیابی تازه» adds/replaces the code wrap).
+- Where the keyring is looked for (`KeySources`, JVM-tested): this phone's cache → Block Store →
+  Drive escrow → recovery code (asked only with a screen; the automatic backup never asks).
+- Since 0.2.10 no recovery code is forced (before: on phones without E2EE one was generated and had
+  to be saved). «ساخت کد بازیابی تازه» adds one (24 Crockford-base32 characters = 120 bits), and
+  the escrow is kept when it does. The one-time "make a recovery code" prompt after a backup is
+  skipped when the key file has the escrow (its reason, a key only in Block Store, is gone).
+- On this phone the keyring is also cached in SharedPreferences, wrapped by a non-exportable
+  AES-GCM key in this phone's Android Keystore (`BackupPrefs.cacheBlob`).
+
+### Files
+
+- `.hmzb` format v1 (BackupCrypto): header `HMZB | 1 | keyMode | key info | nonce prefix | chunk size`,
+  then chunked AES-256-GCM ("STREAM"): nonce = prefix | index | last, AAD = the whole header;
+  reordering, truncation or tampering fails.
+  - keyMode 1: key id of a keyring key;
+  - keyMode 3: Argon2id parameters + salt (local files made without a Google account; recovery code);
+  - keyMode 2 (PBKDF2-HMAC-SHA256): read only, for files made before 0.2.9 final.
+- The manifest (app names, copy names, sizes, phone model) is inside the encrypted stream.
+- Drive names are random (`hz-b-<24 hex>.bin`); Drive appProperties carry only format, time,
+  kind, this install's random id and the copy count (no model, no app version, no app names).
+
+### What «بازیابی کامل» brings back (0.2.10)
+
+Per copy, inside the encrypted archive: `data`, `de`, `ext` (minus cache, code_cache, no_backup,
+lib, links), its name (label), its software keystore keys (`keys/softkeys.bin`, «بازگردانی کامل
+حساب») and, new, its own AccountManager accounts (`keys/accounts.bin`, engine `AccountsCodec`:
+name, type, password, user data, auth tokens, visibility; only the account types the copy's own
+app authenticates; own versioned format, not an Android Parcel, so it opens on another Android
+version). Old app versions ignore the accounts entry. Launcher shortcuts are not stored: they
+point at pkg@slot and work again once the copy is back (or are re-added from the copy screen).
+
+Honest limits: a key an app made in the phone's hardware keystore before full restore was on
+(or one bound to the screen lock / fingerprint / attestation) cannot be exported, so that app
+signs in once after a restore (listed on the backup screen). Apps whose server binds the session
+to the device (some banking / Google sign-in) may ask again.
+
+### What is not in a backup, and why: `no_backup`
+
+Each copy's `no_backup` folder (and `cache`, `code_cache`) stays out of every backup on purpose
+(owner-approved 2026-12-22). Apps keep their per-install identity there (Firebase installation
+id / FCM registration, Google Play services' instance id, many SDKs' device ids) — Android's own
+backup skips it for the same reason. Restoring it into a second copy (AS_NEW_COPY) or onto another
+phone would give two copies the same device identity: push messages go to only one of them,
+servers see one device flip between two, and some apps log both out. Without it, a restored copy
+registers as a new install and keeps its account (data, keys, accounts are restored).
+
+### Copy colors and pins (#9)
+
+PR #9 (ui/hamzad-polish, «رنگ نسخه» / «سنجاق», `CloneLook`) is not in this branch. Once #9 is
+merged after #13, a copy's color and pin should be stored per copy in the backup manifest next to
+its `label` and put back on restore (same rule as the name). Not done here: #9's code is not on
+this branch's base; to be added on whichever branch merges second.
+
+### Copies that vanish (0.2.10)
+
+A copy runs from the phone's own app (`installBySystem`). When that app is uninstalled, archived
+(Android 15+ / Play «auto-archive» of apps that are not opened — likely for an original that is
+only used through its copy) or mid-update, the engine does not load the copy and the live list
+drops it, although nothing of it is deleted (`Settings.updatePackageLP` keeps the files). Now:
+- such a copy stays in the list (home, «کلون‌های من», stats) as «نیاز به برنامه» when its phone
+  app is uninstalled or archived (`CloneList.withMissingApps`); its card opens the store that
+  installed the app (remembered while it was installed; Bazaar / Myket / Play / other, then any
+  market:// handler, then Google Play on the web, `StoreLinks`) to reinstall / unarchive it. The
+  card has no delete; nothing is ever removed from the saved list (the engine keeps package.conf);
+- it is also reported once in the notifications with the reason (main screen);
+- backups include every copy saved on disk, not only the loaded ones (before, a hidden copy was
+  left out of automatic backups and pruning then removed the older backups that had it);
+- reinstalling / un-archiving the phone's app brings the copy back with its data.
+Uninstalling Hamzad itself or «Clear storage» in Android settings does delete every copy (Android
+removes the app's private folder): only a backup brings them back.
+
+### First launch
+
+Once, on the first start of a build with the Google part configured and no account: an offer to
+sign in with Google (turns on the automatic backup) with «فعلاً نه». Debug (smoke) builds skip it
+unless started with `--ez first_run_offer true`.
+
+### Migration (older installs)
+
+- First backup after the update: the old key file is opened (plain, or with its passphrase), its key
+  goes into the new keyring next to a **new** current key, and `hz-k2.json` is written. New backups
+  use the new key only. The old `hamzad-key.json` is **not deleted** (owner rule); while it exists,
+  backups made before the update are only as private as the Google account. Removing it is a
+  separate, explicit decision (old backups stay readable through the keyring either way).
+- Old backup files keep their old names until they are pruned or removed by the user.
+
+### What it protects against / what it does not
+
+- Someone with only a backup file (copied out of Drive, an exported file): cannot open it without
+  the Google account (Drive escrow) or the recovery code / Block Store.
+- Someone signed in to the Google account with Hamzad: CAN open the Drive backups (0.2.10, owner's
+  decision: restore with the Google account alone). Protect the Google account (2-step
+  verification).
+- Lost phone + no Google restore + no recovery code: since 0.2.10 the Google account alone brings
+  everything back. Local backup files (no Google) still need their recovery code.
+- A phone that is unlocked and in someone else's hands is out of scope (as for every app).

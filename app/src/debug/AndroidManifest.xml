@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application>
+    <!-- 0.2.10 io smoke: cleartext to the device's loopback only (see res/xml/smoke_network_security.xml). -->
+    <application android:networkSecurityConfig="@xml/smoke_network_security">
         <!-- Debug builds only: lets the emulator smoke test add and launch a copy via adb. -->
         <activity
             android:name=".SmokeActivity"
@@ -14,6 +15,16 @@
         <!-- Debug builds only (0.2.4+): opens the copy detail screen for the smoke screenshots. -->
         <activity
             android:name=".ScreenSmokeActivity"
+            android:exported="true"
+            android:theme="@style/Theme.MultiClone.Transparent" />
+        <!-- Debug builds only (0.2.9+): full-restore smoke (software keystore + backup/restore). -->
+        <activity
+            android:name=".FullRestoreSmokeActivity"
+            android:exported="true"
+            android:theme="@style/Theme.MultiClone.Transparent" />
+        <!-- Debug builds only: undo-restore smoke («برگرداندن» from restore-safety). -->
+        <activity
+            android:name=".UndoRestoreSmokeActivity"
             android:exported="true"
             android:theme="@style/Theme.MultiClone.Transparent" />
         <!-- Debug builds only (0.2.5+): real-app side of the share test from a copy. -->

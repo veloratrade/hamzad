@@ -61,10 +61,16 @@ class SmokeActivity : Activity() {
             val gms = runCatching { top.niunaijun.blackbox.BlackBoxCore.get().isInstallGms(c.slot) }.getOrNull()
             Log.i(TAG, "SLOT ${c.slot} gmsInSlot=$gms")
             // 0.2.5 io smoke: marker in the copy's own files dir -> the probe runs IoProbe once.
+            // 0.2.10: `--es iourl <url>` is written into the marker: the URL the probe downloads
+            // (emulator smoke: a local file server reached through `adb reverse`).
             if (intent.getBooleanExtra("io", false)) {
                 val dir = top.niunaijun.blackbox.core.env.BEnvironment.getDataFilesDir(c.packageName, c.slot)
                 dir.mkdirs()
-                Log.i(TAG, "IO_MARK ${java.io.File(dir, "io-once").createNewFile()}")
+                val mark = java.io.File(dir, "io-once")
+                val created = mark.createNewFile()
+                val url = intent.getStringExtra("iourl")
+                if (!url.isNullOrBlank()) mark.writeText(url)
+                Log.i(TAG, "IO_MARK $created url=${url ?: "default"}")
             }
             val launched = Engine.launch(applicationContext, c)
             // Google packages in the copy's slot after the launch-time sync (gms smoke).

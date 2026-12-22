@@ -51,6 +51,9 @@ class MainActivity : AppCompatActivity() {
         window.decorView.systemUiVisibility = window.decorView.systemUiVisibility or
             View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
         setContentView(R.layout.activity_main)
+        // 0.2.9 final: «بازگردانی کامل حساب» on for every existing copy, once (flag files only)
+        Thread({ runCatching { com.velora.multiclone.backup.BackupService.migrateFullRestoreDefault(applicationContext) } }, "hamzad-fr-default").start()
+        if (savedInstanceState == null) offerBackupSignInOnce()
         drawer = findViewById(R.id.main_root)
         // DrawerLayout paints the status bar itself (theme colour); the mockup shows the art there.
         drawer.setStatusBarBackgroundColor(Color.TRANSPARENT)
@@ -221,7 +224,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }, "multiclone-disk-list").start()
-        Engine.read({ Engine.listClones(applicationContext).map { CloneStatus.of(it) } }) { result ->
+        Engine.read({ MissingApps.listed(applicationContext, Engine.listClones(applicationContext)) }) { result ->
             if (gen != refreshGen || isFinishing || isDestroyed) return@read
             loading.visibility = View.GONE
             val clones = result.getOrElse {
@@ -243,6 +246,8 @@ class MainActivity : AppCompatActivity() {
                 return@read
             }
             val all = clones.map { it.clone }
+            // also reported once in the notifications when a copy needs its phone app (listed «نیاز به برنامه»)
+            noteHiddenCopies(clones.filter { !it.needsApp }.map { it.clone })
             adapter.submit(CloneLook.ordered(clones).take(HomeRules.HOME_GRID_MAX))
             empty.visibility = if (clones.isEmpty()) View.VISIBLE else View.GONE
             seeAll.visibility = if (clones.isEmpty()) View.INVISIBLE else View.VISIBLE
@@ -275,5 +280,59 @@ class MainActivity : AppCompatActivity() {
 
         /** One «فهرست خوانده نشد» event per app start, not one per retry. */
         private var listErrorLogged = false
+    }
+
+    /**
+     * First launch (owner, 2026-12-22): optional Google sign-in that turns on automatic backup of
+     * every copy, with «فعلاً نه». Shown once; never again after either answer. Only when the
+     * Google part is configured in this build and no account is signed in yet.
+     */
+    private fun offerBackupSignInOnce() {
+        val prefs = com.velora.multiclone.backup.BackupPrefs
+        if (!prefs.googleConfigured || prefs.account(this) != null || prefs.firstRunPromptShown(this)) return
+        // debug (emulator smoke) builds: not on top of the screens the smoke reads, unless asked
+        if (BuildConfig.DEBUG && !intent.getBooleanExtra("first_run_offer", false)) return
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(R.string.first_run_backup_title)
+            .setMessage(R.string.first_run_backup_text)
+            .setCancelable(false)
+            .setPositiveButton(R.string.first_run_backup_sign_in) { _, _ ->
+                prefs.setFirstRunPromptShown(this)
+                startActivity(android.content.Intent(this, com.velora.multiclone.backup.BackupActivity::class.java)
+                    .putExtra(com.velora.multiclone.backup.BackupActivity.EXTRA_SIGN_IN, true))
+            }
+            .setNegativeButton(R.string.first_run_backup_skip) { _, _ -> prefs.setFirstRunPromptShown(this) }
+            .show()
+    }
+
+    /**
+     * Owner 2026-12-22 ("copies suddenly vanished"): a copy saved on disk that the engine did not
+     * load (its phone app uninstalled, archived by Android / Play auto-archive, or mid-update)
+     * drops out of the live list although nothing of it was deleted. Each such copy is reported
+     * once in the notifications with the reason, so it is not taken for lost. Files only.
+     */
+    private fun noteHiddenCopies(live: List<com.velora.multiclone.core.Clone>) {
+        val app = applicationContext
+        Thread({
+            runCatching {
+                val hidden = com.velora.multiclone.core.CloneList.hiddenOnDisk(live, Engine.listClonesFromDisk(app))
+                val p = app.getSharedPreferences("hamzad_hidden_copies", MODE_PRIVATE)
+                val noted = p.getStringSet("noted", emptySet()) ?: emptySet()
+                val now = hidden.mapTo(HashSet()) { it.packageName + "@" + it.slot }
+                for (c in hidden) {
+                    val key = c.packageName + "@" + c.slot
+                    if (key in noted) continue
+                    val phoneHas = runCatching { app.packageManager.getApplicationInfo(c.packageName, 0); true }.getOrDefault(false)
+                    val name = c.customName ?: c.appLabel
+                    val text = if (phoneHas) getString(R.string.event_copy_hidden_engine, name, c.packageName)
+                        else getString(R.string.event_copy_hidden_app_missing, name, c.packageName)
+                    EventStore.add(app, AppEvent.Kind.ERROR, text)
+                    android.util.Log.w("MultiCloneList", "copy on disk not loaded: $key phoneHasApp=$phoneHas")
+                }
+                // keep only the ones still hidden, so a copy that comes back and vanishes again is reported again
+                p.edit().putStringSet("noted", now).apply()
+                if (hidden.any { (it.packageName + "@" + it.slot) !in noted }) runOnUiThread { if (!isDestroyed) bindBadge() }
+            }.onFailure { CrashLog.record("noteHiddenCopies", it) }
+        }, "multiclone-hidden-copies").start()
     }
 }

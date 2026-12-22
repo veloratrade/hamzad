@@ -140,6 +140,7 @@ class PickAppActivity : AppCompatActivity() {
                 return@run
             }
             if (report.created.isNotEmpty()) {
+                runCatching { com.velora.multiclone.backup.BackupWorker.afterAdd(app, report.created.size) }
                 EventStore.add(app, AppEvent.Kind.CREATED, app.getString(R.string.event_created, PersianDigits.toPersian(report.created.size), row.label))
             }
             if (report.failed.isNotEmpty()) {

@@ -7,7 +7,9 @@ package com.velora.multiclone.core.backup
  * the backup list can be shown before anything is downloaded ([BackupSummary]).
  *
  * formatVersion is bumped only for changes an older reader cannot handle; unknown fields are
- * ignored, so adding fields is not a format change.
+ * ignored, so adding fields is not a format change. Version 2: the archive may hold "keys"
+ * entries (full restore); a backup without them is still written as version 1, readable by
+ * older Hamzad versions ([versionFor]).
  */
 data class BackupManifest(
     val formatVersion: Int = FORMAT_VERSION,
@@ -38,6 +40,12 @@ data class BackupManifest(
         val sourceVersionCode: Long? = null,
         val files: Long = 0,
         val bytes: Long = 0,
+        /** «بازگردانی کامل حساب» was on for this copy (restored with it). */
+        val fullRestore: Boolean = false,
+        /** Live keys in its software keystore when backed up (informational). */
+        val softKeys: Int = 0,
+        /** The copy's own AccountManager accounts in the backup (they come back signed in). */
+        val accounts: Boolean = false,
     ) {
         val key: String get() = BackupArchive.cloneKey(packageName, slot)
     }
@@ -57,7 +65,7 @@ data class BackupManifest(
                 "installId" to device.installId,
             ),
             "clones" to clones.map {
-                linkedMapOf(
+                linkedMapOf<String, Any?>(
                     "package" to it.packageName,
                     "slot" to it.slot,
                     "appLabel" to it.appLabel,
@@ -66,7 +74,11 @@ data class BackupManifest(
                     "sourceVersionCode" to it.sourceVersionCode,
                     "files" to it.files,
                     "bytes" to it.bytes,
-                )
+                ).apply {
+                    if (it.fullRestore) put("fullRestore", true)
+                    if (it.softKeys > 0) put("softKeys", it.softKeys)
+                    if (it.accounts) put("accounts", true)
+                }
             },
         )
     )
@@ -78,7 +90,9 @@ data class BackupManifest(
 
     companion object {
         const val FORMAT_NAME = "hamzad-backup"
-        const val FORMAT_VERSION = 1
+        const val FORMAT_VERSION = 2
+        /** The lowest version that can carry these copies (2 only when one has software keys). */
+        fun versionFor(hasKeys: Boolean): Int = if (hasKeys) 2 else 1
         const val KIND_MANUAL = "manual"
         const val KIND_AUTO = "auto"
 
@@ -116,6 +130,9 @@ data class BackupManifest(
                     sourceVersionCode = c.long("sourceVersionCode"),
                     files = c.long("files") ?: 0,
                     bytes = c.long("bytes") ?: 0,
+                    fullRestore = c["fullRestore"] == true,
+                    softKeys = c.int("softKeys") ?: 0,
+                    accounts = c["accounts"] == true,
                 )
             }
             return BackupManifest(
@@ -158,6 +175,19 @@ data class BackupSummary(
         "hmzApp" to appVersionName.take(40),
         "hmzCreated" to createdAt.toString(),
         "hmzDevice" to deviceModel.take(60),
+        "hmzInstall" to installId.take(40),
+        "hmzKind" to kind,
+        "hmzClones" to cloneCount.toString(),
+    )
+
+    /**
+     * What Drive shows about a backup from 0.2.9 final: only the format, time, kind, this
+     * install's random id and the copy count (no phone model, no app version, no app names;
+     * those stay inside the encrypted file).
+     */
+    fun toPrivateProperties(): Map<String, String> = linkedMapOf(
+        "hmzFormat" to formatVersion.toString(),
+        "hmzCreated" to createdAt.toString(),
         "hmzInstall" to installId.take(40),
         "hmzKind" to kind,
         "hmzClones" to cloneCount.toString(),

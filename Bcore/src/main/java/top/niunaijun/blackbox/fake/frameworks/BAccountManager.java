@@ -331,4 +331,22 @@ public class BAccountManager extends BlackManager<IBAccountManagerService> {
             e.printStackTrace();
         }
     }
+
+    /**
+     * Hamzad backup: the accounts [packageName] authenticates in copy slot [userId] (AccountsCodec
+     * bytes), null when it has none. Throws when the engine could not be asked, so a backup never
+     * mistakes "engine unreachable" for "no accounts".
+     */
+    public byte[] exportAccounts(int userId, String packageName) throws RemoteException {
+        IBAccountManagerService s = getService();
+        if (s == null) throw new RemoteException("account service unavailable");
+        return s.exportAccounts(userId, packageName);
+    }
+
+    /** Hamzad restore: puts the accounts of a backup back into slot [userId]. Returns how many, -1 = damaged. */
+    public int importAccounts(int userId, String packageName, byte[] data) throws RemoteException {
+        IBAccountManagerService s = getService();
+        if (s == null) throw new RemoteException("account service unavailable");
+        return s.importAccounts(userId, packageName, data);
+    }
 }

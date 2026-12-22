@@ -64,9 +64,15 @@ public class IOCore {
         if (path.contains("/blackbox/")) {
             return path;
         }
+        // A black-listed prefix (the phone's own shared folders: Download, Pictures, ...) means
+        // "do not redirect": return the path as given. 0.2.9: this returned the matched PREFIX
+        // (TrieTree.search answers the rule's word, e.g. "/storage/emulated/0/Download"), so a
+        // copy's open("/storage/emulated/0/Download/x.txt") through the libcore Os hook (OsStub)
+        // became open("/storage/emulated/0/Download") -> EISDIR, and File.exists()/length() of
+        // any file there asked about the folder instead (CI run 50933393178, all APIs).
         String search = sBlackTree.search(path);
         if (!TextUtils.isEmpty(search))
-            return search;
+            return path;
 
         
         String key = mTrieTree.search(path);

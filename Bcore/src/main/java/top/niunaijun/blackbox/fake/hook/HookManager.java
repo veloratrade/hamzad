@@ -88,6 +88,10 @@ import top.niunaijun.blackbox.fake.service.IUserManagerProxy;
 import top.niunaijun.blackbox.fake.service.IVibratorServiceProxy;
 import top.niunaijun.blackbox.fake.service.IVpnManagerProxy;
 import top.niunaijun.blackbox.fake.service.IWifiManagerProxy;
+import top.niunaijun.blackbox.fake.service.ISliceManagerProxy;
+import top.niunaijun.blackbox.fake.service.INsdManagerProxy;
+import top.niunaijun.blackbox.fake.service.IDropBoxManagerProxy;
+import top.niunaijun.blackbox.fake.service.UnavailableStatsService;
 import top.niunaijun.blackbox.fake.service.IWifiScannerProxy;
 import top.niunaijun.blackbox.fake.service.IWindowManagerProxy;
 import top.niunaijun.blackbox.fake.service.context.ContentServiceStub;
@@ -194,6 +198,10 @@ public class HookManager {
             addInjector(AppInstrumentation.get());
             
             addInjector(new IWifiManagerProxy());
+            addInjector(new ISliceManagerProxy());
+            addInjector(new INsdManagerProxy());
+            addInjector(new IDropBoxManagerProxy());
+            addInjector(new UnavailableStatsService());
             addInjector(new IWifiScannerProxy());
             addInjector(new ApkAssetsProxy());
             addInjector(new ResourcesManagerProxy());
@@ -251,6 +259,14 @@ public class HookManager {
             
             if (BuildCompat.isL()) {
                 addInjector(new IJobServiceProxy());
+            }
+
+            // 0.2.9: clipboard calls name the host package (copy crashed: "Package ... does not
+            // belong to <host uid>"), and each copy gets its own Android Keystore aliases
+            // (keystore2, Android 12+; a copy's key was deleted by another copy).
+            addInjector(new top.niunaijun.blackbox.fake.service.IClipboardProxy());
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                addInjector(new top.niunaijun.blackbox.fake.service.IKeystoreServiceProxy());
             }
         }
         injectAll();

@@ -25,6 +25,9 @@ import javax.crypto.spec.SecretKeySpec
  * header  "HMZB" | version=1 (1) | keyMode (1) | key info | noncePrefix (7) | chunkSize (int32 BE)
  *   keyMode 1 (account key):  keyId (8)                      key = 32 random bytes (see KeyEnvelope)
  *   keyMode 2 (passphrase):   iterations (int32) | salt (16)  key = PBKDF2-HMAC-SHA256(passphrase)
+ *                             (read only: files made before 0.2.9 final)
+ *   keyMode 3 (recovery code): memKiB | iterations | parallelism (int32 each) | salt (16)
+ *                             key = Argon2id(recovery code), see Argon2Kdf / RecoveryCode
  * chunks  repeated: last (1: 0/1) | ctLen (int32) | AES-256-GCM(chunk) incl. 16-byte tag
  *   nonce = noncePrefix | chunkIndex (int32 BE) | last ; AAD = the whole header
  * ```
@@ -34,15 +37,16 @@ import javax.crypto.spec.SecretKeySpec
  * changed, reordered, dropped or truncated chunk fails authentication: the reader requires the
  * chunk flagged last and nothing after it.
  *
- * Why PBKDF2 (310 000 iterations, OWASP 2023) and not Argon2: it is in every Android and JVM
- * without a native library; it is only used for the optional passphrase and for local files
- * exported without a Google account. The default zero-config path uses a random 256-bit key.
+ * Keys: mode 1 uses the account's random 256-bit key (Keyring, never stored readable in Drive);
+ * mode 3 (local files without an account) Argon2id of a random recovery code. PBKDF2 (mode 2)
+ * is kept only to open older files.
  */
 object BackupCrypto {
     val MAGIC = byteArrayOf('H'.code.toByte(), 'M'.code.toByte(), 'Z'.code.toByte(), 'B'.code.toByte())
     const val VERSION: Byte = 1
     const val MODE_ACCOUNT_KEY: Byte = 1
     const val MODE_PASSPHRASE: Byte = 2
+    const val MODE_RECOVERY: Byte = 3
     const val KEY_BYTES = 32
     const val KEY_ID_BYTES = 8
     const val SALT_BYTES = 16
@@ -83,13 +87,18 @@ object BackupCrypto {
     /** How a file is (to be) encrypted. */
     sealed class KeySpec {
         class Account(val key: ByteArray) : KeySpec()
+        /** Old files only (PBKDF2). New files use [Recovery]. */
         class Passphrase(val passphrase: CharArray, val iterations: Int = PBKDF2_ITERATIONS) : KeySpec()
+        class Recovery(val code: CharArray, val params: Argon2Kdf.Params = Argon2Kdf.Params()) : KeySpec()
+        /** Opening only: any key of the account's keyring, picked by the header's key id. */
+        class Ring(val keyring: Keyring) : KeySpec()
     }
 
     /** What a file header says about its key, read before any key is needed. */
     sealed class HeaderInfo {
         data class Account(val keyIdHex: String) : HeaderInfo()
         data class Passphrase(val iterations: Int) : HeaderInfo()
+        data class Recovery(val params: Argon2Kdf.Params) : HeaderInfo()
     }
 
     class WrongKey(message: String) : GeneralSecurityException(message)
@@ -115,6 +124,19 @@ object BackupCrypto {
                 header.write(salt)
                 deriveKey(spec.passphrase, salt, spec.iterations)
             }
+            is KeySpec.Recovery -> {
+                val salt = randomBytes(SALT_BYTES)
+                header.write(MODE_RECOVERY.toInt())
+                header.write(ByteBuffer.allocate(12).putInt(spec.params.memoryKiB).putInt(spec.params.iterations).putInt(spec.params.parallelism).array())
+                header.write(salt)
+                Argon2Kdf.deriveFromCode(spec.code, salt, spec.params)
+            }
+            is KeySpec.Ring -> {
+                val k = spec.keyring.current
+                header.write(MODE_ACCOUNT_KEY.toInt())
+                header.write(keyId(k))
+                k
+            }
         }
         header.write(randomBytes(NONCE_PREFIX))
         header.write(ByteBuffer.allocate(4).putInt(chunkSize).array())
@@ -136,9 +158,17 @@ object BackupCrypto {
         val spec = keyFor(header.info) ?: throw WrongKey("no key for this backup")
         val key = when (val info = header.info) {
             is HeaderInfo.Account -> {
-                val k = (spec as? KeySpec.Account)?.key ?: throw WrongKey("backup needs the account key")
+                val k = when (spec) {
+                    is KeySpec.Account -> spec.key
+                    is KeySpec.Ring -> spec.keyring.byId(info.keyIdHex) ?: throw WrongKey("backup was made with another key")
+                    else -> throw WrongKey("backup needs the account key")
+                }
                 if (keyIdHex(k) != info.keyIdHex) throw WrongKey("backup was made with another key")
                 k
+            }
+            is HeaderInfo.Recovery -> {
+                val c = (spec as? KeySpec.Recovery)?.code ?: throw WrongKey("backup needs its recovery code")
+                Argon2Kdf.deriveFromCode(c, header.salt!!, info.params)
             }
             is HeaderInfo.Passphrase -> {
                 val p = (spec as? KeySpec.Passphrase)?.passphrase ?: throw WrongKey("backup needs a passphrase")
@@ -173,6 +203,13 @@ object BackupCrypto {
                 if (it !in MIN_ITERATIONS..MAX_ITERATIONS) throw CorruptBackup("bad iteration count")
                 salt = read(SALT_BYTES)
                 HeaderInfo.Passphrase(it)
+            }
+            MODE_RECOVERY -> {
+                val b = ByteBuffer.wrap(read(12))
+                val p = Argon2Kdf.Params(b.int, b.int, b.int)
+                if (!p.valid()) throw CorruptBackup("bad Argon2 parameters")
+                salt = read(SALT_BYTES)
+                HeaderInfo.Recovery(p)
             }
             else -> throw CorruptBackup("unknown key mode")
         }

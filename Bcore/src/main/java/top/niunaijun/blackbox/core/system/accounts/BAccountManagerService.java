@@ -1347,6 +1347,91 @@ public class BAccountManagerService extends IBAccountManagerService.Stub impleme
         }
     }
 
+    // ---- Hamzad backup («بازیابی کامل»): a copy's own accounts out of / into a backup ----
+
+    private java.util.Set<String> typesAuthenticatedBy(String packageName) {
+        java.util.Set<String> types = new java.util.HashSet<>();
+        if (packageName == null) return types;
+        synchronized (mAuthenticatorCache.authenticators) {
+            for (Map.Entry<String, AuthenticatorInfo> e : mAuthenticatorCache.authenticators.entrySet()) {
+                AuthenticatorInfo info = e.getValue();
+                if (info != null && info.serviceInfo != null && packageName.equals(info.serviceInfo.packageName)) {
+                    types.add(e.getKey());
+                }
+            }
+        }
+        return types;
+    }
+
+    @Override
+    public byte[] exportAccounts(int userId, String packageName) {
+        try {
+            java.util.Set<String> types = typesAuthenticatedBy(packageName);
+            if (types.isEmpty()) return null;
+            List<AccountsCodec.Record> all = new ArrayList<>();
+            BUserAccounts accounts = getUserAccounts(userId);
+            synchronized (accounts.lock) {
+                for (BAccount a : accounts.accounts) {
+                    if (a == null || a.account == null) continue;
+                    AccountsCodec.Record r = new AccountsCodec.Record(a.account.type, a.account.name);
+                    r.password = a.password;
+                    if (a.accountUserData != null) r.userData.putAll(a.accountUserData);
+                    if (a.authTokens != null) r.authTokens.putAll(a.authTokens);
+                    if (a.visibility != null) r.visibility.putAll(a.visibility);
+                    r.lastAuthenticated = a.updateLastAuthenticatedTime;
+                    all.add(r);
+                }
+            }
+            List<AccountsCodec.Record> own = AccountsCodec.owned(all, types);
+            return own.isEmpty() ? null : AccountsCodec.encode(own);
+        } catch (Throwable t) {
+            Slog.w(TAG, "exportAccounts " + packageName + "@" + userId + " failed", t);
+            return null;
+        }
+    }
+
+    @Override
+    public int importAccounts(int userId, String packageName, byte[] data) {
+        List<AccountsCodec.Record> records;
+        try {
+            records = AccountsCodec.decode(data);
+        } catch (Throwable t) {
+            Slog.w(TAG, "importAccounts " + packageName + "@" + userId + ": damaged blob", t);
+            return -1;
+        }
+        // Only the copy's own account types (the blob was filtered when it was made; this keeps a
+        // hand-made blob from planting accounts of another app). Unknown types (authenticator
+        // not parsed yet) are accepted only when the package declares none we know of.
+        java.util.Set<String> types = typesAuthenticatedBy(packageName);
+        if (!types.isEmpty()) records = AccountsCodec.owned(records, types);
+        int n = 0;
+        BUserAccounts accounts = getUserAccounts(userId);
+        synchronized (accounts.lock) {
+            for (AccountsCodec.Record r : records) {
+                Account account;
+                try {
+                    account = new Account(r.name, r.type);
+                } catch (Throwable bad) {
+                    continue;
+                }
+                BAccount b = accounts.getAccount(account);
+                if (b == null) b = accounts.addAccount(account);
+                if (b == null) continue;
+                b.password = r.password;
+                b.accountUserData = new java.util.LinkedHashMap<>(r.userData);
+                b.authTokens = new java.util.LinkedHashMap<>(r.authTokens);
+                b.visibility = new java.util.LinkedHashMap<>(r.visibility);
+                b.updateLastAuthenticatedTime = r.lastAuthenticated;
+                n++;
+            }
+            if (n > 0 && !saveAllAccounts()) {
+                Slog.w(TAG, "importAccounts " + packageName + "@" + userId + ": could not persist");
+                return -1;
+            }
+        }
+        return n;
+    }
+
     public BUserAccounts getUserAccounts(int userId) {
         synchronized (mUserAccountsMap) {
             BUserAccounts bUserAccounts = mUserAccountsMap.get(userId);

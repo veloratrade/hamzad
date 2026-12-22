@@ -18,11 +18,15 @@ import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import com.velora.multiclone.CrashLog
+import com.velora.multiclone.GoldEdgeDrawable
+import com.velora.multiclone.GoldPillDrawable
+import com.velora.multiclone.HzGold
 import com.velora.multiclone.R
 import com.velora.multiclone.core.PersianDigits
 import com.velora.multiclone.core.backup.BackupCrypto
 import com.velora.multiclone.core.backup.BackupManifest
 import com.velora.multiclone.core.backup.BackupPlanner
+import com.velora.multiclone.core.backup.RestoreSafety
 import com.velora.multiclone.forceRtl
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -48,6 +52,17 @@ class BackupActivity : AppCompatActivity() {
     private lateinit var importBtn: MaterialButton
     private lateinit var progressBox: View
     private lateinit var progressText: TextView
+    private lateinit var safetyBox: LinearLayout
+    private lateinit var fullBackupBtn: TextView
+    private lateinit var fullRestoreBtn: TextView
+    private lateinit var mainStatus: TextView
+    private lateinit var mainSignIn: MaterialButton
+    private lateinit var relogin: TextView
+    private lateinit var safetyToggle: TextView
+    private lateinit var advancedToggle: TextView
+    private lateinit var advancedBox: View
+    /** «بازگردانی کامل» from a picked file: restore everything without asking about conflicts. */
+    private var pendingAutoRestore = false
 
     private var pendingEmail: String? = null
     private var pendingName: String? = null
@@ -71,7 +86,9 @@ class BackupActivity : AppCompatActivity() {
     }
 
     private val openFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) import(uri)
+        val auto = pendingAutoRestore
+        pendingAutoRestore = false
+        if (uri != null) import(uri, auto)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -95,6 +112,27 @@ class BackupActivity : AppCompatActivity() {
         importBtn = findViewById(R.id.b_import)
         progressBox = findViewById(R.id.b_progress_box)
         progressText = findViewById(R.id.b_progress_text)
+        safetyBox = findViewById(R.id.b_safety_box)
+        safetyBox.background = GoldEdgeDrawable(radiusDp = 16f)
+        fullBackupBtn = findViewById(R.id.b_full_backup)
+        fullRestoreBtn = findViewById(R.id.b_full_restore)
+        mainStatus = findViewById(R.id.b_main_status)
+        mainSignIn = findViewById(R.id.b_main_sign_in)
+        relogin = findViewById(R.id.b_relogin)
+        safetyToggle = findViewById(R.id.b_safety_toggle)
+        advancedToggle = findViewById(R.id.b_advanced_toggle)
+        advancedBox = findViewById(R.id.b_advanced_box)
+        fullBackupBtn.background = GoldPillDrawable()
+        fullRestoreBtn.background = GoldPillDrawable()
+        fullBackupBtn.setOnClickListener { fullBackup() }
+        fullRestoreBtn.setOnClickListener { fullRestore() }
+        mainSignIn.setOnClickListener { startSignIn() }
+        safetyToggle.setOnClickListener { toggle(safetyBox) }
+        advancedToggle.setOnClickListener { toggle(advancedBox) }
+        if (savedInstanceState?.getBoolean("safety_open") == true) safetyBox.visibility = View.VISIBLE
+        if (savedInstanceState?.getBoolean("advanced_open") == true) advancedBox.visibility = View.VISIBLE
+        pendingAutoRestore = savedInstanceState?.getBoolean("auto_restore") == true
+        bindToggles()
 
         if (!BackupPrefs.googleConfigured) {
             findViewById<View>(R.id.b_google_card).visibility = View.GONE
@@ -113,15 +151,23 @@ class BackupActivity : AppCompatActivity() {
             if (!ignoreSwitch) togglePassphrase(on)
         }
         exportBtn.setOnClickListener { startExport() }
-        importBtn.setOnClickListener { openFile.launch(arrayOf("*/*")) }
+        importBtn.setOnClickListener { pendingAutoRestore = false; openFile.launch(arrayOf("*/*")) }
         refreshUi()
-        if (BackupPrefs.account(this) != null) loadPassphraseState()
+        // 0.2.9 final: the old optional passphrase is replaced by the recovery code (Argon2id)
+        passphrase.visibility = View.GONE
+        findViewById<View>(R.id.b_recovery_code).setOnClickListener { confirmNewRecoveryCode() }
+        // first-launch offer on the main screen: go straight to Google sign-in
+        if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_SIGN_IN, false) &&
+            BackupPrefs.googleConfigured && BackupPrefs.account(this) == null) startSignIn()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString("pending_email", pendingEmail)
         outState.putString("pending_name", pendingName)
+        outState.putBoolean("safety_open", safetyBox.visibility == View.VISIBLE)
+        outState.putBoolean("advanced_open", advancedBox.visibility == View.VISIBLE)
+        outState.putBoolean("auto_restore", pendingAutoRestore)
     }
 
     override fun onSupportNavigateUp(): Boolean {
@@ -131,6 +177,8 @@ class BackupActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refreshUi()
+        loadSafety()
+        loadRelogin()
     }
 
     // ---- UI state ----
@@ -152,11 +200,18 @@ class BackupActivity : AppCompatActivity() {
         if (err == BackupWorker.NEEDS_SIGN_IN) lines += getString(R.string.backup_needs_sign_in)
         else if (!err.isNullOrBlank()) lines += getString(R.string.backup_last_error, err)
         last.text = lines.joinToString("\n")
+        val main = ArrayList<String>()
+        main += if (signedIn && BackupPrefs.googleConfigured) getString(R.string.backup_main_drive, email) else getString(R.string.backup_main_file)
+        main += lines
+        if (signedIn && BackupPrefs.googleConfigured && BackupPrefs.autoEnabled(this)) main += getString(R.string.backup_main_auto_on)
+        mainStatus.text = main.joinToString("\n")
+        mainSignIn.visibility = if (BackupPrefs.googleConfigured && (!signedIn || err == BackupWorker.NEEDS_SIGN_IN)) View.VISIBLE else View.GONE
         setBusy(running)
     }
 
     private fun setBusy(busy: Boolean) {
-        for (b in listOf(signIn, signOut, backupNow, restoreBtn, exportBtn, importBtn, auto, passphrase)) b.isEnabled = !busy
+        for (b in listOf(signIn, signOut, backupNow, restoreBtn, exportBtn, importBtn, auto, passphrase, mainSignIn)) b.isEnabled = !busy
+        for (b in listOf(fullBackupBtn, fullRestoreBtn)) { b.isEnabled = !busy; b.alpha = if (busy) 0.5f else 1f }
         progressBox.visibility = if (busy) View.VISIBLE else View.GONE
     }
 
@@ -293,12 +348,13 @@ class BackupActivity : AppCompatActivity() {
     private fun afterFirstSignIn(email: String) {
         job({
             val d = drive(email)
+            // 0.2.10: the backup key goes to Drive with the sign-in, so a restore after «Clear
+            // storage» / reinstall / a new phone needs nothing but this Google account.
+            BackupService.ensureEscrow(this, d, email)
             val latest = BackupPlanner.latestRestorable(BackupService.remoteBackups(d))
-            val pass = BackupService.passphraseOn(d)
-            Triple(latest, BackupService.listClones(this).size, pass)
+            Triple(latest, BackupService.listClones(this).size, false)
         }) { r ->
             r.onSuccess { (latest, localCount, pass) ->
-                setPassphraseSwitch(pass)
                 val mine = BackupPrefs.installId(this)
                 if (latest != null && latest.summary.installId != mine && !BackupPrefs.restoreOfferDone(this, email)) {
                     offerRestore(email, latest)
@@ -314,10 +370,10 @@ class BackupActivity : AppCompatActivity() {
         if (isFinishing || isDestroyed) return
         AlertDialog.Builder(this)
             .setTitle(R.string.backup_offer_title)
-            .setMessage(getString(R.string.backup_offer_message, formatDate(r.summary.createdAt), fa(r.summary.cloneCount), r.summary.deviceModel))
+            .setMessage(getString(R.string.backup_offer_message, formatDate(r.summary.createdAt), fa(r.summary.cloneCount), deviceText(r.summary)))
             .setPositiveButton(R.string.backup_offer_restore) { _, _ ->
                 BackupPrefs.setRestoreOfferDone(this, email)
-                restoreRemote(email, r)
+                restoreRemote(email, r, full = true)
             }
             .setNegativeButton(R.string.backup_offer_later) { _, _ -> BackupPrefs.setRestoreOfferDone(this, email) }
             .show()
@@ -356,13 +412,14 @@ class BackupActivity : AppCompatActivity() {
     private fun backupNow(email: String) {
         val p = progress()
         job({
-            BackupService.backupToDrive(this, drive(email), email, BackupManifest.KIND_MANUAL, stopClones = true, passphrase = askPassphrase, progress = p)
+            BackupService.backupToDrive(this, drive(email), email, BackupManifest.KIND_MANUAL, stopClones = true, passphrase = askPassphrase, progress = p, ui = recoveryUi)
         }) { r ->
             r.onSuccess { res ->
                 val m = res.manifest ?: return@onSuccess
                 BackupPrefs.recordBackup(this, m.createdAt)
                 refreshUi()
                 toast(getString(R.string.backup_done, fa(m.clones.size), size(m.totalBytes)))
+                nudgeRecoveryCode(email)
             }.onFailure {
                 if (it !is NeedsConsent) BackupPrefs.recordError(this, errorText(it))
                 handleFailure(it, R.string.backup_failed)
@@ -378,7 +435,7 @@ class BackupActivity : AppCompatActivity() {
             val list = r.getOrElse { handleFailure(it, R.string.restore_failed); return@job }
             if (list.isEmpty()) { message(getString(R.string.backup_restore), getString(R.string.backup_none_found)); return@job }
             val labels = list.map {
-                getString(R.string.backup_list_item, formatDate(it.summary.createdAt), fa(it.summary.cloneCount), it.summary.deviceModel)
+                getString(R.string.backup_list_item, formatDate(it.summary.createdAt), fa(it.summary.cloneCount), deviceText(it.summary))
             }.toTypedArray()
             AlertDialog.Builder(this)
                 .setTitle(R.string.backup_list_title)
@@ -388,13 +445,13 @@ class BackupActivity : AppCompatActivity() {
         }
     }
 
-    private fun restoreRemote(email: String, r: BackupPlanner.Remote) {
+    private fun restoreRemote(email: String, r: BackupPlanner.Remote, full: Boolean = false) {
         val p = progress()
         job({
-            val opened = BackupService.downloadFromDrive(this, drive(email), email, r.id, 0, askPassphrase, p)
+            val opened = BackupService.downloadFromDrive(this, drive(email), email, r.id, 0, askPassphrase, p, recoveryUi)
             opened to BackupService.plan(this, opened)
         }) { res ->
-            res.onSuccess { (opened, plan) -> confirmRestore(opened, plan.first, plan.second) }
+            res.onSuccess { (opened, plan) -> if (full) confirmFullRestore(opened, plan.first, plan.second) else confirmRestore(opened, plan.first, plan.second) }
                 .onFailure { handleFailure(it, R.string.restore_failed) }
         }
     }
@@ -452,6 +509,212 @@ class BackupActivity : AppCompatActivity() {
                 val ok = res.failed.isEmpty() && res.missingApps.isEmpty()
                 message(getString(if (ok) R.string.restore_done_title else R.string.restore_partial_title), parts.joinToString("\n\n"))
             }.onFailure { handleFailure(it, R.string.restore_failed) }
+            loadSafety()
+            loadRelogin()
+        }
+    }
+
+    // ---- the two main actions (0.2.9 final) ----
+
+    private fun toggle(v: View) {
+        v.visibility = if (v.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        bindToggles()
+    }
+
+    private fun bindToggles() {
+        safetyToggle.text = getString(R.string.safety_toggle) + if (safetyBox.visibility == View.VISIBLE) "  ▴" else "  ▾"
+        advancedToggle.text = getString(R.string.advanced_toggle) + if (advancedBox.visibility == View.VISIBLE) "  ▴" else "  ▾"
+    }
+
+    private fun deviceText(s: com.velora.multiclone.core.backup.BackupSummary): String =
+        s.deviceModel.ifEmpty { if (s.installId == BackupPrefs.installId(this)) getString(R.string.device_this) else getString(R.string.device_other) }
+
+    private fun googleReady(): String? = BackupPrefs.account(this)?.takeIf { BackupPrefs.googleConfigured }
+
+    /** «پشتیبان‌گیری کامل»: every copy with its data, keys and name, to Drive when signed in, else to a file. */
+    private fun fullBackup() {
+        if (running) { toast(getString(R.string.backup_busy)); return }
+        val email = googleReady()
+        if (email != null) backupNow(email) else startExport()
+    }
+
+    /**
+     * «بازگردانی کامل»: the newest backup in Drive (any phone) when signed in, else a picked
+     * file; every copy in it comes back, copies already here are moved aside safely first.
+     */
+    private fun fullRestore() {
+        if (running) { toast(getString(R.string.backup_busy)); return }
+        val email = googleReady()
+        if (email == null) { pendingAutoRestore = true; openFile.launch(arrayOf("*/*")); return }
+        job({ BackupService.remoteBackups(drive(email)).filter { it.summary.cloneCount > 0 } }) { r ->
+            val list = r.getOrElse { handleFailure(it, R.string.restore_failed); return@job }
+            val newest = list.maxByOrNull { it.summary.createdAt }
+            if (newest == null) { message(getString(R.string.restore_full), getString(R.string.restore_full_none)); return@job }
+            restoreRemote(email, newest, full = true)
+        }
+    }
+
+    /** One confirmation, then everything: no per-copy choice; conflicts are REPLACE (moved aside, undoable). */
+    private fun confirmFullRestore(opened: BackupService.Opened, plan: List<BackupPlanner.Item>, existing: Map<String, Set<Int>>) {
+        if (isFinishing || isDestroyed) { opened.discard(); return }
+        val missing = plan.filter { it.action == BackupPlanner.Action.MISSING_APP }.map { it.entry.appLabel }.distinct()
+        val steps = BackupPlanner.steps(plan, existing, BackupPlanner.ConflictChoice.REPLACE)
+        if (steps.isEmpty()) {
+            opened.discard()
+            message(getString(R.string.restore_partial_title),
+                if (missing.isNotEmpty()) getString(R.string.restore_missing, missing.joinToString("، ")) else getString(R.string.restore_nothing))
+            return
+        }
+        var started = false
+        AlertDialog.Builder(this)
+            .setTitle(R.string.restore_full_confirm_title)
+            .setMessage(getString(R.string.restore_full_confirm_message, fa(steps.size), formatDate(opened.manifest.createdAt)))
+            .setPositiveButton(R.string.restore_full) { _, _ -> started = true; runRestore(opened, steps, missing) }
+            .setNegativeButton(R.string.cancel, null)
+            .setOnDismissListener { if (!started) opened.discard() }
+            .show()
+    }
+
+    /** «این نسخه‌ها برای بکاپ کامل یک بار ورود دوباره لازم دارند: …» (keys still in the phone's hardware). */
+    private fun loadRelogin() {
+        jobs.execute {
+            val names = runCatching {
+                BackupService.copiesWithHardwareKeys(BackupService.listClones(this)).map { it.displayName }
+            }.onFailure { CrashLog.record("hardware keys check", it) }.getOrDefault(emptyList())
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                if (names.isEmpty()) relogin.visibility = View.GONE
+                else {
+                    relogin.text = getString(R.string.backup_relogin, names.joinToString("، ")) + "\n" + getString(R.string.backup_relogin_how)
+                    relogin.visibility = View.VISIBLE
+                }
+            }
+        }
+    }
+
+    // ---- «نسخه‌های کنار گذاشته‌شده» (restore-safety) ----
+
+    private class SafetyRow(val entry: RestoreSafety.Entry, val label: String, val copyExists: Boolean)
+
+    /** Reads the list on the job thread (files only; the copies' names from the phone). */
+    private fun loadSafety() {
+        if (safetyBox.childCount == 0) showSafetyText(getString(R.string.safety_loading))
+        jobs.execute {
+            val r = runCatching {
+                val existing = runCatching { BackupService.listClones(this).map { it.packageName to it.slot }.toSet() }.getOrNull()
+                BackupService.listSafety().map { s ->
+                    s to s.entries.map { e -> SafetyRow(e, safetyLabel(e), existing?.contains(e.packageName to e.slot) ?: true) }
+                }
+            }
+            r.exceptionOrNull()?.let { CrashLog.record("restore-safety list", it) }
+            runOnUiThread { if (!isDestroyed) showSafety(r) }
+        }
+    }
+
+    private fun safetyLabel(e: RestoreSafety.Entry): String {
+        e.customName?.takeIf { it.isNotBlank() }?.let { return it }
+        val app = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(e.packageName, 0)).toString() }
+            .getOrDefault(e.packageName)
+        return app + " " + fa(e.slot + 1)
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun safetyText(s: CharSequence, sp: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
+        text = s
+        textSize = sp
+        setTextColor(color)
+        if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
+        textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+        textDirection = View.TEXT_DIRECTION_ANY_RTL
+        setLineSpacing(0f, 1.2f)
+    }
+
+    private fun safetyHeader() {
+        safetyBox.removeAllViews()
+        val title = safetyText(getString(R.string.safety_title), 17f, getColor(R.color.hz_gold), bold = true)
+        safetyBox.addView(title)
+        HzGold.goldText(title)
+        safetyBox.addView(safetyText(getString(R.string.safety_note), 13f, getColor(R.color.hz_text_dim)),
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+    }
+
+    private fun showSafetyText(s: String) {
+        safetyHeader()
+        safetyBox.addView(safetyText(s, 14f, android.graphics.Color.WHITE), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+    }
+
+    private fun showSafety(r: Result<List<Pair<RestoreSafety.Stamp, List<SafetyRow>>>>) {
+        val list = r.getOrElse { showSafetyText(getString(R.string.safety_load_failed, errorText(it))); return }
+        if (list.isEmpty()) { showSafetyText(getString(R.string.safety_empty)); return }
+        safetyHeader()
+        for ((stamp, rows) in list) {
+            val when_ = stamp.at?.let { formatDate(it) } ?: stamp.stamp
+            safetyBox.addView(safetyText(getString(R.string.safety_stamp, when_), 14f, getColor(R.color.hz_gold), bold = true),
+                LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
+            for (row in rows) safetyBox.addView(safetyRow(row, when_), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        }
+    }
+
+    private fun safetyRow(row: SafetyRow, whenText: String): View {
+        val e = row.entry
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            minimumHeight = dp(56)
+        }
+        val icon = android.widget.ImageView(this).apply {
+            setImageDrawable(runCatching { packageManager.getApplicationIcon(e.packageName) }.getOrElse { this@BackupActivity.getDrawable(R.mipmap.ic_launcher) })
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        box.addView(icon, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(10) })
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(safetyText(row.label, 15f, android.graphics.Color.WHITE, bold = true))
+        val bits = ArrayList<String>()
+        bits += getString(R.string.safety_slot, fa(e.slot + 1))
+        bits += size(e.bytes)
+        if (e.keysDir?.let { java.io.File(it, "softkeys.bin").isFile } == true) bits += getString(R.string.safety_keys)
+        col.addView(safetyText(bits.joinToString(" · "), 12.5f, getColor(R.color.hz_text_dim)))
+        if (e.undoOf != null) col.addView(safetyText(getString(R.string.safety_from_backup), 12.5f, getColor(R.color.hz_text_dim)))
+        if (!row.copyExists) col.addView(safetyText(getString(R.string.safety_missing_copy), 12.5f, getColor(R.color.hz_text_dim)))
+        box.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+        val btn = safetyText(getString(R.string.safety_undo), 14f, getColor(R.color.hz_gold_light), bold = true).apply {
+            gravity = android.view.Gravity.CENTER
+            textAlignment = View.TEXT_ALIGNMENT_CENTER
+            minHeight = dp(40); minWidth = dp(92)
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            background = GoldEdgeDrawable(radiusDp = 20f, strokeDp = 1f, edgeAlpha = 200)
+            isClickable = true; isFocusable = true
+            contentDescription = getString(R.string.safety_undo) + " " + row.label
+            setOnClickListener { confirmUndo(row, whenText) }
+        }
+        box.addView(btn, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
+        return box
+    }
+
+    private fun confirmUndo(row: SafetyRow, whenText: String) {
+        if (running) { toast(getString(R.string.backup_busy)); return }
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.safety_undo_confirm_title, row.label))
+            .setMessage(getString(R.string.safety_undo_confirm_message, whenText))
+            .setPositiveButton(R.string.safety_undo) { _, _ -> undo(row) }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun undo(row: SafetyRow) {
+        job({
+            runOnUiThread { progressText.text = getString(R.string.safety_stage) }
+            BackupService.undoRestore(this, row.entry)
+        }) { r ->
+            r.onSuccess { out ->
+                val lines = ArrayList<String>()
+                lines += getString(R.string.safety_undo_done, row.label)
+                if (out.reinstalled) lines += getString(R.string.safety_undo_reinstalled)
+                if (out.result.newStamp != null) lines += getString(R.string.safety_undo_done_aside)
+                message(getString(R.string.safety_undo_done_title), lines.joinToString("\n\n"))
+            }.onFailure { handleFailure(it, R.string.safety_undo_failed) }
+            loadSafety()
         }
     }
 
@@ -463,39 +726,153 @@ class BackupActivity : AppCompatActivity() {
         ignoreSwitch = false
     }
 
-    private fun loadPassphraseState() {
-        val email = BackupPrefs.account(this) ?: return
-        if (!BackupPrefs.googleConfigured) return
-        jobs.execute {
-            val on = runCatching { driveFor(email)?.let { BackupService.passphraseOn(it) } }.getOrNull()
-            if (on != null) runOnUiThread { if (!isDestroyed) setPassphraseSwitch(on) }
+    private fun togglePassphrase(@Suppress("UNUSED_PARAMETER") on: Boolean) {
+        // replaced by «کد بازیابی تازه» (the switch is hidden)
+        setPassphraseSwitch(false)
+    }
+
+    // ---- recovery code (0.2.9 final) ----
+
+    /** Blocks the job thread on the two dialogs; see BackupService.RecoveryUi. */
+    private val recoveryUi = object : BackupService.RecoveryUi {
+        override fun showNewCode(code: String): Boolean {
+            val latch = CountDownLatch(1)
+            var ok = false
+            runOnUiThread { showCodeDialog(code) { ok = it; latch.countDown() } }
+            latch.await()
+            return ok
+        }
+
+        override fun askCode(wrongBefore: Boolean): CharArray? {
+            val latch = CountDownLatch(1)
+            var out: CharArray? = null
+            runOnUiThread {
+                codeInputDialog(if (wrongBefore) getString(R.string.code_wrong_again) else getString(R.string.code_enter)) { out = it; latch.countDown() }
+            }
+            latch.await()
+            return out
         }
     }
 
-    private fun togglePassphrase(on: Boolean) {
-        val email = BackupPrefs.account(this) ?: return
-        if (on) {
-            passphraseDialog(getString(R.string.passphrase_new), confirm = true, onCancel = { setPassphraseSwitch(false) }) { p ->
-                if (p == null) { setPassphraseSwitch(false); return@passphraseDialog }
-                job({ BackupService.setPassphrase(this, drive(email), email, askPassphrase, p) }) { r ->
-                    r.onSuccess { toast(getString(R.string.passphrase_saved)) }
-                        .onFailure { setPassphraseSwitch(false); handleFailure(it, R.string.backup_failed) }
-                }
+    private fun showCodeDialog(code: String, done: (Boolean) -> Unit) {
+        if (isFinishing || isDestroyed) { done(false); return }
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad / 2, pad, 0) }
+        box.addView(TextView(this).apply {
+            text = getString(R.string.code_new_message)
+            textSize = 14f
+        })
+        val codeView = TextView(this).apply {
+            text = code
+            textSize = 22f
+            typeface = android.graphics.Typeface.MONOSPACE
+            setTextIsSelectable(true)
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            textDirection = View.TEXT_DIRECTION_LTR
+            gravity = android.view.Gravity.CENTER
+            setTextColor(getColor(R.color.hz_gold_light))
+            setPadding(0, pad / 2, 0, pad / 2)
+        }
+        box.addView(codeView, LinearLayout.LayoutParams(-1, -2))
+        val copy = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = getString(R.string.code_copy)
+            setOnClickListener {
+                val cm = getSystemService(android.content.ClipboardManager::class.java)
+                cm?.setPrimaryClip(android.content.ClipData.newPlainText(getString(R.string.code_title), code))
+                toast(getString(R.string.code_copied))
             }
-        } else {
+        }
+        box.addView(copy, LinearLayout.LayoutParams(-1, -2))
+        val share = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = getString(R.string.code_share)
+            setOnClickListener {
+                val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(android.content.Intent.EXTRA_TEXT, getString(R.string.code_share_text, code))
+                runCatching { startActivity(android.content.Intent.createChooser(send, getString(R.string.code_share))) }
+            }
+        }
+        box.addView(share, LinearLayout.LayoutParams(-1, -2))
+        var answered = false
+        AlertDialog.Builder(this)
+            .setTitle(R.string.code_title)
+            .setView(box)
+            .setCancelable(false)
+            .setPositiveButton(R.string.code_saved) { _, _ -> answered = true; done(true) }
+            .setNegativeButton(R.string.cancel) { _, _ -> answered = true; done(false) }
+            .setOnDismissListener { if (!answered) { answered = true; done(false) } }
+            .show()
+    }
+
+    private fun codeInputDialog(text: String, done: (CharArray?) -> Unit) {
+        if (isFinishing || isDestroyed) { done(null); return }
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad / 2, pad, 0) }
+        val l = TextInputLayout(this).apply { hint = getString(R.string.code_hint) }
+        val e = TextInputEditText(l.context).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            textDirection = View.TEXT_DIRECTION_LTR
+        }
+        l.addView(e)
+        box.addView(l)
+        var answered = false
+        AlertDialog.Builder(this)
+            .setTitle(R.string.code_title)
+            .setMessage(text)
+            .setView(box)
+            .setPositiveButton(R.string.ok) { _, _ ->
+                answered = true
+                val v = e.text?.toString().orEmpty()
+                done(if (v.isBlank()) null else v.toCharArray())
+            }
+            .setNegativeButton(R.string.cancel) { _, _ -> answered = true; done(null) }
+            .setOnDismissListener { if (!answered) { answered = true; done(null) } }
+            .show()
+    }
+
+    /**
+     * Review 2026-12-22: with only Google Block Store holding the backup key (the default on a
+     * phone with a screen lock), clearing Hamzad's storage, reinstalling it with Google backup
+     * off, or a phone without Google restore loses the key, and then no backup can be opened:
+     * exactly the "copies are gone" case backups exist for. After a backup, once per account, the
+     * user is asked to make a recovery code (shown once, can be saved/shared). Never automatic.
+     */
+    private fun nudgeRecoveryCode(email: String) {
+        val prefs = getSharedPreferences("hamzad_backup_nudge", MODE_PRIVATE)
+        val k = "code_nudge_" + email.lowercase()
+        if (prefs.getBoolean(k, false)) return
+        job({ BackupService.keyProtection(drive(email)) }) { r ->
+            val env = r.getOrNull() ?: return@job
+            // 0.2.10: with the Drive escrow the Google account alone opens the backups; the code
+            // stays optional in «پیشرفته» and is not pushed.
+            if (env.recovery != null || env.hasEscrow) { prefs.edit().putBoolean(k, true).apply(); return@job }
+            if (isFinishing || isDestroyed) return@job
             AlertDialog.Builder(this)
-                .setTitle(R.string.passphrase_off_title)
-                .setMessage(R.string.passphrase_off_message)
-                .setPositiveButton(R.string.ok) { _, _ ->
-                    job({ BackupService.setPassphrase(this, drive(email), email, askPassphrase, null) }) { r ->
-                        r.onSuccess { toast(getString(R.string.passphrase_saved)) }
-                            .onFailure { setPassphraseSwitch(true); handleFailure(it, R.string.backup_failed) }
+                .setTitle(R.string.code_nudge_title)
+                .setMessage(R.string.code_nudge_text)
+                .setPositiveButton(R.string.code_new_make) { _, _ ->
+                    prefs.edit().putBoolean(k, true).apply()
+                    job({ BackupService.newRecoveryCode(this, drive(email), email, recoveryUi, askPassphrase) }) { r2 ->
+                        r2.onSuccess { toast(getString(R.string.code_new_done)) }.onFailure { handleFailure(it, R.string.backup_failed) }
                     }
                 }
-                .setNegativeButton(R.string.cancel) { _, _ -> setPassphraseSwitch(true) }
-                .setOnCancelListener { setPassphraseSwitch(true) }
+                .setNegativeButton(R.string.code_nudge_later) { _, _ -> prefs.edit().putBoolean(k, true).apply() }
                 .show()
         }
+    }
+
+    private fun confirmNewRecoveryCode() {
+        val email = googleReady() ?: return startSignIn()
+        AlertDialog.Builder(this)
+            .setTitle(R.string.code_new_title)
+            .setMessage(R.string.code_new_confirm)
+            .setPositiveButton(R.string.code_new_make) { _, _ ->
+                job({ BackupService.newRecoveryCode(this, drive(email), email, recoveryUi, askPassphrase) }) { r ->
+                    r.onSuccess { toast(getString(R.string.code_new_done)) }.onFailure { handleFailure(it, R.string.backup_failed) }
+                }
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
     }
 
     /** [done] gets the passphrase, or null when cancelled. [confirm]: new passphrase, typed twice. */
@@ -539,15 +916,19 @@ class BackupActivity : AppCompatActivity() {
     private fun startExport() {
         val email = BackupPrefs.account(this)
         if (email != null && BackupPrefs.googleConfigured) {
-            job({ BackupCrypto.KeySpec.Account(BackupService.accountKey(this, drive(email), email, askPassphrase)) as BackupCrypto.KeySpec }) { r ->
+            job({ BackupCrypto.KeySpec.Ring(BackupService.accountKeyring(this, drive(email), email, recoveryUi, askPassphrase)) as BackupCrypto.KeySpec }) { r ->
                 r.onSuccess { pendingExportSpec = it; createFile.launch(BackupService.suggestedExportName()) }
                     .onFailure { handleFailure(it, R.string.export_failed) }
             }
         } else {
-            passphraseDialog(getString(R.string.passphrase_export), confirm = true) { p ->
-                if (p == null) return@passphraseDialog
-                pendingExportSpec = BackupCrypto.KeySpec.Passphrase(p)
-                createFile.launch(BackupService.suggestedExportName())
+            // no Google account / Google Play services: the file gets its own recovery code (Argon2id)
+            job({
+                val code = com.velora.multiclone.core.backup.RecoveryCode.generate()
+                if (!recoveryUi.showNewCode(code)) throw BackupService.UserMessage(Msg.CODE_NOT_SAVED)
+                BackupCrypto.KeySpec.Recovery(code.toCharArray()) as BackupCrypto.KeySpec
+            }) { r ->
+                r.onSuccess { pendingExportSpec = it; createFile.launch(BackupService.suggestedExportName()) }
+                    .onFailure { handleFailure(it, R.string.export_failed) }
             }
         }
     }
@@ -562,7 +943,7 @@ class BackupActivity : AppCompatActivity() {
         }
     }
 
-    private fun import(uri: Uri) {
+    private fun import(uri: Uri, auto: Boolean = false) {
         val email = BackupPrefs.account(this)
         job({
             val file = contentResolver.openInputStream(uri)!!.use { BackupService.importCopy(this, it) }
@@ -570,8 +951,25 @@ class BackupActivity : AppCompatActivity() {
                 val opened = when (val h = BackupService.headerOf(file)) {
                     is BackupCrypto.HeaderInfo.Account -> {
                         if (email == null || !BackupPrefs.googleConfigured) throw BackupService.UserMessage(getString(R.string.import_needs_account))
-                        val key = BackupService.accountKey(this, drive(email), email, askPassphrase)
-                        BackupService.open(file, temp = true) { BackupCrypto.KeySpec.Account(key) }
+                        val ring = BackupService.accountKeyring(this, drive(email), email, recoveryUi, askPassphrase)
+                        BackupService.open(file, temp = true) { BackupCrypto.KeySpec.Ring(ring) }
+                    }
+                    is BackupCrypto.HeaderInfo.Recovery -> {
+                        var result: BackupService.Opened? = null
+                        var wrong = false
+                        for (i in 0 until 5) {
+                            val c = recoveryUi.askCode(wrong) ?: throw BackupService.UserMessage(Msg.NEEDS_CODE)
+                            try {
+                                result = BackupService.open(file, temp = true) { BackupCrypto.KeySpec.Recovery(c) }
+                                break
+                            } catch (e: BackupService.UserMessage) {
+                                if (e.message != Msg.WRONG_KEY) throw e
+                                wrong = true
+                            } catch (e: BackupCrypto.WrongKey) {
+                                wrong = true
+                            }
+                        }
+                        result ?: throw BackupService.UserMessage(Msg.CODE_WRONG)
                     }
                     is BackupCrypto.HeaderInfo.Passphrase -> {
                         var result: BackupService.Opened? = null
@@ -595,12 +993,14 @@ class BackupActivity : AppCompatActivity() {
                 throw t
             }
         }) { r ->
-            r.onSuccess { (opened, plan) -> confirmRestore(opened, plan.first, plan.second) }
+            r.onSuccess { (opened, plan) -> if (auto) confirmFullRestore(opened, plan.first, plan.second) else confirmRestore(opened, plan.first, plan.second) }
                 .onFailure { handleFailure(it, R.string.restore_failed) }
         }
     }
 
     companion object {
+        /** Opened from the first-launch offer: start Google sign-in at once. */
+        const val EXTRA_SIGN_IN = "com.velora.multiclone.backup.SIGN_IN"
         /** One backup job at a time for the whole process (survives the screen being recreated). */
         private val jobs = Executors.newSingleThreadExecutor { r -> Thread(r, "multiclone-backup") }
         @Volatile private var running = false

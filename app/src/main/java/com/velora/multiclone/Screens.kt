@@ -20,7 +20,7 @@ import com.velora.multiclone.core.StorageSize
 private fun HzScreen.loadCopies(onOk: (List<CloneInfo>) -> Unit) {
     val spinner = ProgressBar(this).apply { indeterminateTintList = android.content.res.ColorStateList.valueOf(getColor(R.color.hz_gold)) }
     content.addView(spinner, LinearLayout.LayoutParams(-2, -2).apply { gravity = android.view.Gravity.CENTER_HORIZONTAL; topMargin = dp(40) })
-    Engine.read({ Engine.listClones(applicationContext).map { CloneStatus.of(it) } }) { result ->
+    Engine.read({ MissingApps.listed(applicationContext, Engine.listClones(applicationContext)) }) { result ->
         if (isFinishing || isDestroyed) return@read
         content.removeView(spinner)
         result.onSuccess(onOk).onFailure {

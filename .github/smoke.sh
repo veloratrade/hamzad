@@ -17,6 +17,19 @@
 #   fresh    : on the upgraded host, add a new copy and launch it (own empty data)      (gate)
 #   rename   : rename the old copy, shortcut relabelled, name kept over a host restart and
 #              reinstall and shown on the main screen, empty name restores the default    (gate)
+#   fullrestore: «بازگردانی کامل حساب» on a new copy, keys made in software, backup -> restore as
+#              another new copy -> the value encrypted before still decrypts           (info)
+#   accountrestore: in that copy the probe adds its own AccountManager account (password +
+#              user data); after backup -> restore to a fresh copy the account is there   (gate)
+#   undorestore: a new copy with marker data, backup, ORIGINAL written, restore REPLACE, the
+#              restore-safety entry put back («برگرداندن») -> ORIGINAL in data/de/ext/keys,
+#              the backup's data moved aside (not lost)                                (info)
+#   io       : (0.2.10) inside the old copy, one file saved to Download by each of 5 methods:
+#              DownloadManager, HttpURLConnection to the public Download folder, MediaStore.Downloads
+#              insert of a .txt, a .pdf (IS_PENDING) and an .apk. The download source is a file
+#              served from the CI host (python http.server) through `adb reverse` (no internet).
+#              Each file must be in the phone's REAL /sdcard/Download with the expected size;
+#              one line per method: "io <method> PASS|FAIL path=..."                     (gate)
 #   clean    : uninstall, install the current host fresh, clone + launch                (gate)
 #   upgrade/fresh/clean also gate that the copy sees the image's Google Play services
 #   (com.google.android.gms, same signing certificate as for the probe run as a normal app).
@@ -190,13 +203,27 @@ run_phase() {
   done
   sleep 3
   timeout 30 adb shell screencap -p /sdcard/s.png && timeout 30 adb pull /sdcard/s.png $OUT/$name-screen.png >/dev/null
-  timeout 90 adb logcat -d -v threadtime > $OUT/$name-logcat.txt
-  timeout 30 adb shell ps -A -o USER,PID,NAME 2>/dev/null | grep -i velora > $OUT/$name-ps.txt || true
+  # 0.2.10: the emulator's adb transport can drop for a moment (run 51012101812, API 35 killbg and
+  # clean: `adb logcat -d` rc=255 cut at a 4 KiB boundary, `adb shell ps` rc=1 "adb: device
+  # offline", while the copy had logged its pid; runs 51003465992 killbg/fresh the same). Then the
+  # phase judged an empty process list. On an adb failure: wait for the device and take both again
+  # (once). The verdict is unchanged: the copy's pid must still be a live host-user process.
+  local lcrc psrc try
+  for try in 1 2; do
+    timeout 90 adb logcat -d -v threadtime > $OUT/$name-logcat.txt 2> $OUT/$name-logcat-err.txt
+    lcrc=$?
+    timeout 30 adb shell ps -A -o USER,PID,NAME > $OUT/$name-ps-all.txt 2> $OUT/$name-ps-err.txt
+    psrc=$?
+    [ $lcrc = 0 ] && [ $psrc = 0 ] && break
+    [ $try = 1 ] && { echo "(diag: adb failed: logcat rc=$lcrc ps rc=$psrc [$(tr -d '\r' < $OUT/$name-ps-err.txt | tr '\n' ' ' | cut -c1-120)]; waiting for the device, dumping again)"; timeout 120 adb wait-for-device; sleep 3; }
+  done
+  grep -i velora $OUT/$name-ps-all.txt > $OUT/$name-ps.txt || true
   echo "---- MCSMOKE"; grep MCSMOKE $OUT/$name-logcat.txt | sed 's/^.*MCSMOKE *: //' || true
   echo "---- FATAL / engine errors"
   grep -A25 "FATAL EXCEPTION" $OUT/$name-logcat.txt | head -80 || true
   grep -E "MultiCloneCrash|MultiCloneApp|MultiCloneEngine|MultiCloneLink" $OUT/$name-logcat.txt | head -40 || true
   echo "---- processes"; cat $OUT/$name-ps.txt
+  echo "(diag: ps rc=$psrc lines=$(wc -l < $OUT/$name-ps-all.txt) bytes=$(wc -c < $OUT/$name-ps-all.txt) stderr=[$(tr -d '\r' < $OUT/$name-ps-err.txt | tr '\n' ' ' | cut -c1-200)]; logcat rc=$lcrc bytes=$(wc -c < $OUT/$name-logcat.txt) stderr=[$(tr '\n' ' ' < $OUT/$name-logcat-err.txt | cut -c1-200)])"
   # The engine renames a copy's process to the app's own package name, so a copy shows up as a
   # process named $PKG owned by the host's Linux user (the real probe app has its own user).
   local host_user; host_user=$(awk -v h=$HOST '$3==h {print $1; exit}' $OUT/$name-ps.txt)
@@ -206,6 +233,8 @@ run_phase() {
      && awk -v u="$host_user" -v id="$pid" '$1==u && $2==id {f=1} END {exit !f}' $OUT/$name-ps.txt; then
     PHASE_OK=1
     echo "copy process: $(awk -v id="$pid" '$2==id' $OUT/$name-ps.txt) runs=$(probe_field $name runs) filesDir=$(probe_field $name filesDir)"
+    # 0.2.9 (info): per-copy keystore (a new copy must say ks=new) and clipboard from a copy.
+    echo "$name (info) keystore ks=$(probe_field $name ks) ksDec=$(probe_field $name ksDec) ksList=$(probe_field $name ksList) clip=$(probe_field $name clip)" | tee -a $OUT/result.txt
   else
     echo "no launched copy process (probe pid=${pid:-none}, host user=${host_user:-none})"
   fi
@@ -386,6 +415,76 @@ grep -qE "MCSMOKE.*ADD created=\[[0-9]" $OUT/fresh-logcat.txt || { echo "no copy
 gms_seen fresh; [ $GMS_OK = 1 ] || { echo "fresh copy does not see Google Play services"; OK=0; }
 verdict fresh $OK
 
+# ---- fullrestore (info, 0.2.9): «بازگردانی کامل حساب». A new copy with the option on makes its
+# keys (AES-GCM session key like Hark's, HMAC, EC, RSA) in Hamzad's software keystore and stores
+# a value encrypted with them; it is backed up (encrypted, passphrase) and restored as ANOTHER
+# new copy: empty data and an empty real-keystore namespace, like a reinstalled phone. The
+# restored copy must decrypt the value (ksDec=ok) and find every key again (reuse:ok).
+fr_step() { # fr_step <tag> <am args...> : FullRestoreSmokeActivity, waits for the probe or an error
+  local tag=$1; shift
+  adb logcat -c
+  timeout 30 adb shell am start -n $HOST/.FullRestoreSmokeActivity --es pkg $PKG "$@" >/dev/null 2>&1
+  for i in $(seq 1 48); do
+    sleep 5
+    timeout 30 adb logcat -d -s MCSMOKE:I | grep -qE "TARGET_STARTED|FRSMOKE DONE|FRSMOKE LAUNCH .*ok=(false|null)" && break
+  done
+  sleep 3
+  timeout 90 adb logcat -d -v threadtime > $OUT/$tag-logcat.txt
+  echo "---- MCSMOKE / KeystoreNs ($tag)"
+  grep -E "MCSMOKE|KeystoreNs" $OUT/$tag-logcat.txt | sed 's/^.*\(MCSMOKE\|KeystoreNs\) *: //' | cut -c1-600 | head -60 || true
+  grep -A25 "FATAL EXCEPTION" $OUT/$tag-logcat.txt | head -60 || true
+}
+echo "======== phase fullrestore (info)"
+fr_step frprep --es step prepare
+FR_SLOT=$(grep -oE "FRSMOKE PREPARED slot=[0-9]+" $OUT/frprep-logcat.txt | grep -oE "[0-9]+$" | head -1)
+res "fullrestore (info) prepared slot=${FR_SLOT:-none} runs=$(probe_field frprep runs) ks=$(probe_field frprep ks) ksDec=$(probe_field frprep ksDec) ksx=$(probe_field frprep ksx) software-keys=$(grep -c 'in software' $OUT/frprep-logcat.txt)"
+if [ -n "${FR_SLOT:-}" ]; then
+  fr_step frrestore --es step restore --ei slot $FR_SLOT
+  FR_TO=$(grep -oE "FRSMOKE RESTORED from=[0-9]+ to=[0-9]+" $OUT/frrestore-logcat.txt | grep -oE "[0-9]+$" | head -1)
+  res "fullrestore (info) $(grep -oE 'FRSMOKE BACKUP.*' $OUT/frrestore-logcat.txt | head -1)"
+  res "fullrestore (info) $(grep -oE 'FRSMOKE RESTORED.*' $OUT/frrestore-logcat.txt | head -1)"
+  FR_KSX=$(probe_field frrestore ksx)
+  res "fullrestore (info) restored copy slot=${FR_TO:-none} runs=$(probe_field frrestore runs) ks=$(probe_field frrestore ks) ksDec=$(probe_field frrestore ksDec) ksx=${FR_KSX:-none}"
+  FR_OK=1
+  [ -n "${FR_TO:-}" ] && [ "$FR_TO" != "$FR_SLOT" ] || FR_OK=0
+  # (ks/ksDec of the main check are info here: its alias can be a legacy key shared since 0.2.x)
+  [ "$(probe_field frrestore runs)" = 2 ] || FR_OK=0
+  echo "$FR_KSX" | grep -q "aes:reuse:ok,hmac:reuse:ok,ec:reuse:ok,rsa:reuse:ok" || FR_OK=0
+  res "fullrestore (info) backup -> restore as a new copy -> decrypt: $([ $FR_OK = 1 ] && echo PASS || echo FAIL)"
+  # 0.2.10 (gate): the copy's own AccountManager account (added inside the copy by the probe)
+  # is in the backup and comes back in the fresh copy the backup is restored to.
+  AC_OK=1
+  res "accountrestore before: acct=$(probe_field frprep acct) acctAdded=$(probe_field frprep acctAdded) acctPw=$(probe_field frprep acctPw) acctTok=$(probe_field frprep acctTok)"
+  res "accountrestore after:  slot=${FR_TO:-none} acct=$(probe_field frrestore acct) acctPw=$(probe_field frrestore acctPw) acctTok=$(probe_field frrestore acctTok) $(grep -oE 'FRSMOKE BACKUP.*accounts=[a-z]+' $OUT/frrestore-logcat.txt | grep -oE 'accounts=[a-z]+' | head -1)"
+  grep -oE "restore accounts .*" $OUT/frrestore-logcat.txt | head -3 | sed 's/^/accountrestore: /' | tee -a $OUT/result.txt
+  [ "$(probe_field frprep acct)" = "1:smoke@hamzad" ] || { echo "accountrestore: the probe could not add its account in the copy"; AC_OK=0; }
+  [ -n "${FR_TO:-}" ] && [ "$FR_TO" != "$FR_SLOT" ] || { echo "accountrestore: not restored to a fresh copy"; AC_OK=0; }
+  [ "$(probe_field frrestore acct)" = "1:smoke@hamzad" ] || { echo "accountrestore: account missing in the restored copy"; AC_OK=0; }
+  [ "$(probe_field frrestore acctPw)" = ok ] || { echo "accountrestore: password not restored"; AC_OK=0; }
+  [ "$(probe_field frrestore acctTok)" = ok ] || { echo "accountrestore: user data not restored"; AC_OK=0; }
+  verdict accountrestore $AC_OK
+else
+  res "fullrestore (info) FAIL: no copy prepared"
+  verdict accountrestore 0
+fi
+go_home; sleep 2
+
+# ---- undorestore (info): «برگرداندن» of the data a REPLACE restore moved to restore-safety.
+echo "======== phase undorestore (info)"
+adb logcat -c
+timeout 30 adb shell am start -n $HOST/.UndoRestoreSmokeActivity --es pkg $PKG >/dev/null 2>&1
+for i in $(seq 1 48); do sleep 5; timeout 30 adb logcat -d -s MCSMOKE:I | grep -q "URSMOKE DONE" && break; done
+timeout 90 adb logcat -d -v threadtime > $OUT/undorestore-logcat.txt
+grep -E "MCSMOKE|MultiCloneBackup" $OUT/undorestore-logcat.txt | sed 's/^.*\(MCSMOKE\|MultiCloneBackup\) *: //' | cut -c1-600 | head -40 || true
+res "undorestore (info) $(grep -oE 'URSMOKE PREPARED.*' $OUT/undorestore-logcat.txt | head -1)"
+res "undorestore (info) $(grep -oE 'URSMOKE ARGON2.*' $OUT/undorestore-logcat.txt | head -1)"
+res "undorestore (info) $(grep -oE 'URSMOKE LISTED.*' $OUT/undorestore-logcat.txt | head -1)"
+res "undorestore (info) $(grep -oE 'URSMOKE RESULT.*' $OUT/undorestore-logcat.txt | head -1)"
+UR_V=$(grep -oE 'URSMOKE RESULT.* verdict=[A-Z]+' $OUT/undorestore-logcat.txt | grep -oE '[A-Z]+$' | head -1)
+grep -q "URSMOKE DONE ok=false" $OUT/undorestore-logcat.txt && res "undorestore (info) error: $(grep -oE 'URSMOKE DONE.*' $OUT/undorestore-logcat.txt | head -1 | cut -c1-400)"
+res "undorestore (info) create -> backup -> restore REPLACE -> undo -> original data back: ${UR_V:-FAIL}"
+go_home; sleep 2
+
 # ---- rename: «تغییر نام» on the old copy, its shortcut relabelled, the name survives a host
 # restart and reinstall (upgrade), shows on the main screen; empty name = default again
 names() { # names <tag> [am args...] : RenameSmokeActivity, waits for its NAMES line
@@ -425,6 +524,62 @@ grep -qE "MCSMOKE.*RENAMED .*to=\[MC Smoke " $OUT/renamereset-logcat.txt || { ec
 shortcut_dump renamereset
 grep -q "$RN" $OUT/renamereset-shortcut.txt && { echo "rename: shortcut still shows $RN"; OK=0; }
 verdict rename $OK
+
+# ---- io (0.2.10): what a copy saves to Download lands in the phone's real /sdcard/Download
+# (0.2.5/0.2.6: Hamzad's private folder; 0.2.8: EISDIR). Local download source: a file served by
+# python's http.server on the CI host, reached from the device at 127.0.0.1 via `adb reverse`.
+echo "======== phase io"
+IO_PORT=18765
+IO_DIR=$OUT/io-src; mkdir -p $IO_DIR
+python3 -c "import sys; open(sys.argv[1],'w').write(''.join('hamzad io smoke line %05d\n' % i for i in range(800)))" $IO_DIR/mcsmoke-src.txt
+IO_BYTES=$(stat -c %s $IO_DIR/mcsmoke-src.txt)
+python3 -m http.server $IO_PORT --bind 127.0.0.1 --directory $IO_DIR > $OUT/io-server.txt 2>&1 &
+IO_SRV=$!
+sleep 2
+IO_REV=$(timeout 30 adb reverse tcp:$IO_PORT tcp:$IO_PORT 2>&1 | tr -d '\r')
+IO_URL=http://127.0.0.1:$IO_PORT/mcsmoke-src.txt
+echo "io source: $IO_URL ($IO_BYTES bytes) host check: $(curl -s -o /dev/null -w '%{http_code}' $IO_URL) adb reverse: ${IO_REV:-ok} [$(timeout 20 adb reverse --list 2>&1 | tr -d '\r' | tr '\n' ' ')]"
+# a fresh copy process, so the probe starts IoProbe from onCreate (as in gms-smoke io_check)
+timeout 30 adb shell am force-stop $HOST
+adb logcat -c
+timeout 30 adb shell am start -n $HOST/.SmokeActivity --es pkg $PKG --ez io true --es iourl "$IO_URL" >/dev/null 2>&1
+for i in $(seq 1 40); do
+  sleep 5
+  timeout 30 adb logcat -d -s MCSMOKE:I | grep -q "IO dm=" && break
+done
+sleep 2
+timeout 90 adb logcat -d -v threadtime > $OUT/io-logcat.txt
+timeout 30 adb shell ls -l /sdcard/Download/ 2>&1 | tr -d '\r' > $OUT/io-download-dir.txt || true
+# Hamzad's private stand-in folder (where 0.2.5/0.2.6 put them; info only)
+timeout 30 adb shell ls -l /sdcard/Android/data/$HOST/files/blackbox/storage/emulated/0/Download/ 2>&1 | tr -d '\r' > $OUT/io-private-dir.txt || true
+kill $IO_SRV 2>/dev/null || true
+timeout 20 adb reverse --remove tcp:$IO_PORT >/dev/null 2>&1 || true
+echo "---- MCSMOKE (io)"; grep MCSMOKE $OUT/io-logcat.txt | grep -E "IO_MARK|SLOT|LAUNCH|TARGET_STARTED|IOFILE|IO dm=" | sed 's/^.*MCSMOKE *: //' | cut -c1-600 || true
+grep -E "DownloadManager|DownloadProvider|Cleartext|MultiCloneShare|SecurityException|EISDIR" $OUT/io-logcat.txt | head -20 || true
+echo "---- http server log"; cat $OUT/io-server.txt
+echo "---- /sdcard/Download"; grep mcsmoke $OUT/io-download-dir.txt || echo "(no mcsmoke files)"
+IO_OK=1
+grep -q "MCSMOKE.*TARGET_STARTED" $OUT/io-logcat.txt || { echo "io: the copy did not start"; IO_OK=0; }
+grep -q "MCSMOKE.*IO dm=" $OUT/io-logcat.txt || { echo "io: no IO line from the copy"; IO_OK=0; }
+for M in DownloadManager HttpURLConnection MediaStore.txt MediaStore.pdf MediaStore.apk; do
+  L=$(grep -oE "MCSMOKE.*IOFILE m=$M .*" $OUT/io-logcat.txt | tail -1 | sed 's/^.*IOFILE //')
+  FN=$(echo "$L" | grep -oE " name=[^ ]+" | cut -d= -f2)
+  CR=$(echo "$L" | grep -oE " res=[^ ]+" | cut -d= -f2-)
+  SEEN=$(echo "$L" | grep -oE " seen=[^ ]+" | cut -d= -f2-)
+  case $M in
+    DownloadManager|HttpURLConnection) WANT=$IO_BYTES ;;
+    *) WANT=$(printf 'hamzad %s' "$FN" | wc -c) ;;
+  esac
+  GOT=""; [ -n "$FN" ] && GOT=$(awk -v n="$FN" '$NF==n {print $5; exit}' $OUT/io-download-dir.txt)
+  PRIV=no; [ -n "$FN" ] && grep -q "$FN" $OUT/io-private-dir.txt && PRIV=yes
+  if [ -n "$FN" ] && [ -n "$GOT" ] && [ "$GOT" = "$WANT" ]; then
+    res "io $M PASS path=/sdcard/Download/$FN bytes=$GOT (copy: res=$CR seen=$SEEN; in Hamzad's private folder: $PRIV)"
+  else
+    res "io $M FAIL path=/sdcard/Download/${FN:-?} bytes=${GOT:-missing} want=$WANT (copy: res=${CR:-none} seen=${SEEN:-none}; in Hamzad's private folder: $PRIV)"
+    IO_OK=0
+  fi
+done
+verdict io $IO_OK
 
 # ---- clean install of the current host
 timeout 120 adb uninstall $HOST >/dev/null 2>&1 || true

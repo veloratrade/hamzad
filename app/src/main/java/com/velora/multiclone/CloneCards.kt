@@ -65,6 +65,21 @@ class CloneCardAdapter(
         )
         // The emulator smoke finds a copy on this screen by its package (uiautomator dump).
         h.icon.contentDescription = clone.packageName
+        if (info.needsApp) {
+            // 0.2.10: the phone app is uninstalled/archived; the copy and its data stay, the card
+            // sends the user to the store. Nothing on it can delete the copy.
+            h.statusText.setText(R.string.needs_app)
+            h.statusDot.background.setTint(HzGold.MID)
+            h.itemView.setOnClickListener { MissingApps.offer(activity, clone) }
+            h.manage.setOnClickListener { MissingApps.offer(activity, clone) }
+            h.run.setOnClickListener { MissingApps.openStore(activity, clone.packageName) }
+            h.itemView.setOnLongClickListener { MissingApps.offer(activity, clone); true }
+            h.more.visibility = View.INVISIBLE
+            h.more.setOnClickListener(null)
+            return
+        }
+        h.statusDot.background.setTint(HzGold.GREEN)
+        h.more.visibility = View.VISIBLE
         // «فعال» = the copy is installed and ready; «در حال اجرا» while it runs right now.
         h.statusText.setText(if (info.running) R.string.status_running else R.string.copy_active)
         h.itemView.setOnClickListener { openDetail(activity, clone) }
