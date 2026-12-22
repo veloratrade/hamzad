@@ -12,6 +12,7 @@ import com.velora.multiclone.core.backup.BackupCrypto
 import com.velora.multiclone.core.backup.BackupManifest
 import com.velora.multiclone.core.backup.BackupPlanner
 import com.velora.multiclone.core.backup.BackupSummary
+import com.velora.multiclone.core.backup.FullBackupCheck
 import com.velora.multiclone.core.backup.KeyEnvelope
 import com.velora.multiclone.core.backup.RestoreSafety
 import java.io.BufferedInputStream
@@ -31,6 +32,8 @@ import top.niunaijun.blackbox.BlackBoxCore
 import top.niunaijun.blackbox.core.CloneLabels
 import top.niunaijun.blackbox.core.env.BEnvironment
 import top.niunaijun.blackbox.core.softks.FullRestore
+import top.niunaijun.blackbox.core.softks.SoftKeyStore
+import top.niunaijun.blackbox.utils.KeystoreNamespace
 
 /**
  * Backup and restore of copies. Everything here blocks: call it from a background thread
@@ -411,6 +414,52 @@ object BackupService {
         } catch (e: IOException) {
             throw IOException("could not move the current data of $pkg@$slot aside: ${e.message}", e)
         }
+    }
+
+    // ---- full restore for every copy (0.2.9 final) ----
+
+    /**
+     * Copies with full restore on that still keep a key in the phone's hardware keystore (made
+     * before the option was on, or one software cannot stand in for: attestation, fingerprint /
+     * screen-lock bound). Such a key cannot be backed up, so that app signs in once after a
+     * restore. Reads the host's key list only (aliases); never changes or deletes a key.
+     */
+    fun copiesWithHardwareKeys(clones: List<Clone>): List<Clone> {
+        val aliases = runCatching {
+            val ks = java.security.KeyStore.getInstance("AndroidKeyStore")
+            ks.load(null)
+            ks.aliases().toList()
+        }.onFailure { Log.w(TAG, "keystore aliases", it) }.getOrDefault(emptyList())
+        val keys = aliases.mapNotNull { FullBackupCheck.realKey(KeystoreNamespace.owner(it)) }
+        val on = clones.filter { FullRestore.isOn(it.slot, it.packageName) }
+        val hit = FullBackupCheck.copiesWithHardwareKeys(keys, on.map { it.packageName to it.slot }) { k ->
+            runCatching {
+                File(FullRestore.dir(k.slot, k.packageName), SoftKeyStore.FILE).isFile &&
+                    FullRestore.store(k.slot, k.packageName).isHiddenReal(k.alias)
+            }.getOrDefault(false)
+        }.toSet()
+        return on.filter { (it.packageName to it.slot) in hit }
+    }
+
+    private const val PREFS_MIGRATION = "multiclone_full_restore"
+    private const val KEY_DEFAULT_ON = "default_on_v1"
+
+    /**
+     * One-time switch to «بازگردانی کامل حساب» for every existing copy (owner decision
+     * 2026-12-22): writes "1" into each copy's flag file. Only the flag: no key, hardware or
+     * software, is moved, changed or deleted; keys already in hardware keep working.
+     */
+    fun migrateFullRestoreDefault(context: Context) {
+        val p = context.getSharedPreferences(PREFS_MIGRATION, Context.MODE_PRIVATE)
+        if (p.getBoolean(KEY_DEFAULT_ON, false)) return
+        var failed = 0
+        for (c in Engine.listClonesFromDisk(context)) {
+            if (FullRestore.isOn(c.slot, c.packageName) && java.io.File(FullRestore.dir(c.slot, c.packageName), top.niunaijun.blackbox.core.softks.FullRestoreFlag.FILE).isFile) continue
+            runCatching { FullRestore.setOn(c.slot, c.packageName, true) }
+                .onFailure { failed++; CrashLog.record("full restore default ${c.packageName}@${c.slot}", it) }
+        }
+        if (failed == 0) p.edit().putBoolean(KEY_DEFAULT_ON, true).apply()
+        Log.i(TAG, "full restore on for every copy (migration), failed=$failed")
     }
 
     // ---- «نسخه‌های کنار گذاشته‌شده» (restore-safety) ----

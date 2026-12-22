@@ -23,14 +23,14 @@
     <string name="backup_last_error">آخرین تلاش انجام نشد: %1$s</string>
     <string name="backup_auto">پشتیبان‌گیری خودکار روزانه (با وای‌فای، هنگام شارژ)</string>
     <string name="backup_now">الان پشتیبان بگیر</string>
-    <string name="backup_restore">بازیابی از گوگل درایو</string>
+    <string name="backup_restore">انتخاب پشتیبان از گوگل درایو (با گزینه‌ها)</string>
     <string name="backup_passphrase">رمز اضافه برای پشتیبان‌ها (اختیاری)</string>
     <string name="backup_google_off">پشتیبان‌گیری در گوگل درایو در این نسخه‌ی برنامه فعال نیست. ذخیره در فایل روی گوشی کار می‌کند.</string>
 
     <string name="backup_file_title">فایل روی گوشی</string>
     <string name="backup_file_note">بدون گوگل هم می‌توانید پشتیبان را در یک فایل رمزدار ذخیره کنید و بعداً از همان فایل برگردانید.</string>
     <string name="backup_export">ذخیره در فایل</string>
-    <string name="backup_import">بازیابی از فایل</string>
+    <string name="backup_import">بازیابی از فایل (با گزینه‌ها)</string>
 
     <string name="backup_caveat">توجه: بعضی برنامه‌ها ورود حساب را به همان گوشی گره می‌زنند؛ بعد از بازیابی ممکن است لازم باشد دوباره وارد حسابشان شوید. خود برنامه‌ها در پشتیبان نیستند؛ برای بازیابی هر نسخه، برنامه‌ی اصلی‌اش باید روی گوشی نصب باشد.</string>
 
@@ -107,4 +107,19 @@
     <string name="safety_undo_reinstalled">نسخه دوباره در همان جایگاه ساخته شد.</string>
     <string name="safety_undo_failed">برگرداندن انجام نشد.\n\n%1$s</string>
     <string name="safety_stage">در حال برگرداندن داده…</string>
+    <!-- 0.2.9 final: simple screen -->
+    <string name="backup_intro_simple">همه‌ی نسخه‌ها با داده، کلیدهای ورود و نامشان در یک پشتیبان رمزدار. بازگردانی همه را برمی‌گرداند؛ داده‌ی فعلی پاک نمی‌شود و کنار گذاشته می‌شود.</string>
+    <string name="backup_full">پشتیبان‌گیری کامل</string>
+    <string name="restore_full">بازگردانی کامل</string>
+    <string name="backup_main_sign_in">ورود با گوگل (پشتیبان خودکار روزانه در درایو)</string>
+    <string name="backup_main_drive">پشتیبان در گوگل درایو (%1$s)</string>
+    <string name="backup_main_file">بدون حساب گوگل: پشتیبان در یک فایل رمزدار روی گوشی</string>
+    <string name="backup_main_auto_on">پشتیبان خودکار روزانه روشن است.</string>
+    <string name="backup_relogin">این نسخه‌ها برای بکاپ کامل یک بار ورود دوباره لازم دارند: %1$s</string>
+    <string name="backup_relogin_how">(از حساب برنامه خارج و دوباره وارد شوید؛ کلیدی که به اثرانگشت/قفل صفحه یا تأیید سخت‌افزاری بسته است همیشه روی گوشی می‌ماند.)</string>
+    <string name="safety_toggle">بازگشت به قبل از بازیابی</string>
+    <string name="advanced_toggle">پیشرفته</string>
+    <string name="restore_full_confirm_title">بازگردانی کامل؟</string>
+    <string name="restore_full_confirm_message">همه‌ی %1$s نسخه‌ی پشتیبان %2$s برگردانده می‌شوند. داده‌ی فعلی نسخه‌های هم‌نام پاک نمی‌شود؛ کنار گذاشته می‌شود و از «بازگشت به قبل از بازیابی» قابل برگرداندن است.</string>
+    <string name="restore_full_none">پشتیبانی در گوگل درایو این حساب پیدا نشد.</string>
 </resources>

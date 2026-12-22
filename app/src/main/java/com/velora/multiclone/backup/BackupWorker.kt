@@ -24,6 +24,7 @@ class BackupWorker(context: Context, params: WorkerParameters) : Worker(context,
         val c = applicationContext
         if (!BackupPrefs.googleConfigured || !BackupPrefs.autoEnabled(c)) return Result.success()
         val email = BackupPrefs.account(c) ?: return Result.success()
+        runCatching { BackupService.migrateFullRestoreDefault(c) }
         return try {
             val token = GoogleAuth.tokenBlocking(c, email)
             if (token == null) {

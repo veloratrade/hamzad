@@ -19,6 +19,7 @@ import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import com.velora.multiclone.CrashLog
 import com.velora.multiclone.GoldEdgeDrawable
+import com.velora.multiclone.GoldPillDrawable
 import com.velora.multiclone.HzGold
 import com.velora.multiclone.R
 import com.velora.multiclone.core.PersianDigits
@@ -52,6 +53,16 @@ class BackupActivity : AppCompatActivity() {
     private lateinit var progressBox: View
     private lateinit var progressText: TextView
     private lateinit var safetyBox: LinearLayout
+    private lateinit var fullBackupBtn: TextView
+    private lateinit var fullRestoreBtn: TextView
+    private lateinit var mainStatus: TextView
+    private lateinit var mainSignIn: MaterialButton
+    private lateinit var relogin: TextView
+    private lateinit var safetyToggle: TextView
+    private lateinit var advancedToggle: TextView
+    private lateinit var advancedBox: View
+    /** «بازگردانی کامل» from a picked file: restore everything without asking about conflicts. */
+    private var pendingAutoRestore = false
 
     private var pendingEmail: String? = null
     private var pendingName: String? = null
@@ -75,7 +86,9 @@ class BackupActivity : AppCompatActivity() {
     }
 
     private val openFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) import(uri)
+        val auto = pendingAutoRestore
+        pendingAutoRestore = false
+        if (uri != null) import(uri, auto)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -101,6 +114,25 @@ class BackupActivity : AppCompatActivity() {
         progressText = findViewById(R.id.b_progress_text)
         safetyBox = findViewById(R.id.b_safety_box)
         safetyBox.background = GoldEdgeDrawable(radiusDp = 16f)
+        fullBackupBtn = findViewById(R.id.b_full_backup)
+        fullRestoreBtn = findViewById(R.id.b_full_restore)
+        mainStatus = findViewById(R.id.b_main_status)
+        mainSignIn = findViewById(R.id.b_main_sign_in)
+        relogin = findViewById(R.id.b_relogin)
+        safetyToggle = findViewById(R.id.b_safety_toggle)
+        advancedToggle = findViewById(R.id.b_advanced_toggle)
+        advancedBox = findViewById(R.id.b_advanced_box)
+        fullBackupBtn.background = GoldPillDrawable()
+        fullRestoreBtn.background = GoldPillDrawable()
+        fullBackupBtn.setOnClickListener { fullBackup() }
+        fullRestoreBtn.setOnClickListener { fullRestore() }
+        mainSignIn.setOnClickListener { startSignIn() }
+        safetyToggle.setOnClickListener { toggle(safetyBox) }
+        advancedToggle.setOnClickListener { toggle(advancedBox) }
+        if (savedInstanceState?.getBoolean("safety_open") == true) safetyBox.visibility = View.VISIBLE
+        if (savedInstanceState?.getBoolean("advanced_open") == true) advancedBox.visibility = View.VISIBLE
+        pendingAutoRestore = savedInstanceState?.getBoolean("auto_restore") == true
+        bindToggles()
 
         if (!BackupPrefs.googleConfigured) {
             findViewById<View>(R.id.b_google_card).visibility = View.GONE
@@ -119,7 +151,7 @@ class BackupActivity : AppCompatActivity() {
             if (!ignoreSwitch) togglePassphrase(on)
         }
         exportBtn.setOnClickListener { startExport() }
-        importBtn.setOnClickListener { openFile.launch(arrayOf("*/*")) }
+        importBtn.setOnClickListener { pendingAutoRestore = false; openFile.launch(arrayOf("*/*")) }
         refreshUi()
         if (BackupPrefs.account(this) != null) loadPassphraseState()
     }
@@ -128,6 +160,9 @@ class BackupActivity : AppCompatActivity() {
         super.onSaveInstanceState(outState)
         outState.putString("pending_email", pendingEmail)
         outState.putString("pending_name", pendingName)
+        outState.putBoolean("safety_open", safetyBox.visibility == View.VISIBLE)
+        outState.putBoolean("advanced_open", advancedBox.visibility == View.VISIBLE)
+        outState.putBoolean("auto_restore", pendingAutoRestore)
     }
 
     override fun onSupportNavigateUp(): Boolean {
@@ -138,6 +173,7 @@ class BackupActivity : AppCompatActivity() {
         super.onResume()
         refreshUi()
         loadSafety()
+        loadRelogin()
     }
 
     // ---- UI state ----
@@ -159,11 +195,18 @@ class BackupActivity : AppCompatActivity() {
         if (err == BackupWorker.NEEDS_SIGN_IN) lines += getString(R.string.backup_needs_sign_in)
         else if (!err.isNullOrBlank()) lines += getString(R.string.backup_last_error, err)
         last.text = lines.joinToString("\n")
+        val main = ArrayList<String>()
+        main += if (signedIn && BackupPrefs.googleConfigured) getString(R.string.backup_main_drive, email) else getString(R.string.backup_main_file)
+        main += lines
+        if (signedIn && BackupPrefs.googleConfigured && BackupPrefs.autoEnabled(this)) main += getString(R.string.backup_main_auto_on)
+        mainStatus.text = main.joinToString("\n")
+        mainSignIn.visibility = if (BackupPrefs.googleConfigured && (!signedIn || err == BackupWorker.NEEDS_SIGN_IN)) View.VISIBLE else View.GONE
         setBusy(running)
     }
 
     private fun setBusy(busy: Boolean) {
-        for (b in listOf(signIn, signOut, backupNow, restoreBtn, exportBtn, importBtn, auto, passphrase)) b.isEnabled = !busy
+        for (b in listOf(signIn, signOut, backupNow, restoreBtn, exportBtn, importBtn, auto, passphrase, mainSignIn)) b.isEnabled = !busy
+        for (b in listOf(fullBackupBtn, fullRestoreBtn)) { b.isEnabled = !busy; b.alpha = if (busy) 0.5f else 1f }
         progressBox.visibility = if (busy) View.VISIBLE else View.GONE
     }
 
@@ -324,7 +367,7 @@ class BackupActivity : AppCompatActivity() {
             .setMessage(getString(R.string.backup_offer_message, formatDate(r.summary.createdAt), fa(r.summary.cloneCount), r.summary.deviceModel))
             .setPositiveButton(R.string.backup_offer_restore) { _, _ ->
                 BackupPrefs.setRestoreOfferDone(this, email)
-                restoreRemote(email, r)
+                restoreRemote(email, r, full = true)
             }
             .setNegativeButton(R.string.backup_offer_later) { _, _ -> BackupPrefs.setRestoreOfferDone(this, email) }
             .show()
@@ -395,13 +438,13 @@ class BackupActivity : AppCompatActivity() {
         }
     }
 
-    private fun restoreRemote(email: String, r: BackupPlanner.Remote) {
+    private fun restoreRemote(email: String, r: BackupPlanner.Remote, full: Boolean = false) {
         val p = progress()
         job({
             val opened = BackupService.downloadFromDrive(this, drive(email), email, r.id, 0, askPassphrase, p)
             opened to BackupService.plan(this, opened)
         }) { res ->
-            res.onSuccess { (opened, plan) -> confirmRestore(opened, plan.first, plan.second) }
+            res.onSuccess { (opened, plan) -> if (full) confirmFullRestore(opened, plan.first, plan.second) else confirmRestore(opened, plan.first, plan.second) }
                 .onFailure { handleFailure(it, R.string.restore_failed) }
         }
     }
@@ -460,6 +503,82 @@ class BackupActivity : AppCompatActivity() {
                 message(getString(if (ok) R.string.restore_done_title else R.string.restore_partial_title), parts.joinToString("\n\n"))
             }.onFailure { handleFailure(it, R.string.restore_failed) }
             loadSafety()
+            loadRelogin()
+        }
+    }
+
+    // ---- the two main actions (0.2.9 final) ----
+
+    private fun toggle(v: View) {
+        v.visibility = if (v.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        bindToggles()
+    }
+
+    private fun bindToggles() {
+        safetyToggle.text = getString(R.string.safety_toggle) + if (safetyBox.visibility == View.VISIBLE) "  ▴" else "  ▾"
+        advancedToggle.text = getString(R.string.advanced_toggle) + if (advancedBox.visibility == View.VISIBLE) "  ▴" else "  ▾"
+    }
+
+    private fun googleReady(): String? = BackupPrefs.account(this)?.takeIf { BackupPrefs.googleConfigured }
+
+    /** «پشتیبان‌گیری کامل»: every copy with its data, keys and name, to Drive when signed in, else to a file. */
+    private fun fullBackup() {
+        if (running) { toast(getString(R.string.backup_busy)); return }
+        val email = googleReady()
+        if (email != null) backupNow(email) else startExport()
+    }
+
+    /**
+     * «بازگردانی کامل»: the newest backup in Drive (any phone) when signed in, else a picked
+     * file; every copy in it comes back, copies already here are moved aside safely first.
+     */
+    private fun fullRestore() {
+        if (running) { toast(getString(R.string.backup_busy)); return }
+        val email = googleReady()
+        if (email == null) { pendingAutoRestore = true; openFile.launch(arrayOf("*/*")); return }
+        job({ BackupService.remoteBackups(drive(email)).filter { it.summary.cloneCount > 0 } }) { r ->
+            val list = r.getOrElse { handleFailure(it, R.string.restore_failed); return@job }
+            val newest = list.maxByOrNull { it.summary.createdAt }
+            if (newest == null) { message(getString(R.string.restore_full), getString(R.string.restore_full_none)); return@job }
+            restoreRemote(email, newest, full = true)
+        }
+    }
+
+    /** One confirmation, then everything: no per-copy choice; conflicts are REPLACE (moved aside, undoable). */
+    private fun confirmFullRestore(opened: BackupService.Opened, plan: List<BackupPlanner.Item>, existing: Map<String, Set<Int>>) {
+        if (isFinishing || isDestroyed) { opened.discard(); return }
+        val missing = plan.filter { it.action == BackupPlanner.Action.MISSING_APP }.map { it.entry.appLabel }.distinct()
+        val steps = BackupPlanner.steps(plan, existing, BackupPlanner.ConflictChoice.REPLACE)
+        if (steps.isEmpty()) {
+            opened.discard()
+            message(getString(R.string.restore_partial_title),
+                if (missing.isNotEmpty()) getString(R.string.restore_missing, missing.joinToString("، ")) else getString(R.string.restore_nothing))
+            return
+        }
+        var started = false
+        AlertDialog.Builder(this)
+            .setTitle(R.string.restore_full_confirm_title)
+            .setMessage(getString(R.string.restore_full_confirm_message, fa(steps.size), formatDate(opened.manifest.createdAt)))
+            .setPositiveButton(R.string.restore_full) { _, _ -> started = true; runRestore(opened, steps, missing) }
+            .setNegativeButton(R.string.cancel, null)
+            .setOnDismissListener { if (!started) opened.discard() }
+            .show()
+    }
+
+    /** «این نسخه‌ها برای بکاپ کامل یک بار ورود دوباره لازم دارند: …» (keys still in the phone's hardware). */
+    private fun loadRelogin() {
+        jobs.execute {
+            val names = runCatching {
+                BackupService.copiesWithHardwareKeys(BackupService.listClones(this)).map { it.displayName }
+            }.onFailure { CrashLog.record("hardware keys check", it) }.getOrDefault(emptyList())
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                if (names.isEmpty()) relogin.visibility = View.GONE
+                else {
+                    relogin.text = getString(R.string.backup_relogin, names.joinToString("، ")) + "\n" + getString(R.string.backup_relogin_how)
+                    relogin.visibility = View.VISIBLE
+                }
+            }
         }
     }
 
@@ -544,7 +663,7 @@ class BackupActivity : AppCompatActivity() {
         val bits = ArrayList<String>()
         bits += getString(R.string.safety_slot, fa(e.slot + 1))
         bits += size(e.bytes)
-        if (e.keysDir != null) bits += getString(R.string.safety_keys)
+        if (e.keysDir?.let { java.io.File(it, "softkeys.bin").isFile } == true) bits += getString(R.string.safety_keys)
         col.addView(safetyText(bits.joinToString(" · "), 12.5f, getColor(R.color.hz_text_dim)))
         if (e.undoOf != null) col.addView(safetyText(getString(R.string.safety_from_backup), 12.5f, getColor(R.color.hz_text_dim)))
         if (!row.copyExists) col.addView(safetyText(getString(R.string.safety_missing_copy), 12.5f, getColor(R.color.hz_text_dim)))
@@ -696,7 +815,7 @@ class BackupActivity : AppCompatActivity() {
         }
     }
 
-    private fun import(uri: Uri) {
+    private fun import(uri: Uri, auto: Boolean = false) {
         val email = BackupPrefs.account(this)
         job({
             val file = contentResolver.openInputStream(uri)!!.use { BackupService.importCopy(this, it) }
@@ -729,7 +848,7 @@ class BackupActivity : AppCompatActivity() {
                 throw t
             }
         }) { r ->
-            r.onSuccess { (opened, plan) -> confirmRestore(opened, plan.first, plan.second) }
+            r.onSuccess { (opened, plan) -> if (auto) confirmFullRestore(opened, plan.first, plan.second) else confirmRestore(opened, plan.first, plan.second) }
                 .onFailure { handleFailure(it, R.string.restore_failed) }
         }
     }

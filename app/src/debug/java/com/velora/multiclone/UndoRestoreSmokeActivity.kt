@@ -69,7 +69,7 @@ class UndoRestoreSmokeActivity : Activity() {
             val r = Engine.addClones(applicationContext, pkg, 1)
             r.created.firstOrNull() ?: error("no copy created: ${r.failed}")
         }
-        Log.i(TAG, "URSMOKE PREPARED slot=$slot ext=${BEnvironment.getExternalVirtualRoot() != null}")
+        Log.i(TAG, "URSMOKE PREPARED slot=$slot ext=${BEnvironment.getExternalVirtualRoot() != null} fullRestoreDefaultOn=${FullRestore.isOn(slot, pkg)}")
         writeAll(pkg, slot, "BACKUP")
         val clone = BackupService.listClones(applicationContext).first { it.packageName == pkg && it.slot == slot }
         val file = File(cacheDir, "ursmoke${BackupService.EXT}")

@@ -51,6 +51,8 @@ class MainActivity : AppCompatActivity() {
         window.decorView.systemUiVisibility = window.decorView.systemUiVisibility or
             View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
         setContentView(R.layout.activity_main)
+        // 0.2.9 final: «بازگردانی کامل حساب» on for every existing copy, once (flag files only)
+        Thread({ runCatching { com.velora.multiclone.backup.BackupService.migrateFullRestoreDefault(applicationContext) } }, "hamzad-fr-default").start()
         drawer = findViewById(R.id.main_root)
         // DrawerLayout paints the status bar itself (theme colour); the mockup shows the art there.
         drawer.setStatusBarBackgroundColor(Color.TRANSPARENT)

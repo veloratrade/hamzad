@@ -80,7 +80,17 @@ class CopyDetailActivity : AppCompatActivity() {
         notifications.setOnCheckedChangeListener { _, _ ->
             if (!binding) { openNotificationSettings(); bindSwitches() }
         }
-        findViewById<View>(R.id.detail_full_restore_row).setOnClickListener { fullRestore.toggle() }
+        val frRow = findViewById<View>(R.id.detail_full_restore_row)
+        val advanced = findViewById<TextView>(R.id.detail_advanced)
+        fun bindAdvanced() {
+            advanced.text = getString(R.string.detail_advanced) + if (frRow.visibility == View.VISIBLE) "  ▴" else "  ▾"
+        }
+        bindAdvanced()
+        findViewById<View>(R.id.detail_advanced_row).setOnClickListener {
+            frRow.visibility = if (frRow.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            bindAdvanced()
+        }
+        frRow.setOnClickListener { fullRestore.toggle() }
         fullRestore.setOnCheckedChangeListener { _, checked -> if (!binding) onFullRestore(pkg, slot, checked) }
         findViewById<View>(R.id.detail_shortcut).setOnClickListener { clone?.let { CloneActions.addShortcut(this, it) } }
         findViewById<View>(R.id.detail_delete).setOnClickListener {
@@ -109,26 +119,26 @@ class CopyDetailActivity : AppCompatActivity() {
         binding = false
     }
 
-    /** «بازگردانی کامل حساب»: on asks first (what it costs); off keeps every key already kept. */
+    /** «بازگردانی کامل حساب» (on by default): turning it off for this copy asks first; on again does not. */
     private fun onFullRestore(pkg: String, slot: Int, on: Boolean) {
         val label = clone?.displayName ?: pkg
-        if (!on) {
-            saveFullRestore(pkg, slot, false) { ok ->
-                Toast.makeText(this, if (ok) R.string.full_restore_off else R.string.full_restore_failed, Toast.LENGTH_LONG).show()
+        if (on) {
+            saveFullRestore(pkg, slot, true) { ok ->
+                Toast.makeText(
+                    this, if (ok) getString(R.string.full_restore_on, label) else getString(R.string.full_restore_failed),
+                    Toast.LENGTH_LONG,
+                ).show()
             }
             return
         }
         var confirmed = false
         AlertDialog.Builder(this)
-            .setTitle(R.string.full_restore_confirm_title)
-            .setMessage(getString(R.string.full_restore_confirm_message, label))
-            .setPositiveButton(R.string.full_restore_turn_on) { _, _ ->
+            .setTitle(R.string.full_restore_off_confirm_title)
+            .setMessage(getString(R.string.full_restore_off_confirm_message, label))
+            .setPositiveButton(R.string.full_restore_turn_off) { _, _ ->
                 confirmed = true
-                saveFullRestore(pkg, slot, true) { ok ->
-                    Toast.makeText(
-                        this, if (ok) getString(R.string.full_restore_on, label) else getString(R.string.full_restore_failed),
-                        Toast.LENGTH_LONG,
-                    ).show()
+                saveFullRestore(pkg, slot, false) { ok ->
+                    Toast.makeText(this, if (ok) R.string.full_restore_off else R.string.full_restore_failed, Toast.LENGTH_LONG).show()
                 }
             }
             .setNegativeButton(R.string.cancel, null)

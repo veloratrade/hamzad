@@ -397,14 +397,18 @@ public class SoftKeystoreTest {
     }
 
     @Test
-    public void toggleFileDefaultsOff() throws Exception {
+    public void toggleFileDefaultsOn() throws Exception {
         File dir = new File(tmp(), "0/com.hark.android");
-        assertFalse("existing copies: off", FullRestoreFlag.isOn(dir));
+        assertTrue("0.2.9 final: on by default (no file)", FullRestoreFlag.isOn(dir));
+        assertFalse("reading never creates the folder", dir.exists());
         FullRestoreFlag.set(dir, true);
         assertTrue(FullRestoreFlag.isOn(dir));
         FullRestoreFlag.set(dir, false);
         assertFalse(FullRestoreFlag.isOn(dir));
         assertTrue("turning off keeps the file (and every key)", new File(dir, FullRestoreFlag.FILE).isFile());
+        assertTrue(FullRestoreFlag.isExplicitlyOff(dir));
+        FullRestoreFlag.set(dir, true);
+        assertTrue(FullRestoreFlag.isOn(dir));
     }
 
     @Test

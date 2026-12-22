@@ -176,10 +176,24 @@
                     android:contentDescription="@string/detail_notifications" />
             </LinearLayout>
 
-            <!-- بازگردانی کامل حساب (per copy, off by default) -->
+            <!-- «پیشرفته» (collapsed): the per-copy exception switch -->
+            <LinearLayout
+                android:id="@+id/detail_advanced_row"
+                style="@style/HzDetailRow">
+
+                <TextView
+                    android:id="@+id/detail_advanced"
+                    style="@style/HzDetailRowText"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:text="@string/detail_advanced" />
+            </LinearLayout>
+
+            <!-- بازگردانی کامل حساب (0.2.9 final: on by default for every copy; off = exception) -->
             <LinearLayout
                 android:id="@+id/detail_full_restore_row"
                 style="@style/HzDetailRow"
+                android:visibility="gone"
                 android:layout_height="wrap_content"
                 android:minHeight="56dp"
                 android:paddingTop="12dp"

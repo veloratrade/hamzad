@@ -64,6 +64,23 @@ public final class KeystoreNamespace {
         return real;
     }
 
+    /**
+     * Which copy a real alias belongs to: {slot, package, the copy's own alias}, or null for a
+     * legacy (un-namespaced) or malformed alias. Used by the host to tell which copies keep keys
+     * in the phone's hardware (those cannot go into a backup).
+     */
+    public static String[] owner(String real) {
+        if (real == null || !real.startsWith(ROOT)) return null;
+        int a = ROOT.length();
+        int b = real.indexOf(':', a);
+        if (b <= a) return null;
+        String slot = real.substring(a, b);
+        for (int i = 0; i < slot.length(); i++) if (!Character.isDigit(slot.charAt(i))) return null;
+        int c = real.indexOf(':', b + 1);
+        if (c <= b + 1 || c == real.length() - 1) return null;
+        return new String[]{slot, real.substring(b + 1, c), real.substring(c + 1)};
+    }
+
     /** A key made before 0.2.9 (no namespace) that a copy may still read. */
     public static boolean isLegacy(String real) {
         return real != null && !real.startsWith(ROOT);
