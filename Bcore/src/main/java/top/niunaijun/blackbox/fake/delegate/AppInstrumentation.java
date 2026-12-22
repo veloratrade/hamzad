@@ -133,14 +133,17 @@ public final class AppInstrumentation extends BaseInstrumentationDelegate implem
         applyCloneLabel(activity);
     }
 
-    /** Recents shows the name the user gave this copy («تغییر نام»), when there is one. */
+    /**
+     * Recents shows the copy as the user knows it (clone switching, phase 1): its display name
+     * (the name given in «تغییر نام», else «<app> <n>») and its icon with the copy's number in
+     * its accent color. Set for every activity, so whichever is on top of the copy's task
+     * carries it; the app's own setTaskDescription calls get the same name and badge in
+     * TaskDescriptionCompat.fix. See TaskDescriptionCompat for where the task is created.
+     */
     private void applyCloneLabel(Activity activity) {
         try {
-            String label = top.niunaijun.blackbox.core.CloneLabels.get(
-                    BActivityThread.getAppPackageName(), BActivityThread.getUserId());
-            if (label != null) {
-                activity.setTaskDescription(new android.app.ActivityManager.TaskDescription(label));
-            }
+            activity.setTaskDescription(
+                    top.niunaijun.blackbox.utils.compat.TaskDescriptionCompat.cloneDescription(activity));
         } catch (Throwable t) {
             Log.w(TAG, "clone label: " + t);
         }
