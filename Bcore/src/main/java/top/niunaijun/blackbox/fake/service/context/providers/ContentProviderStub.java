@@ -43,6 +43,64 @@ public class ContentProviderStub extends ClassInvocationStub implements BContent
         return wrapper(contentProviderProxy, appPkg);
     }
 
+    // 0.2.10: DownloadManager.enqueue in a copy sends notificationpackage = the copy's package.
+    // DownloadProvider.insert keeps it only when the calling uid (the host's) owns that package,
+    // otherwise the row gets null, and DownloadThread then fails every download on API 33-36:
+    // NPE in NetworkSecurityPolicy.getApplicationConfigForPackage(null) via
+    // RealSystemFacade.isCleartextTrafficPermitted -> UNKNOWN_ERROR (failed_reason_1000), CI 51023521718.
+    // The host package (owned by the calling uid) is reported instead. Only this one key changes.
+    private static final String DOWNLOAD_NOTIFICATION_PACKAGE = "notificationpackage";
+
+    private static void hostDownloadNotificationPackage(Object[] args) {
+        if (args == null) return;
+        String host = BlackBoxCore.getHostPkg();
+        if (host == null || host.isEmpty()) return;
+        for (Object a : args) {
+            if (a instanceof android.content.ContentValues) {
+                hostDownloadNotificationPackage((android.content.ContentValues) a, host);
+            } else if (a instanceof android.content.ContentValues[]) {
+                for (android.content.ContentValues v : (android.content.ContentValues[]) a) {
+                    if (v != null) hostDownloadNotificationPackage(v, host);
+                }
+            }
+        }
+    }
+
+    private static void hostDownloadNotificationPackage(android.content.ContentValues v, String host) {
+        if (!v.containsKey(DOWNLOAD_NOTIFICATION_PACKAGE)) return;
+        String pkg = v.getAsString(DOWNLOAD_NOTIFICATION_PACKAGE);
+        if (pkg != null && !host.equals(pkg)) v.put(DOWNLOAD_NOTIFICATION_PACKAGE, host);
+    }
+
+    // 0.2.10 diagnostics (CI API 33-35 still sees a null notificationpackage in DownloadThread):
+    // what a copy actually sends to the phone's DownloadProvider, and which Linux uid sends it.
+    private static void logDownloadInsert(String methodName, Object[] args) {
+        if (args == null) return;
+        try {
+            boolean downloads = false;
+            StringBuilder sb = new StringBuilder();
+            for (Object a : args) {
+                if (a instanceof android.net.Uri) {
+                    downloads |= "downloads".equals(((android.net.Uri) a).getAuthority());
+                    sb.append(" uri=").append(a);
+                } else if (a instanceof android.content.ContentValues) {
+                    android.content.ContentValues v = (android.content.ContentValues) a;
+                    sb.append(" notificationpackage=").append(v.getAsString(DOWNLOAD_NOTIFICATION_PACKAGE))
+                            .append(" notificationclass=").append(v.getAsString("notificationclass"))
+                            .append(" is_public_api=").append(v.get("is_public_api"))
+                            .append(" keys=").append(v.keySet());
+                } else if (a != null && a.getClass().getName().endsWith("AttributionSource")) {
+                    sb.append(" attr=").append(a);
+                }
+            }
+            if (!downloads) return;
+            Slog.w("DownloadManagerHook", methodName + " myUid=" + android.os.Process.myUid()
+                    + " hostUid=" + BlackBoxCore.getHostUid() + " host=" + BlackBoxCore.getHostPkg() + sb);
+        } catch (Throwable t) {
+            Slog.w("DownloadManagerHook", "log failed: " + t);
+        }
+    }
+
     @Override
     protected Object getWho() {
         return mBase;
@@ -78,6 +136,10 @@ public class ContentProviderStub extends ClassInvocationStub implements BContent
             replaceCallingPackageStringsForCall(args);
         }
         HostIdentity.sanitizeProviderCall(method, args);
+        if ("insert".equals(methodName) || "update".equals(methodName) || "bulkInsert".equals(methodName)) {
+            hostDownloadNotificationPackage(args);
+            logDownloadInsert(methodName, args);
+        }
         if (mTargetCallerUid > 0) {
             HostIdentity.sanitizeAttributionArgs(args, mTargetCallerUid);
         }

@@ -17,6 +17,12 @@
 #   fresh    : on the upgraded host, add a new copy and launch it (own empty data)      (gate)
 #   rename   : rename the old copy, shortcut relabelled, name kept over a host restart and
 #              reinstall and shown on the main screen, empty name restores the default    (gate)
+#   io       : (0.2.10) inside the old copy, one file saved to Download by each of 5 methods:
+#              DownloadManager, HttpURLConnection to the public Download folder, MediaStore.Downloads
+#              insert of a .txt, a .pdf (IS_PENDING) and an .apk. The download source is a file
+#              served from the CI host (python http.server) through `adb reverse` (no internet).
+#              Each file must be in the phone's REAL /sdcard/Download with the expected size;
+#              one line per method: "io <method> PASS|FAIL path=..."                     (gate)
 #   clean    : uninstall, install the current host fresh, clone + launch                (gate)
 #   upgrade/fresh/clean also gate that the copy sees the image's Google Play services
 #   (com.google.android.gms, same signing certificate as for the probe run as a normal app).
@@ -190,13 +196,27 @@ run_phase() {
   done
   sleep 3
   timeout 30 adb shell screencap -p /sdcard/s.png && timeout 30 adb pull /sdcard/s.png $OUT/$name-screen.png >/dev/null
-  timeout 90 adb logcat -d -v threadtime > $OUT/$name-logcat.txt
-  timeout 30 adb shell ps -A -o USER,PID,NAME 2>/dev/null | grep -i velora > $OUT/$name-ps.txt || true
+  # 0.2.10: the emulator's adb transport can drop for a moment (run 51012101812, API 35 killbg and
+  # clean: `adb logcat -d` rc=255 cut at a 4 KiB boundary, `adb shell ps` rc=1 "adb: device
+  # offline", while the copy had logged its pid; runs 51003465992 killbg/fresh the same). Then the
+  # phase judged an empty process list. On an adb failure: wait for the device and take both again
+  # (once). The verdict is unchanged: the copy's pid must still be a live host-user process.
+  local lcrc psrc try
+  for try in 1 2; do
+    timeout 90 adb logcat -d -v threadtime > $OUT/$name-logcat.txt 2> $OUT/$name-logcat-err.txt
+    lcrc=$?
+    timeout 30 adb shell ps -A -o USER,PID,NAME > $OUT/$name-ps-all.txt 2> $OUT/$name-ps-err.txt
+    psrc=$?
+    [ $lcrc = 0 ] && [ $psrc = 0 ] && break
+    [ $try = 1 ] && { echo "(diag: adb failed: logcat rc=$lcrc ps rc=$psrc [$(tr -d '\r' < $OUT/$name-ps-err.txt | tr '\n' ' ' | cut -c1-120)]; waiting for the device, dumping again)"; timeout 120 adb wait-for-device; sleep 3; }
+  done
+  grep -i velora $OUT/$name-ps-all.txt > $OUT/$name-ps.txt || true
   echo "---- MCSMOKE"; grep MCSMOKE $OUT/$name-logcat.txt | sed 's/^.*MCSMOKE *: //' || true
   echo "---- FATAL / engine errors"
   grep -A25 "FATAL EXCEPTION" $OUT/$name-logcat.txt | head -80 || true
   grep -E "MultiCloneCrash|MultiCloneApp|MultiCloneEngine|MultiCloneLink" $OUT/$name-logcat.txt | head -40 || true
   echo "---- processes"; cat $OUT/$name-ps.txt
+  echo "(diag: ps rc=$psrc lines=$(wc -l < $OUT/$name-ps-all.txt) bytes=$(wc -c < $OUT/$name-ps-all.txt) stderr=[$(tr -d '\r' < $OUT/$name-ps-err.txt | tr '\n' ' ' | cut -c1-200)]; logcat rc=$lcrc bytes=$(wc -c < $OUT/$name-logcat.txt) stderr=[$(tr '\n' ' ' < $OUT/$name-logcat-err.txt | cut -c1-200)])"
   # The engine renames a copy's process to the app's own package name, so a copy shows up as a
   # process named $PKG owned by the host's Linux user (the real probe app has its own user).
   local host_user; host_user=$(awk -v h=$HOST '$3==h {print $1; exit}' $OUT/$name-ps.txt)
@@ -427,6 +447,62 @@ grep -qE "MCSMOKE.*RENAMED .*to=\[MC Smoke " $OUT/renamereset-logcat.txt || { ec
 shortcut_dump renamereset
 grep -q "$RN" $OUT/renamereset-shortcut.txt && { echo "rename: shortcut still shows $RN"; OK=0; }
 verdict rename $OK
+
+# ---- io (0.2.10): what a copy saves to Download lands in the phone's real /sdcard/Download
+# (0.2.5/0.2.6: Hamzad's private folder; 0.2.8: EISDIR). Local download source: a file served by
+# python's http.server on the CI host, reached from the device at 127.0.0.1 via `adb reverse`.
+echo "======== phase io"
+IO_PORT=18765
+IO_DIR=$OUT/io-src; mkdir -p $IO_DIR
+python3 -c "import sys; open(sys.argv[1],'w').write(''.join('hamzad io smoke line %05d\n' % i for i in range(800)))" $IO_DIR/mcsmoke-src.txt
+IO_BYTES=$(stat -c %s $IO_DIR/mcsmoke-src.txt)
+python3 -m http.server $IO_PORT --bind 127.0.0.1 --directory $IO_DIR > $OUT/io-server.txt 2>&1 &
+IO_SRV=$!
+sleep 2
+IO_REV=$(timeout 30 adb reverse tcp:$IO_PORT tcp:$IO_PORT 2>&1 | tr -d '\r')
+IO_URL=http://127.0.0.1:$IO_PORT/mcsmoke-src.txt
+echo "io source: $IO_URL ($IO_BYTES bytes) host check: $(curl -s -o /dev/null -w '%{http_code}' $IO_URL) adb reverse: ${IO_REV:-ok} [$(timeout 20 adb reverse --list 2>&1 | tr -d '\r' | tr '\n' ' ')]"
+# a fresh copy process, so the probe starts IoProbe from onCreate (as in gms-smoke io_check)
+timeout 30 adb shell am force-stop $HOST
+adb logcat -c
+timeout 30 adb shell am start -n $HOST/.SmokeActivity --es pkg $PKG --ez io true --es iourl "$IO_URL" >/dev/null 2>&1
+for i in $(seq 1 40); do
+  sleep 5
+  timeout 30 adb logcat -d -s MCSMOKE:I | grep -q "IO dm=" && break
+done
+sleep 2
+timeout 90 adb logcat -d -v threadtime > $OUT/io-logcat.txt
+timeout 30 adb shell ls -l /sdcard/Download/ 2>&1 | tr -d '\r' > $OUT/io-download-dir.txt || true
+# Hamzad's private stand-in folder (where 0.2.5/0.2.6 put them; info only)
+timeout 30 adb shell ls -l /sdcard/Android/data/$HOST/files/blackbox/storage/emulated/0/Download/ 2>&1 | tr -d '\r' > $OUT/io-private-dir.txt || true
+kill $IO_SRV 2>/dev/null || true
+timeout 20 adb reverse --remove tcp:$IO_PORT >/dev/null 2>&1 || true
+echo "---- MCSMOKE (io)"; grep MCSMOKE $OUT/io-logcat.txt | grep -E "IO_MARK|SLOT|LAUNCH|TARGET_STARTED|IOFILE|IO dm=" | sed 's/^.*MCSMOKE *: //' | cut -c1-600 || true
+grep -E "DownloadManager|DownloadProvider|Cleartext|MultiCloneShare|SecurityException|EISDIR" $OUT/io-logcat.txt | head -20 || true
+echo "---- http server log"; cat $OUT/io-server.txt
+echo "---- /sdcard/Download"; grep mcsmoke $OUT/io-download-dir.txt || echo "(no mcsmoke files)"
+IO_OK=1
+grep -q "MCSMOKE.*TARGET_STARTED" $OUT/io-logcat.txt || { echo "io: the copy did not start"; IO_OK=0; }
+grep -q "MCSMOKE.*IO dm=" $OUT/io-logcat.txt || { echo "io: no IO line from the copy"; IO_OK=0; }
+for M in DownloadManager HttpURLConnection MediaStore.txt MediaStore.pdf MediaStore.apk; do
+  L=$(grep -oE "MCSMOKE.*IOFILE m=$M .*" $OUT/io-logcat.txt | tail -1 | sed 's/^.*IOFILE //')
+  FN=$(echo "$L" | grep -oE " name=[^ ]+" | cut -d= -f2)
+  CR=$(echo "$L" | grep -oE " res=[^ ]+" | cut -d= -f2-)
+  SEEN=$(echo "$L" | grep -oE " seen=[^ ]+" | cut -d= -f2-)
+  case $M in
+    DownloadManager|HttpURLConnection) WANT=$IO_BYTES ;;
+    *) WANT=$(printf 'hamzad %s' "$FN" | wc -c) ;;
+  esac
+  GOT=""; [ -n "$FN" ] && GOT=$(awk -v n="$FN" '$NF==n {print $5; exit}' $OUT/io-download-dir.txt)
+  PRIV=no; [ -n "$FN" ] && grep -q "$FN" $OUT/io-private-dir.txt && PRIV=yes
+  if [ -n "$FN" ] && [ -n "$GOT" ] && [ "$GOT" = "$WANT" ]; then
+    res "io $M PASS path=/sdcard/Download/$FN bytes=$GOT (copy: res=$CR seen=$SEEN; in Hamzad's private folder: $PRIV)"
+  else
+    res "io $M FAIL path=/sdcard/Download/${FN:-?} bytes=${GOT:-missing} want=$WANT (copy: res=${CR:-none} seen=${SEEN:-none}; in Hamzad's private folder: $PRIV)"
+    IO_OK=0
+  fi
+done
+verdict io $IO_OK
 
 # ---- clean install of the current host
 timeout 120 adb uninstall $HOST >/dev/null 2>&1 || true
