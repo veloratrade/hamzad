@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application>
+    <!-- 0.2.9 io smoke: cleartext to the device's loopback only (see res/xml/smoke_network_security.xml). -->
+    <application android:networkSecurityConfig="@xml/smoke_network_security">
         <!-- Debug builds only: lets the emulator smoke test add and launch a copy via adb. -->
         <activity
             android:name=".SmokeActivity"

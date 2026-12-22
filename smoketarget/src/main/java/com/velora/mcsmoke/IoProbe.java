@@ -32,6 +32,10 @@ import java.nio.charset.StandardCharsets;
  * the public Download folder, a MediaStore insert + read back, and ACTION_SEND of a file of the
  * app's own FileProvider to a real (host-side) activity that reads it (logs SHARE_READ).
  * One line: "IO dm=... http=... media=... share=..." (OK:<bytes> or ERR:<reason>).
+ * 0.2.9: the download URL can be given (emulator smoke: a local file server on the CI host
+ * reached through `adb reverse`, no internet), and before the IO line one line per method:
+ * "IOFILE m=<method> name=<file name> res=<OK:bytes|ERR:...> seen=<path the copy saw>"; the
+ * smoke then looks each name up in the phone's real /sdcard/Download.
  */
 final class IoProbe {
     private static final String TAG = "MCSMOKE";
@@ -39,18 +43,34 @@ final class IoProbe {
     static final ComponentName SINK = new ComponentName("com.velora.multiclone", "com.velora.multiclone.ShareSinkActivity");
 
     static void start(Activity a) {
-        new Thread(() -> run(a), "mcsmoke-io").start();
+        start(a, null);
     }
 
-    private static void run(Activity a) {
+    /** url: what DownloadManager and HttpURLConnection fetch; null or empty = URL_SMALL. */
+    static void start(Activity a, String url) {
+        final String u = url == null || url.trim().isEmpty() ? URL_SMALL : url.trim();
+        new Thread(() -> run(a, u), "mcsmoke-io").start();
+    }
+
+    private static void run(Activity a, String url) {
         String stamp = String.valueOf(System.currentTimeMillis());
-        String dm = safe(() -> downloadManager(a, stamp));
-        String http = safe(() -> http(stamp));
-        String media = safe(() -> media(a, "mcsmoke-media-" + stamp + ".txt", "text/plain", false));
+        String dmName = "mcsmoke-dm-" + stamp + ".txt";
+        String httpName = "mcsmoke-http-" + stamp + ".txt";
+        String mediaName = "mcsmoke-media-" + stamp + ".txt";
+        String pdfName = "mcsmoke-doc-" + stamp + ".pdf";
+        String apkName = "mcsmoke-pkg-" + stamp + ".apk";
+        String dm = safe(() -> downloadManager(a, stamp, url));
+        file("DownloadManager", dmName, dm, DM_LOCAL[0]);
+        String http = safe(() -> http(stamp, url));
+        file("HttpURLConnection", httpName, http, SEEN[0]);
+        String media = safe(() -> media(a, mediaName, "text/plain", false));
+        file("MediaStore.txt", mediaName, media, SEEN[0]);
         // non-media files the way a browser / app saves them: MediaStore.Downloads insert with
         // IS_PENDING (pdf) and a plain insert of an .apk
-        String pdf = safe(() -> media(a, "mcsmoke-doc-" + stamp + ".pdf", "application/pdf", true));
-        String apk = safe(() -> media(a, "mcsmoke-pkg-" + stamp + ".apk", "application/vnd.android.package-archive", false));
+        String pdf = safe(() -> media(a, pdfName, "application/pdf", true));
+        file("MediaStore.pdf", pdfName, pdf, SEEN[0]);
+        String apk = safe(() -> media(a, apkName, "application/vnd.android.package-archive", false));
+        file("MediaStore.apk", apkName, apk, SEEN[0]);
         String share = safe(() -> share(a, stamp));
         // file names the smoke looks up in the phone's real /sdcard/Download
         String files = "mcsmoke-dm-" + stamp + ".txt,mcsmoke-http-" + stamp + ".txt,mcsmoke-media-" + stamp
@@ -58,10 +78,18 @@ final class IoProbe {
         Log.i(TAG, "IO dm=" + dm + " http=" + http + " media=" + media + " pdf=" + pdf + " apk=" + apk
                 + " share=" + share + " files=" + files
                 + " dlDir=" + Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).getAbsolutePath()
-                + " dmLocal=" + DM_LOCAL[0]);
+                + " dmLocal=" + DM_LOCAL[0] + " url=" + url);
     }
 
     static final String[] DM_LOCAL = {"none"};
+    /** Path the copy saw for the last HttpURLConnection / MediaStore file (before each step: none). */
+    static final String[] SEEN = {"none"};
+
+    private static void file(String method, String name, String result, String seen) {
+        Log.i(TAG, "IOFILE m=" + method + " name=" + name + " res=" + result
+                + " seen=" + String.valueOf(seen).replace(' ', '_'));
+        SEEN[0] = "none";
+    }
 
     interface Step { String run() throws Exception; }
 
@@ -75,10 +103,10 @@ final class IoProbe {
         }
     }
 
-    private static String downloadManager(Context c, String stamp) throws Exception {
+    private static String downloadManager(Context c, String stamp, String url) throws Exception {
         DownloadManager dmgr = (DownloadManager) c.getSystemService(Context.DOWNLOAD_SERVICE);
         String name = "mcsmoke-dm-" + stamp + ".txt";
-        DownloadManager.Request r = new DownloadManager.Request(Uri.parse(URL_SMALL))
+        DownloadManager.Request r = new DownloadManager.Request(Uri.parse(url))
                 .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_HIDDEN);
         long id = dmgr.enqueue(r);
@@ -110,12 +138,13 @@ final class IoProbe {
         return "ERR:timeout";
     }
 
-    private static String http(String stamp) throws Exception {
-        HttpURLConnection conn = (HttpURLConnection) new URL(URL_SMALL).openConnection();
+    private static String http(String stamp, String url) throws Exception {
+        HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
         conn.setConnectTimeout(20_000);
         conn.setReadTimeout(20_000);
         File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
         File out = new File(dir, "mcsmoke-http-" + stamp + ".txt");
+        SEEN[0] = out.getAbsolutePath();
         long n = 0;
         try (InputStream in = conn.getInputStream(); OutputStream os = new FileOutputStream(out)) {
             byte[] buf = new byte[8192];
@@ -142,6 +171,7 @@ final class IoProbe {
         }
         Uri item = cr.insert(collection, v);
         if (item == null) return "ERR:insert_null";
+        SEEN[0] = item.toString();
         byte[] data = ("hamzad " + name).getBytes(StandardCharsets.UTF_8);
         try (OutputStream os = cr.openOutputStream(item)) {
             if (os == null) return "ERR:no_stream";
@@ -153,6 +183,11 @@ final class IoProbe {
             if (cr.update(item, done, null, null) != 1) return "ERR:unpend";
         }
         long n = count(cr, item);
+        // the file path MediaStore gives the copy for the item (info for the smoke line)
+        try (Cursor q = cr.query(item, new String[]{MediaStore.MediaColumns.DATA}, null, null, null)) {
+            if (q != null && q.moveToFirst() && q.getString(0) != null) SEEN[0] = q.getString(0);
+        } catch (Throwable ignored) {
+        }
         return n == data.length ? "OK:" + n : "ERR:read_" + n;
     }
 
