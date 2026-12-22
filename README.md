@@ -17,6 +17,10 @@ icon = «اجرا», ⋮ = «تغییر نام» / «میانبر» / «حذف»
 «گزارش خطا», «درباره»). Icon and branding: `branding/` (launcher icon = black background, no frame,
 themed monochrome icon). Font: Vazirmatn (SIL OFL 1.1), Persian digits.
 
+## 0.2.9
+Bind guard for a copy's services/JobService (PR #10): a bind while the engine restarts is refused
+and logged (`COMPONENT_REFUSED`) instead of crashing; no UI change. Details: `docs/release-0.2.9.md`.
+
 ## 0.2.8 home screen and logo v2
 Home = `design/mockups/hamzad-home-v2.png` (black + gold): real stats (copyable apps, copies,
 storage of all copies), «ساخت کلون جدید», up to 4 copy cards («اجرا», «مدیریت», ⋮) +
