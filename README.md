@@ -17,6 +17,15 @@ icon = «اجرا», ⋮ = «تغییر نام» / «میانبر» / «حذف»
 «گزارش خطا», «درباره»). Icon and branding: `branding/` (launcher icon = black background, no frame,
 themed monochrome icon). Font: Vazirmatn (SIL OFL 1.1), Persian digits.
 
+## 0.2.12 (versionCode 15)
+0.2.11 plus: Bluetooth in copies. Google Play services in a copy died on API 35/36 with
+"Calling uid: <host> doesn't match source uid" from IBluetooth.getBondedDevices: the IBluetooth that
+IBluetoothManager.registerAdapter hands out was not intercepted, so its AttributionSource left the
+copy unchanged. `IBluetoothManagerProxy` replaces "bluetooth_manager" and wraps that IBluetooth, so
+every call names the host package and uid like other services; a refused call that answers with a
+device list gets an empty list (`BluetoothRefusal`, table-driven test). Not covered: an IBluetooth
+delivered later by onBluetoothServiceUp (Bluetooth switched on while the copy runs).
+
 ## 0.2.11 (versionCode 14)
 0.2.10 (PR #8) plus the copy-session, full-session-restore and undo-restore work (PRs #11, #12, #13:
 per-copy keystore, account backup/restore, Drive key escrow, «نیاز به برنامه» copies, automatic
