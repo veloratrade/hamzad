@@ -6,15 +6,18 @@
   با حساب گوگل: در پوشه‌ی پنهان همزاد در گوگل درایو؛ بدون حساب گوگل: یک فایل رمزدار روی گوشی.
 - **بازگردانی کامل**: همه را برمی‌گرداند. داده‌ی فعلی نسخه‌ها پاک نمی‌شود؛ کنار گذاشته می‌شود و از
   «بازگشت به قبل از بازیابی» با «برگرداندن» قابل برگشت است.
-- پشتیبان خودکار روزانه (با وای‌فای، هنگام شارژ) با همین محتوا، بعد از ورود با گوگل روشن است.
+- پشتیبان خودکار هر ۱۲ ساعت و چند دقیقه پس از افزودن هر نسخه (با وای‌فای) با همین محتوا، بعد از ورود با گوگل روشن است.
+- بازیابی فقط با حساب گوگل: بعد از «پاک کردن داده»، نصب دوباره یا روی گوشی تازه (حتی با پشتیبان گوگلِ گوشی خاموش)، ورود با همان حساب گوگل برای باز کردن پشتیبان‌ها کافی است. «کد بازیابی» راه دوم و اختیاری است.
+- نسخه‌ای که برنامه‌ی اصلی‌اش از گوشی حذف یا بایگانی شده، با «نیاز به برنامه» در فهرست می‌ماند و از آن‌جا به فروشگاه می‌رود.
 - «پیشرفته»: انتخاب یک پشتیبان خاص (جدید/جایگزین/رد)، فایل روی گوشی، کد بازیابی تازه، خروج از حساب.
 
 ## مدل امنیتی (خلاصه)
 
-هر کاربر کلید تصادفی ۲۵۶ بیتی خودش را دارد که روی گوشی ساخته می‌شود؛ هیچ کلید یا رمز ثابتی در برنامه نیست و
-در درایو هیچ‌وقت کلید قابل‌استفاده‌ای نیست. کلید یا در Google Block Store (رمزنگاری سرتاسری با قفل صفحه‌ی گوشی)
-نگه داشته می‌شود یا با «کد بازیابی» ۲۴ نویسه‌ای که فقط دست کاربر است (Argon2id + AES-256-GCM) قفل می‌شود؛
-پس دسترسی به حساب گوگل به‌تنهایی برای باز کردن پشتیبان‌ها کافی نیست.
+هر کاربر کلید تصادفی ۲۵۶ بیتی خودش را دارد که روی گوشی ساخته می‌شود؛ هیچ کلید یا رمز ثابتی در برنامه نیست.
+کلید در Google Block Store گوشی، و از 0.2.10 (تصمیم مالک، ۱۴۰۵/۱۰/۰۱ = 2026-12-22) در پوشه‌ی پنهان همزاد در
+گوگل درایو همان حساب هم نگه داشته می‌شود، تا بازیابی با حساب گوگل به‌تنهایی کار کند. یعنی پشتیبان‌های درایو به اندازه‌ی
+خود حساب گوگل امن‌اند: هر کس به حساب گوگل (و همزاد) دسترسی داشته باشد، آن‌ها را باز می‌کند. فایل پشتیبانی که از درایو
+بیرون برده شود، بدون آن حساب باز نمی‌شود. «کد بازیابی» اختیاری راه دوم است.
 
 ## Details (for developers / reviewers)
 
@@ -24,7 +27,17 @@
   encrypts new backups; older keys only open older backups (e.g. the key of the pre-0.2.9-final plain
   `hamzad-key.json`).
 - Drive appDataFolder holds `hz-k2.json` (`SecureEnvelope`): public key ids (8-byte truncated
-  SHA-256 of a domain-separated key) and **either**
+  SHA-256 of a domain-separated key) and, since 0.2.10, **`escrow`** plus any of the older ones:
+  - `escrow` (owner's decision 2026-12-22, "restore must work with the Google account alone"):
+    the keyring sealed with AES-256-GCM under a random 256-bit key kept in the same file
+    (AAD = format, current id, ids). It makes the Drive backups exactly as private as the Google
+    account (the appDataFolder is private to Hamzad's OAuth client; the user's own Drive UI does
+    not show it). It survives «Clear storage», uninstall/reinstall and a new phone with phone
+    backup off, which Block Store alone does not. New key files always get it; a key file made
+    before 0.2.10 gets it the first time a phone holds the keyring (Google sign-in
+    `ensureEscrow`, any backup or restore). A key file that this phone cannot open (pre-0.2.10,
+    Block Store gone, no escrow yet) still asks for its recovery code once, then gets the escrow.
+  - older places:
   - `blockStore: true` — the keyring is in Google Block Store, key `hamzad.backup.keyring.v2`,
     stored with `setShouldBackupToCloud(true)` **only when** `isEndToEndEncryptionAvailable()` is
     true (screen lock set, Android 9+). Readable only by this app (package + signing certificate);
@@ -32,8 +45,12 @@
   - `recovery`: the keyring sealed with AES-256-GCM under `Argon2id(recovery code)`
     (m = 64 MiB, t = 3, p = 1, 16-byte salt, parameters stored), AAD = format, current id, ids.
   Both can be present («ساخت کد بازیابی تازه» adds/replaces the code wrap).
-- Phones without E2EE (no screen lock, no Google Play services): a recovery code is generated
-  automatically (24 Crockford-base32 characters = 120 bits), shown once with copy / share.
+- Where the keyring is looked for (`KeySources`, JVM-tested): this phone's cache → Block Store →
+  Drive escrow → recovery code (asked only with a screen; the automatic backup never asks).
+- Since 0.2.10 no recovery code is forced (before: on phones without E2EE one was generated and had
+  to be saved). «ساخت کد بازیابی تازه» adds one (24 Crockford-base32 characters = 120 bits), and
+  the escrow is kept when it does. The one-time "make a recovery code" prompt after a backup is
+  skipped when the key file has the escrow (its reason, a key only in Block Store, is gone).
 - On this phone the keyring is also cached in SharedPreferences, wrapped by a non-exportable
   AES-GCM key in this phone's Android Keystore (`BackupPrefs.cacheBlob`).
 
@@ -64,13 +81,35 @@ Honest limits: a key an app made in the phone's hardware keystore before full re
 signs in once after a restore (listed on the backup screen). Apps whose server binds the session
 to the device (some banking / Google sign-in) may ask again.
 
+### What is not in a backup, and why: `no_backup`
+
+Each copy's `no_backup` folder (and `cache`, `code_cache`) stays out of every backup on purpose
+(owner-approved 2026-12-22). Apps keep their per-install identity there (Firebase installation
+id / FCM registration, Google Play services' instance id, many SDKs' device ids) — Android's own
+backup skips it for the same reason. Restoring it into a second copy (AS_NEW_COPY) or onto another
+phone would give two copies the same device identity: push messages go to only one of them,
+servers see one device flip between two, and some apps log both out. Without it, a restored copy
+registers as a new install and keeps its account (data, keys, accounts are restored).
+
+### Copy colors and pins (#9)
+
+PR #9 (ui/hamzad-polish, «رنگ نسخه» / «سنجاق», `CloneLook`) is not in this branch. Once #9 is
+merged after #13, a copy's color and pin should be stored per copy in the backup manifest next to
+its `label` and put back on restore (same rule as the name). Not done here: #9's code is not on
+this branch's base; to be added on whichever branch merges second.
+
 ### Copies that vanish (0.2.10)
 
 A copy runs from the phone's own app (`installBySystem`). When that app is uninstalled, archived
 (Android 15+ / Play «auto-archive» of apps that are not opened — likely for an original that is
 only used through its copy) or mid-update, the engine does not load the copy and the live list
 drops it, although nothing of it is deleted (`Settings.updatePackageLP` keeps the files). Now:
-- such a copy is reported once in the notifications with the reason (main screen);
+- such a copy stays in the list (home, «کلون‌های من», stats) as «نیاز به برنامه» when its phone
+  app is uninstalled or archived (`CloneList.withMissingApps`); its card opens the store that
+  installed the app (remembered while it was installed; Bazaar / Myket / Play / other, then any
+  market:// handler, then Google Play on the web, `StoreLinks`) to reinstall / unarchive it. The
+  card has no delete; nothing is ever removed from the saved list (the engine keeps package.conf);
+- it is also reported once in the notifications with the reason (main screen);
 - backups include every copy saved on disk, not only the loaded ones (before, a hidden copy was
   left out of automatic backups and pruning then removed the older backups that had it);
 - reinstalling / un-archiving the phone's app brings the copy back with its data.
@@ -94,8 +133,11 @@ unless started with `--ez first_run_offer true`.
 
 ### What it protects against / what it does not
 
-- Someone with the Google account (or a copy of the Drive folder): cannot open new backups without
-  the phone's Block Store (screen lock) or the recovery code.
-- Lost phone + no Google restore + no recovery code: the backups cannot be opened by anyone,
-  including Hamzad. Making a recovery code in «پیشرفته» is the safety net.
+- Someone with only a backup file (copied out of Drive, an exported file): cannot open it without
+  the Google account (Drive escrow) or the recovery code / Block Store.
+- Someone signed in to the Google account with Hamzad: CAN open the Drive backups (0.2.10, owner's
+  decision: restore with the Google account alone). Protect the Google account (2-step
+  verification).
+- Lost phone + no Google restore + no recovery code: since 0.2.10 the Google account alone brings
+  everything back. Local backup files (no Google) still need their recovery code.
 - A phone that is unlocked and in someone else's hands is out of scope (as for every app).

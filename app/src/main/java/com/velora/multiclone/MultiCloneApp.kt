@@ -49,7 +49,11 @@ class MultiCloneApp : Application() {
         step("doCreate", fatalForEngine = true) { BlackBoxCore.get().doCreate() }
         // «قفل همزاد» (0.2.8): knows when Hamzad's own screens went to the background.
         // Main process only (copies run in other processes of this app).
-        if (android.os.Build.VERSION.SDK_INT < 28 || getProcessName() == packageName) registerActivityLifecycleCallbacks(AppLock.Tracker)
+        if (android.os.Build.VERSION.SDK_INT < 28 || getProcessName() == packageName) {
+            registerActivityLifecycleCallbacks(AppLock.Tracker)
+            // 0.2.10: installs scheduled with the old daily request move to the 12-hour one.
+            step("backup schedule") { com.velora.multiclone.backup.BackupWorker.sync(this) }
+        }
     }
 
     /** Runs one engine start-up step; Throwable (incl. Errors such as UnsatisfiedLinkError) is caught. */

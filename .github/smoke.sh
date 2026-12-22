@@ -19,6 +19,8 @@
 #              reinstall and shown on the main screen, empty name restores the default    (gate)
 #   fullrestore: «بازگردانی کامل حساب» on a new copy, keys made in software, backup -> restore as
 #              another new copy -> the value encrypted before still decrypts           (info)
+#   accountrestore: in that copy the probe adds its own AccountManager account (password +
+#              user data); after backup -> restore to a fresh copy the account is there   (gate)
 #   undorestore: a new copy with marker data, backup, ORIGINAL written, restore REPLACE, the
 #              restore-safety entry put back («برگرداندن») -> ORIGINAL in data/de/ext/keys,
 #              the backup's data moved aside (not lost)                                (info)
@@ -429,8 +431,21 @@ if [ -n "${FR_SLOT:-}" ]; then
   [ "$(probe_field frrestore runs)" = 2 ] || FR_OK=0
   echo "$FR_KSX" | grep -q "aes:reuse:ok,hmac:reuse:ok,ec:reuse:ok,rsa:reuse:ok" || FR_OK=0
   res "fullrestore (info) backup -> restore as a new copy -> decrypt: $([ $FR_OK = 1 ] && echo PASS || echo FAIL)"
+  # 0.2.10 (gate): the copy's own AccountManager account (added inside the copy by the probe)
+  # is in the backup and comes back in the fresh copy the backup is restored to.
+  AC_OK=1
+  res "accountrestore before: acct=$(probe_field frprep acct) acctAdded=$(probe_field frprep acctAdded) acctPw=$(probe_field frprep acctPw) acctTok=$(probe_field frprep acctTok)"
+  res "accountrestore after:  slot=${FR_TO:-none} acct=$(probe_field frrestore acct) acctPw=$(probe_field frrestore acctPw) acctTok=$(probe_field frrestore acctTok) $(grep -oE 'FRSMOKE BACKUP.*accounts=[a-z]+' $OUT/frrestore-logcat.txt | grep -oE 'accounts=[a-z]+' | head -1)"
+  grep -oE "restore accounts .*" $OUT/frrestore-logcat.txt | head -3 | sed 's/^/accountrestore: /' | tee -a $OUT/result.txt
+  [ "$(probe_field frprep acct)" = "1:smoke@hamzad" ] || { echo "accountrestore: the probe could not add its account in the copy"; AC_OK=0; }
+  [ -n "${FR_TO:-}" ] && [ "$FR_TO" != "$FR_SLOT" ] || { echo "accountrestore: not restored to a fresh copy"; AC_OK=0; }
+  [ "$(probe_field frrestore acct)" = "1:smoke@hamzad" ] || { echo "accountrestore: account missing in the restored copy"; AC_OK=0; }
+  [ "$(probe_field frrestore acctPw)" = ok ] || { echo "accountrestore: password not restored"; AC_OK=0; }
+  [ "$(probe_field frrestore acctTok)" = ok ] || { echo "accountrestore: user data not restored"; AC_OK=0; }
+  verdict accountrestore $AC_OK
 else
   res "fullrestore (info) FAIL: no copy prepared"
+  verdict accountrestore 0
 fi
 go_home; sleep 2
 

@@ -16,6 +16,7 @@ import com.velora.multiclone.core.backup.FullBackupCheck
 import com.velora.multiclone.core.backup.KeyEnvelope
 import com.velora.multiclone.core.backup.Keyring
 import com.velora.multiclone.core.backup.RecoveryCode
+import com.velora.multiclone.core.backup.KeySources
 import com.velora.multiclone.core.backup.SecureEnvelope
 import com.velora.multiclone.core.backup.RestoreSafety
 import java.io.BufferedInputStream
@@ -140,41 +141,59 @@ object BackupService {
     }
 
     /**
-     * The account's keyring (see Keyring / SecureEnvelope, docs/backup.md):
+     * The account's keyring (see Keyring / SecureEnvelope / KeySources, docs/backup.md):
      *  1. this phone's cached copy (wrapped by a key of this phone's Android Keystore), when it
      *     matches the key file in Drive;
-     *  2. Google Block Store (this phone, or restored with the phone's own restore, end-to-end
-     *     encrypted with the screen lock);
-     *  3. the recovery code ([ui] asks for it);
-     *  4. none yet: made now. The key of the old plain/passphrase key file (if any) is kept in the
-     *     ring so older backups still open; new backups get a new key. With Block Store E2EE
-     *     the user is asked nothing; without it a recovery code is made and shown once.
-     * In Drive there is only the public key ids and the code-wrapped copy, never a usable key.
+     *  2. Google Block Store (this phone, or restored with the phone's own restore);
+     *  3. 0.2.10: the Drive escrow in the key file (the Google account alone is enough: after
+     *     «Clear storage», reinstall or on a new phone with phone backup off);
+     *  4. the recovery code ([ui] asks for it), for key files made before 0.2.10 on a phone that
+     *     has none of the above;
+     *  5. none yet: made now, with Block Store (when E2EE is available) and the Drive escrow. The
+     *     key of the old plain/passphrase key file (if any) is kept in the ring so older backups
+     *     still open. A recovery code is optional («ساخت کد بازیابی تازه»).
+     * A key file without an escrow (made before 0.2.10) gets one as soon as this phone holds the
+     * keyring.
      */
     fun accountKeyring(context: Context, drive: DriveClient, email: String, ui: RecoveryUi?, passphrase: PassphraseProvider?): Keyring {
         val file = drive.list(SecureEnvelope.FILE_NAME).minByOrNull { it.createdTime }
         if (file != null) {
             val env = SecureEnvelope.parse(String(drive.downloadBytes(file.id)))
-            cachedRing(context, email)?.takeIf { env.matches(it) }?.let { return it }
-            val fromBlockStore = BlockStoreKeys.retrieve(context)?.let { runCatching { Keyring.parse(it) }.getOrNull() }?.takeIf { env.matches(it) }
-            val ring = fromBlockStore ?: openWithCode(env, ui)
-            BackupPrefs.cacheBlob(context, ringSlot(email), ring.serialize())
-            if (fromBlockStore == null) BlockStoreKeys.store(context, ring.serialize(), cloud = BlockStoreKeys.e2eeAvailable(context) == true)
-            return ring
+            var ring: Keyring? = null
+            var fromBlockStore = false
+            for (src in KeySources.order(env, canAskUser = ui != null)) {
+                ring = when (src) {
+                    KeySources.Source.CACHE -> cachedRing(context, email)?.takeIf { env.matches(it) }
+                    KeySources.Source.BLOCK_STORE -> BlockStoreKeys.retrieve(context)
+                        ?.let { runCatching { Keyring.parse(it) }.getOrNull() }?.takeIf { env.matches(it) }
+                        ?.also { fromBlockStore = true }
+                    KeySources.Source.ESCROW -> runCatching { env.openWithEscrow() }
+                        .onFailure { Log.w(TAG, "Drive escrow does not open: $it") }.getOrNull()
+                    KeySources.Source.RECOVERY_CODE -> openWithCode(env, ui)
+                }
+                if (ring != null) {
+                    if (src != KeySources.Source.CACHE) {
+                        BackupPrefs.cacheBlob(context, ringSlot(email), ring.serialize())
+                        if (!fromBlockStore) BlockStoreKeys.store(context, ring.serialize(), cloud = BlockStoreKeys.e2eeAvailable(context) == true)
+                    }
+                    Log.i(TAG, "keyring from $src")
+                    break
+                }
+            }
+            val found = ring ?: throw UserMessage(if (env.recovery != null) Msg.NEEDS_CODE else Msg.KEYS_NOT_ON_PHONE)
+            if (KeySources.needsEscrow(env)) {
+                runCatching { drive.updateBytes(file.id, env.withEscrow(found).toJson().toByteArray()) }
+                    .onSuccess { Log.i(TAG, "Drive escrow added to the key file") }
+                    .onFailure { Log.w(TAG, "Drive escrow not added (next time): $it") }
+            }
+            return found
         }
         val legacy = legacyKey(context, drive, email, passphrase)
         val fresh = Keyring.new()
         val ring = if (legacy == null) fresh else Keyring(listOf(legacy) + fresh.keys, fresh.currentId)
         val e2ee = BlockStoreKeys.e2eeAvailable(context) == true
         val inBlockStore = BlockStoreKeys.store(context, ring.serialize(), cloud = e2ee)
-        val env = if (e2ee && inBlockStore) {
-            SecureEnvelope.create(ring, blockStore = true, recoveryCode = null)
-        } else {
-            val u = ui ?: throw UserMessage(Msg.NEEDS_SETUP)
-            val code = RecoveryCode.generate()
-            if (!u.showNewCode(code)) throw UserMessage(Msg.CODE_NOT_SAVED)
-            SecureEnvelope.create(ring, blockStore = false, recoveryCode = code.toCharArray())
-        }
+        val env = SecureEnvelope.create(ring, blockStore = e2ee && inBlockStore, recoveryCode = null, escrow = true)
         drive.uploadBytes(env.toJson().toByteArray(), SecureEnvelope.FILE_NAME)
         BackupPrefs.cacheBlob(context, ringSlot(email), ring.serialize())
         // two phones making one at the same moment: the oldest file wins, the same on every phone
@@ -186,8 +205,18 @@ object BackupService {
                 return accountKeyring(context, drive, email, ui, passphrase)
             }
         }
-        Log.i(TAG, "secure key file made: blockStore=${env.blockStore} recoveryCode=${env.recovery != null} keys=${ring.keys.size}")
+        Log.i(TAG, "secure key file made: blockStore=${env.blockStore} escrow=true keys=${ring.keys.size}")
         return ring
+    }
+
+    /**
+     * 0.2.10, right after a Google sign-in: makes sure the account's keyring is escrowed in Drive
+     * (key file made, or an older one upgraded) without asking anything. A key file this phone
+     * cannot open without a recovery code is left as it is (the code is asked at the first restore).
+     */
+    fun ensureEscrow(context: Context, drive: DriveClient, email: String) {
+        runCatching { accountKeyring(context, drive, email, ui = null, passphrase = null) }
+            .onFailure { Log.w(TAG, "escrow at sign-in skipped: $it") }
     }
 
     private fun ringSlot(email: String) = "ring_" + email.lowercase()
@@ -247,7 +276,7 @@ object BackupService {
         val old = SecureEnvelope.parse(String(drive.downloadBytes(file.id)))
         val code = RecoveryCode.generate()
         if (!ui.showNewCode(code)) throw UserMessage(Msg.CODE_NOT_SAVED)
-        val env = SecureEnvelope.create(ring, blockStore = old.blockStore, recoveryCode = code.toCharArray())
+        val env = SecureEnvelope.create(ring, blockStore = old.blockStore, recoveryCode = code.toCharArray(), escrow = true)
         drive.updateBytes(file.id, env.toJson().toByteArray())
     }
 

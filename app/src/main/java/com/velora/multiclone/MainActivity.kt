@@ -224,7 +224,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }, "multiclone-disk-list").start()
-        Engine.read({ Engine.listClones(applicationContext).map { CloneStatus.of(it) } }) { result ->
+        Engine.read({ MissingApps.listed(applicationContext, Engine.listClones(applicationContext)) }) { result ->
             if (gen != refreshGen || isFinishing || isDestroyed) return@read
             loading.visibility = View.GONE
             val clones = result.getOrElse {
@@ -246,7 +246,8 @@ class MainActivity : AppCompatActivity() {
                 return@read
             }
             val all = clones.map { it.clone }
-            noteHiddenCopies(all)
+            // also reported once in the notifications when a copy needs its phone app (listed «نیاز به برنامه»)
+            noteHiddenCopies(clones.filter { !it.needsApp }.map { it.clone })
             adapter.submit(clones.take(HomeRules.HOME_GRID_MAX))
             empty.visibility = if (clones.isEmpty()) View.VISIBLE else View.GONE
             seeAll.visibility = if (clones.isEmpty()) View.INVISIBLE else View.VISIBLE

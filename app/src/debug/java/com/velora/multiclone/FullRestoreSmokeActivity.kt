@@ -81,7 +81,7 @@ class FullRestoreSmokeActivity : Activity() {
         val m = FileOutputStream(file).use {
             BackupService.writeBackup(applicationContext, it, spec, BackupManifest.KIND_MANUAL, listOf(clone), stopClones = true)
         }
-        Log.i(TAG, "FRSMOKE BACKUP slot=$slot format=${m.formatVersion} softKeys=${m.clones[0].softKeys} fullRestore=${m.clones[0].fullRestore}")
+        Log.i(TAG, "FRSMOKE BACKUP slot=$slot format=${m.formatVersion} softKeys=${m.clones[0].softKeys} fullRestore=${m.clones[0].fullRestore} accounts=${m.clones[0].accounts}")
         val opened = BackupService.open(file, temp = true) { BackupCrypto.KeySpec.Passphrase("smoke".toCharArray()) }
         val (plan, existing) = BackupService.plan(applicationContext, opened)
         val steps = BackupPlanner.steps(plan, existing, BackupPlanner.ConflictChoice.AS_NEW_COPY)
@@ -98,6 +98,8 @@ class FullRestoreSmokeActivity : Activity() {
         val dir = BEnvironment.getDataFilesDir(pkg, slot)
         dir.mkdirs()
         File(dir, "ksx").createNewFile()
+        // 0.2.10: the probe adds its own AccountManager account on its first start (AccountProbe)
+        File(dir, "acct-add").createNewFile()
     }
 
     private companion object {

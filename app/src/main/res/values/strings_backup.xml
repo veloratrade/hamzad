@@ -21,7 +21,7 @@
     <string name="backup_last_never">هنوز پشتیبانی گرفته نشده.</string>
     <string name="backup_last">آخرین پشتیبان: %1$s</string>
     <string name="backup_last_error">آخرین تلاش انجام نشد: %1$s</string>
-    <string name="backup_auto">پشتیبان‌گیری خودکار روزانه (با وای‌فای، هنگام شارژ)</string>
+    <string name="backup_auto">پشتیبان‌گیری خودکار هر ۱۲ ساعت و بعد از افزودن نسخه (با وای‌فای)</string>
     <string name="backup_now">الان پشتیبان بگیر</string>
     <string name="backup_restore">انتخاب پشتیبان از گوگل درایو (با گزینه‌ها)</string>
     <string name="backup_passphrase">رمز اضافه برای پشتیبان‌ها (اختیاری)</string>
@@ -111,10 +111,10 @@
     <string name="backup_intro_simple">همه‌ی نسخه‌ها با داده، کلیدهای ورود و نامشان در یک پشتیبان رمزدار. بازگردانی همه را برمی‌گرداند؛ داده‌ی فعلی پاک نمی‌شود و کنار گذاشته می‌شود.</string>
     <string name="backup_full">پشتیبان‌گیری کامل</string>
     <string name="restore_full">بازگردانی کامل</string>
-    <string name="backup_main_sign_in">ورود با گوگل (پشتیبان خودکار روزانه در درایو)</string>
+    <string name="backup_main_sign_in">ورود با گوگل (پشتیبان خودکار در درایو)</string>
     <string name="backup_main_drive">پشتیبان در گوگل درایو (%1$s)</string>
     <string name="backup_main_file">بدون حساب گوگل: پشتیبان در یک فایل رمزدار روی گوشی</string>
-    <string name="backup_main_auto_on">پشتیبان خودکار روزانه روشن است.</string>
+    <string name="backup_main_auto_on">پشتیبان خودکار (هر ۱۲ ساعت و بعد از افزودن نسخه) روشن است.</string>
     <string name="backup_relogin">این نسخه‌ها برای بکاپ کامل یک بار ورود دوباره لازم دارند: %1$s</string>
     <string name="backup_relogin_how">(از حساب برنامه خارج و دوباره وارد شوید؛ کلیدی که به اثرانگشت/قفل صفحه یا تأیید سخت‌افزاری بسته است همیشه روی گوشی می‌ماند.)</string>
     <string name="safety_toggle">بازگشت به قبل از بازیابی</string>
@@ -124,7 +124,7 @@
     <string name="restore_full_none">پشتیبانی در گوگل درایو این حساب پیدا نشد.</string>
     <!-- recovery code (0.2.9 final) -->
     <string name="code_title">کد بازیابی</string>
-    <string name="code_new_message">این کد فقط همین یک بار نشان داده می‌شود. آن را کپی کنید و جایی امن (مدیر رمز، کاغذ) نگه دارید. روی گوشی تازه یا بعد از نصب دوباره، بدون این کد پشتیبان‌ها باز نمی‌شوند؛ همزاد هم آن را ندارد.</string>
+    <string name="code_new_message">این کد فقط همین یک بار نشان داده می‌شود. آن را کپی کنید و جایی امن (مدیر رمز، کاغذ) نگه دارید. پشتیبان‌های درایو با ورود به همان حساب گوگل هم باز می‌شوند؛ این کد راه دوم است و برای فایل پشتیبانِ روی گوشی لازم است. همزاد این کد را ندارد.</string>
     <string name="code_copy">کپی</string>
     <string name="code_copied">کد بازیابی کپی شد.</string>
     <string name="code_share">ذخیره یا ارسال برای خودم</string>
@@ -134,14 +134,14 @@
     <string name="code_wrong_again">کد درست نبود؛ دوباره وارد کنید.</string>
     <string name="code_hint">مثلاً 7KQ2-M9XD-…</string>
     <string name="code_new_title">ساخت کد بازیابی تازه</string>
-    <string name="code_new_confirm">یک کد بازیابی تازه ساخته و یک بار نشان داده می‌شود؛ کد قبلی دیگر کار نمی‌کند. پشتیبان‌ها و کلیدها عوض نمی‌شوند. وقتی گوشی قفل صفحه ندارد یا می‌خواهید روی هر گوشی دیگری هم باز شوند، این کد لازم است.</string>
+    <string name="code_new_confirm">یک کد بازیابی تازه ساخته و یک بار نشان داده می‌شود؛ کد قبلی دیگر کار نمی‌کند. پشتیبان‌ها و کلیدها عوض نمی‌شوند. پشتیبان‌های درایو با حساب گوگل هم باز می‌شوند؛ این کد راه دوم و اختیاری است.</string>
     <string name="code_new_make">بساز</string>
     <string name="code_new_done">کد بازیابی تازه ذخیره شد.</string>
     <string name="device_this">همین گوشی</string>
     <string name="device_other">گوشی دیگر</string>
     <!-- first launch (owner 2026-12-22): optional Google sign-in = automatic backup -->
     <string name="first_run_backup_title">پشتیبان خودکار نسخه‌ها</string>
-    <string name="first_run_backup_text">اگر با حساب گوگل (Gmail) وارد شوید، همزاد هر روز از همه‌ی نسخه‌ها و داده‌شان پشتیبان رمزدار می‌گیرد و در پوشه‌ی پنهان همزاد در گوگل درایو خودتان نگه می‌دارد. اگر نسخه‌ها پاک شوند، با «بازیابی کامل» برمی‌گردند. ورود اختیاری است و بعداً هم از منو ← «پشتیبان‌گیری و بازیابی» ممکن است.</string>
+    <string name="first_run_backup_text">اگر با حساب گوگل (Gmail) وارد شوید، همزاد هر ۱۲ ساعت و بعد از افزودن هر نسخه از همه‌ی نسخه‌ها و داده‌شان پشتیبان رمزدار می‌گیرد و در پوشه‌ی پنهان همزاد در گوگل درایو خودتان نگه می‌دارد. اگر نسخه‌ها پاک شوند (حتی پس از پاک کردن داده یا نصب دوباره یا روی گوشی تازه)، فقط با ورود به همین حساب گوگل و «بازیابی کامل» برمی‌گردند. ورود اختیاری است و بعداً هم از منو ← «پشتیبان‌گیری و بازیابی» ممکن است.</string>
     <string name="first_run_backup_sign_in">ورود با گوگل</string>
     <string name="first_run_backup_skip">فعلاً نه</string>
     <string name="code_nudge_title">کد بازیابی بسازید</string>

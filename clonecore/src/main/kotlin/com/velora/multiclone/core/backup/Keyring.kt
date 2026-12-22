@@ -75,14 +75,20 @@ class Keyring(keys: List<ByteArray>, val currentId: String) {
 }
 
 /**
- * What sits in the user's Drive appDataFolder next to the backups (file [FILE_NAME]): only the
- * public key ids and how to get the keyring back, never a usable key.
+ * What sits in the user's Drive appDataFolder next to the backups (file [FILE_NAME]): the
+ * public key ids and how to get the keyring back.
  *
  *  - [blockStore]: the keyring is in Google Block Store on the phone, end-to-end encrypted with
  *    the phone's screen lock when it is backed up to Google (restored with the phone's own
  *    restore / the same account and screen lock).
  *  - [recovery]: the keyring wrapped with AES-256-GCM under Argon2id(recovery code); the code
  *    exists only with the user (shown once). AAD = format, ids and current id.
+ *  - [escrow] (0.2.10, owner's decision 2026-12-22: "restore must work with the Google account
+ *    alone"): the keyring sealed with AES-256-GCM under a random 256-bit key stored in the same
+ *    file. Anyone who can read this app's Drive appDataFolder of the account (the account owner
+ *    signed in to Hamzad) opens the backups; nobody else (the folder is private to the app's
+ *    OAuth client, and a backup file copied out of it stays sealed). It survives «Clear storage»,
+ *    reinstall and a new phone with phone backup off, which Block Store alone does not.
  */
 data class SecureEnvelope(
     val keyIds: List<String>,
@@ -90,10 +96,18 @@ data class SecureEnvelope(
     val blockStore: Boolean,
     val recovery: Wrap?,
     val createdAt: Long,
+    val escrow: Escrow? = null,
 ) {
     data class Wrap(val params: Argon2Kdf.Params, val salt: ByteArray, val nonce: ByteArray, val ciphertext: ByteArray)
 
-    val needsRecoveryCode: Boolean get() = !blockStore && recovery != null
+    /** The keyring sealed under [key] (kept in the same Drive file). */
+    data class Escrow(val key: ByteArray, val nonce: ByteArray, val ciphertext: ByteArray)
+
+    /** Only a recovery code opens it on a phone without the keys (no Block Store, no Drive escrow). */
+    val needsRecoveryCode: Boolean get() = !blockStore && escrow == null && recovery != null
+
+    /** The Google account alone (Drive) opens this account's backups. */
+    val hasEscrow: Boolean get() = escrow != null
 
     fun toJson(): String = MiniJson.write(
         linkedMapOf<String, Any?>(
@@ -103,6 +117,14 @@ data class SecureEnvelope(
             "current" to currentId,
             "blockStore" to blockStore,
             "createdAt" to createdAt,
+            "escrow" to escrow?.let {
+                linkedMapOf(
+                    "alg" to "aes-256-gcm",
+                    "k" to Keyring.b64(it.key),
+                    "nonce" to Keyring.b64(it.nonce),
+                    "ct" to Keyring.b64(it.ciphertext),
+                )
+            },
             "recovery" to recovery?.let {
                 linkedMapOf(
                     "kdf" to "argon2id",
@@ -135,6 +157,27 @@ data class SecureEnvelope(
         return checked(Keyring.parse(plain))
     }
 
+    /** The keyring from the Drive escrow; CorruptBackup when there is none or it was tampered with. */
+    fun openWithEscrow(): Keyring {
+        val e = escrow ?: throw BackupCrypto.WrongKey("no Drive escrow for this account")
+        if (e.key.size != BackupCrypto.KEY_BYTES) throw BackupCrypto.CorruptBackup("bad escrow key")
+        val c = Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(Cipher.DECRYPT_MODE, SecretKeySpec(e.key, "AES"), GCMParameterSpec(128, e.nonce))
+        c.updateAAD(escrowAad(keyIds, currentId))
+        val plain = try {
+            c.doFinal(e.ciphertext)
+        } catch (x: AEADBadTagException) {
+            throw BackupCrypto.CorruptBackup("escrow does not open")
+        }
+        return checked(Keyring.parse(plain))
+    }
+
+    /** Same envelope with a Drive escrow of [ring] added (or replaced); [ring] must match. */
+    fun withEscrow(ring: Keyring): SecureEnvelope {
+        checked(ring)
+        return copy(escrow = seal(ring))
+    }
+
     /** [ring] matches this envelope (same ids and current key), else CorruptBackup. */
     fun checked(ring: Keyring): Keyring {
         if (ring.currentId != currentId || ring.ids.toSet() != keyIds.toSet()) throw BackupCrypto.CorruptBackup("keyring does not match its envelope")
@@ -149,9 +192,26 @@ data class SecureEnvelope(
         const val FILE_NAME = "hz-k2.json"
 
         private fun aad(ids: List<String>, current: String) = ("hamzad-keyring-wrap-v2:" + current + ":" + ids.joinToString(",")).toByteArray()
+        private fun escrowAad(ids: List<String>, current: String) = ("hamzad-keyring-escrow-v1:" + current + ":" + ids.joinToString(",")).toByteArray()
 
-        fun create(ring: Keyring, blockStore: Boolean, recoveryCode: CharArray?, now: Long = System.currentTimeMillis(), params: Argon2Kdf.Params = Argon2Kdf.Params()): SecureEnvelope {
-            require(blockStore || recoveryCode != null) { "the keyring needs a place: Block Store or a recovery code" }
+        private fun seal(ring: Keyring): Escrow {
+            val key = BackupCrypto.newKey()
+            val nonce = BackupCrypto.randomBytes(12)
+            val c = Cipher.getInstance("AES/GCM/NoPadding")
+            c.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
+            c.updateAAD(escrowAad(ring.ids, ring.currentId))
+            return Escrow(key, nonce, c.doFinal(ring.serialize()))
+        }
+
+        fun create(
+            ring: Keyring,
+            blockStore: Boolean,
+            recoveryCode: CharArray?,
+            now: Long = System.currentTimeMillis(),
+            params: Argon2Kdf.Params = Argon2Kdf.Params(),
+            escrow: Boolean = false,
+        ): SecureEnvelope {
+            require(blockStore || recoveryCode != null || escrow) { "the keyring needs a place: Block Store, Drive escrow or a recovery code" }
             val ids = ring.ids
             val wrap = recoveryCode?.let { code ->
                 val salt = BackupCrypto.randomBytes(BackupCrypto.SALT_BYTES)
@@ -166,7 +226,7 @@ data class SecureEnvelope(
                     kek.fill(0)
                 }
             }
-            return SecureEnvelope(ids, ring.currentId, blockStore, wrap, now)
+            return SecureEnvelope(ids, ring.currentId, blockStore, wrap, now, if (escrow) seal(ring) else null)
         }
 
         fun parse(json: String): SecureEnvelope {
@@ -189,12 +249,23 @@ data class SecureEnvelope(
                     Keyring.b64d(it.str("ct") ?: throw BackupCrypto.CorruptBackup("ct missing")),
                 )
             }
+            @Suppress("UNCHECKED_CAST")
+            val e = o["escrow"] as? Map<String, Any?>
+            val escrow = e?.let {
+                if (it.str("alg") != "aes-256-gcm") throw BackupCrypto.CorruptBackup("unknown escrow")
+                Escrow(
+                    Keyring.b64d(it.str("k") ?: throw BackupCrypto.CorruptBackup("escrow key missing")),
+                    Keyring.b64d(it.str("nonce") ?: throw BackupCrypto.CorruptBackup("nonce missing")),
+                    Keyring.b64d(it.str("ct") ?: throw BackupCrypto.CorruptBackup("ct missing")),
+                )
+            }
             return SecureEnvelope(
                 ids,
                 o.str("current") ?: throw BackupCrypto.CorruptBackup("current missing"),
                 o["blockStore"] == true,
                 wrap,
                 o.long("createdAt") ?: 0,
+                escrow,
             )
         }
     }

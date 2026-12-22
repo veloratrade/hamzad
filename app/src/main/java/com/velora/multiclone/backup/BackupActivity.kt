@@ -348,6 +348,9 @@ class BackupActivity : AppCompatActivity() {
     private fun afterFirstSignIn(email: String) {
         job({
             val d = drive(email)
+            // 0.2.10: the backup key goes to Drive with the sign-in, so a restore after «Clear
+            // storage» / reinstall / a new phone needs nothing but this Google account.
+            BackupService.ensureEscrow(this, d, email)
             val latest = BackupPlanner.latestRestorable(BackupService.remoteBackups(d))
             Triple(latest, BackupService.listClones(this).size, false)
         }) { r ->
@@ -840,7 +843,9 @@ class BackupActivity : AppCompatActivity() {
         if (prefs.getBoolean(k, false)) return
         job({ BackupService.keyProtection(drive(email)) }) { r ->
             val env = r.getOrNull() ?: return@job
-            if (env.recovery != null) { prefs.edit().putBoolean(k, true).apply(); return@job }
+            // 0.2.10: with the Drive escrow the Google account alone opens the backups; the code
+            // stays optional in «پیشرفته» and is not pushed.
+            if (env.recovery != null || env.hasEscrow) { prefs.edit().putBoolean(k, true).apply(); return@job }
             if (isFinishing || isDestroyed) return@job
             AlertDialog.Builder(this)
                 .setTitle(R.string.code_nudge_title)
