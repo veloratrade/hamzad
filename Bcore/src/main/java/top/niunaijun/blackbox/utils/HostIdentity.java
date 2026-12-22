@@ -370,6 +370,25 @@ public final class HostIdentity {
         return n;
     }
 
+    /**
+     * 0.2.10: String arguments equal to the copy's own package ([ownPkg]) become [hostPkg]; every
+     * other argument (another app's package, a tag, a payload) is left alone. For services whose
+     * calls mix the caller's package with other packages (ISliceManager.grantSlicePermission(pkg,
+     * toPkg, uri)), where {@link #rewriteCallingPackages} would also clear the next String.
+     * Pure; returns how many changed.
+     */
+    public static int ownPackageToHost(Object[] args, String ownPkg, String hostPkg) {
+        if (args == null || ownPkg == null || ownPkg.isEmpty() || hostPkg == null || ownPkg.equals(hostPkg)) return 0;
+        int n = 0;
+        for (int i = 0; i < args.length; i++) {
+            if (ownPkg.equals(args[i])) {
+                args[i] = hostPkg;
+                n++;
+            }
+        }
+        return n;
+    }
+
     /** A call to a system service that names its caller with String arguments. */
     public static void sanitizeCallingPackageCall(Method method, Object[] args) {
         if (args == null) return;
