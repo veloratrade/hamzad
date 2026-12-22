@@ -59,15 +59,16 @@ public class BStorageManagerService extends IBStorageManagerService.Stub impleme
             return new StorageVolume[]{};
         }
 
-        try {
-            for (StorageVolume storageVolume : storageVolumes) {
-                BRStorageVolume.get(storageVolume)._set_mPath(BEnvironment.getExternalUserDir(userId));
-                if (BuildCompat.isPie()) {
-                    BRStorageVolume.get(storageVolume)._set_mInternalPath(BEnvironment.getExternalUserDir(userId));
-                }
-            }
-        } catch (Throwable ignored) {
-        }
+        // 0.2.8: the volumes keep the phone's real paths. Rewriting mPath to the copy's private
+        // external dir made Environment.getExternalStoragePublicDirectory(Download) inside a copy
+        // = /storage/emulated/0/Android/data/com.velora.multiclone/files/blackbox/storage/emulated/0/Download
+        // (CI run 50929090951 API 34, 0.2.5i and 0.2.6: dlDir / DownloadManager local uri there,
+        // 0 of the copy's downloads in the phone's /sdcard/Download): DownloadManager and
+        // browser-style saves went into Hamzad's private folder, invisible to the user. The copy's
+        // private sdcard is still its own: IOCore redirects /storage/emulated/<user> to it for file
+        // calls, except the shared public folders (Download, Documents, DCIM, Pictures, ...), and
+        // that private folder is the same one as before, so data a copy already stored stays where
+        // it is.
         return storageVolumes;
     }
 

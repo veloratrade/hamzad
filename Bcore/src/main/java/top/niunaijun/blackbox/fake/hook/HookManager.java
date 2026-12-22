@@ -90,6 +90,7 @@ import top.niunaijun.blackbox.fake.service.IVpnManagerProxy;
 import top.niunaijun.blackbox.fake.service.IWifiManagerProxy;
 import top.niunaijun.blackbox.fake.service.ISliceManagerProxy;
 import top.niunaijun.blackbox.fake.service.INsdManagerProxy;
+import top.niunaijun.blackbox.fake.service.IDropBoxManagerProxy;
 import top.niunaijun.blackbox.fake.service.UnavailableStatsService;
 import top.niunaijun.blackbox.fake.service.IWifiScannerProxy;
 import top.niunaijun.blackbox.fake.service.IWindowManagerProxy;
@@ -199,6 +200,7 @@ public class HookManager {
             addInjector(new IWifiManagerProxy());
             addInjector(new ISliceManagerProxy());
             addInjector(new INsdManagerProxy());
+            addInjector(new IDropBoxManagerProxy());
             addInjector(new UnavailableStatsService());
             addInjector(new IWifiScannerProxy());
             addInjector(new ApkAssetsProxy());
