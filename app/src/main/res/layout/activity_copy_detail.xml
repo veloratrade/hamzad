@@ -118,6 +118,28 @@
                     android:tint="@color/hz_row_icon" />
             </LinearLayout>
 
+            <!-- clone identity: the copy's accent color (its number badge, shortcuts, recents) -->
+            <LinearLayout
+                android:id="@+id/detail_color_row"
+                style="@style/HzDetailRow"
+                android:layout_marginTop="12dp"
+                android:contentDescription="@string/detail_color">
+
+                <TextView
+                    style="@style/HzDetailRowText"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:text="@string/detail_color" />
+
+                <View
+                    android:id="@+id/detail_color_swatch"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:layout_marginStart="12dp"
+                    android:background="@drawable/bg_color_swatch"
+                    android:importantForAccessibility="no" />
+            </LinearLayout>
+
             <TextView
                 android:id="@+id/detail_run"
                 style="@style/HzText.Bold"

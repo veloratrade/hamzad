@@ -1,13 +1,18 @@
 package com.velora.multiclone
 
 import android.app.Activity
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
 import android.view.View
+import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import com.velora.multiclone.core.AppEvent
 import com.velora.multiclone.core.Clone
+import com.velora.multiclone.core.CloneIdentity
 import com.velora.multiclone.core.CloneNaming
 import com.velora.multiclone.core.ErrorReport
 
@@ -21,7 +26,7 @@ object CloneActions {
         Engine.run({ Engine.launch(activity.applicationContext, clone) }) { result ->
             if (activity.isFinishing || activity.isDestroyed) return@run
             val error = result.exceptionOrNull()
-            if (error == null && result.getOrNull() == true) LaunchLog.record(activity, clone)
+            if (error == null && result.getOrNull() == true) Shortcuts.onLaunched(activity, clone)
             if (error != null || result.getOrNull() != true) {
                 EventStore.add(activity, AppEvent.Kind.ERROR, activity.getString(R.string.event_launch_failed, clone.displayName))
             }
@@ -79,6 +84,61 @@ object CloneActions {
             .setNegativeButton(R.string.cancel, null)
             .show()
             .window?.decorView?.layoutDirection = View.LAYOUT_DIRECTION_RTL
+    }
+
+    /**
+     * «رنگ نسخه» (clone identity): the palette as round swatches; the copy's color is ringed.
+     * Saves to the presentation store only and refreshes its shortcut icon. [done] after a pick.
+     */
+    fun pickColor(activity: Activity, clone: Clone, done: () -> Unit) {
+        val names = activity.resources.getStringArray(R.array.clone_color_names)
+        val current = CloneLook.color(clone)
+        val d = activity.resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val grid = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(20), dp(12), dp(20), dp(4))
+        }
+        var dialog: AlertDialog? = null
+        CloneIdentity.PALETTE.chunked(4).forEachIndexed { r, rowColors ->
+            val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+            rowColors.forEachIndexed { i, color ->
+                val idx = r * 4 + i
+                val name = names.getOrElse(idx) { "" }
+                val selected = color == current
+                val swatch = View(activity).apply {
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(color)
+                        if (selected) setStroke(dp(3), Color.WHITE) else setStroke(dp(1), Color.argb(102, 255, 255, 255))
+                    }
+                    contentDescription = if (selected) activity.getString(R.string.color_selected, name) else name
+                    isClickable = true; isFocusable = true
+                    setOnClickListener {
+                        dialog?.dismiss()
+                        if (color == current) return@setOnClickListener
+                        val app = activity.applicationContext
+                        if (CloneLook.setColor(clone, color)) {
+                            Thread({ Shortcuts.update(app, clone) }, "hamzad-shortcut-color").start()
+                            Toast.makeText(app, app.getString(R.string.color_saved, clone.displayName), Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(app, R.string.color_failed, Toast.LENGTH_LONG).show()
+                        }
+                        done()
+                    }
+                }
+                row.addView(swatch, LinearLayout.LayoutParams(dp(48), dp(48)).apply { setMargins(dp(8), dp(8), dp(8), dp(8)) })
+            }
+            grid.addView(row, LinearLayout.LayoutParams(-1, -2))
+        }
+        val shown = AlertDialog.Builder(activity)
+            .setTitle(activity.getString(R.string.color_title, clone.displayName))
+            .setView(grid)
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+        dialog = shown
+        shown.window?.decorView?.layoutDirection = View.LAYOUT_DIRECTION_RTL
     }
 
     /** «حذف» with the 0.2.3 confirmation. [done] gets whether the copy was deleted. */

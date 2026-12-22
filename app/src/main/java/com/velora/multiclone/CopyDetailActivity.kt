@@ -13,6 +13,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationManagerCompat
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.velora.multiclone.core.Clone
+import com.velora.multiclone.core.CloneIdentity
 import com.velora.multiclone.core.PersianDigits
 import com.velora.multiclone.core.StorageSize
 
@@ -62,9 +63,13 @@ class CopyDetailActivity : AppCompatActivity() {
             contentDescription = getString(R.string.badge_content, PersianDigits.toPersian(slot + 1))
         }
         bindName()
+        bindColor()
 
         findViewById<View>(R.id.detail_name_row).setOnClickListener {
             clone?.let { c -> CloneActions.rename(this, c) { renamed -> if (renamed != null) { clone = renamed; bindName() } } }
+        }
+        findViewById<View>(R.id.detail_color_row).setOnClickListener {
+            clone?.let { c -> CloneActions.pickColor(this, c) { bindColor() } }
         }
         findViewById<View>(R.id.detail_run).setOnClickListener { clone?.let { CloneActions.launch(this, it) } }
         findViewById<View>(R.id.detail_google_row).setOnClickListener { google.toggle() }
@@ -94,6 +99,19 @@ class CopyDetailActivity : AppCompatActivity() {
         name.text = clone?.displayName ?: ""
     }
 
+    /** Clone identity: the number badge and the «رنگ نسخه» swatch in the copy's accent color. */
+    private fun bindColor() {
+        val c = clone ?: return
+        val color = CloneLook.color(c)
+        findViewById<TextView>(R.id.detail_badge).apply {
+            background = background.mutate().also { it.setTint(color) }
+            setTextColor(CloneIdentity.ON_ACCENT)
+        }
+        findViewById<View>(R.id.detail_color_swatch).apply {
+            background = background.mutate().also { it.setTint(color) }
+        }
+    }
+
     private fun bindSwitches() {
         binding = true
         google.isChecked = Settings.googleServices(this)
@@ -111,6 +129,7 @@ class CopyDetailActivity : AppCompatActivity() {
                 }
                 clone = found
                 bindName()
+                bindColor()
                 loadStorage(found)
             }
             // A list error leaves the default name; actions still go through the engine's checks.

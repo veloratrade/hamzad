@@ -248,6 +248,8 @@ class MainActivity : AppCompatActivity() {
             seeAll.visibility = if (clones.isEmpty()) View.INVISIBLE else View.VISIBLE
             statCopies.text = HomeRules.count(clones.size)
             loadStorage(gen, all)
+            // most-used copies on Hamzad's long-press menu, with their current names and colors
+            Shortcuts.refreshDynamicAsync(this)
         }
     }
 

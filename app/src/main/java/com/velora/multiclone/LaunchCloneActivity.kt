@@ -26,7 +26,8 @@ class LaunchCloneActivity : Activity() {
                     getString(R.string.launch_error, ErrorReport.userMessage(error.message)),
                     Toast.LENGTH_LONG,
                 ).show()
-                result.getOrNull() == true -> Unit
+                // counts for the dynamic shortcuts (most-used copies) like «اجرا» in Hamzad
+                result.getOrNull() == true -> Shortcuts.onLaunched(applicationContext, clone)
                 result.getOrNull() == null ->
                     Toast.makeText(applicationContext, R.string.clone_missing, Toast.LENGTH_LONG).show()
                 else -> Toast.makeText(applicationContext, R.string.launch_failed, Toast.LENGTH_LONG).show()

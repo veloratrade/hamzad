@@ -57,9 +57,9 @@ class CloneCardAdapter(
         val info = items[position]
         val clone = info.clone
         h.title.text = clone.displayName
+        // Clone identity: the app icon with the copy's number in its accent color.
         h.icon.setImageDrawable(
-            runCatching { activity.packageManager.getApplicationIcon(clone.packageName) }
-                .getOrElse { activity.getDrawable(R.mipmap.ic_launcher) }
+            CloneLook.badgedIcon(activity, clone, 48) ?: activity.getDrawable(R.mipmap.ic_launcher)
         )
         // The emulator smoke finds a copy on this screen by its package (uiautomator dump).
         h.icon.contentDescription = clone.packageName

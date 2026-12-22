@@ -88,6 +88,22 @@ https://github.com/Black00Z/Blacks-BlackBox
     <string name="detail_storage_loading">فضای مصرفی: …</string>
     <string name="detail_delete">حذف نسخه</string>
     <string name="detail_rename">تغییر نام نسخه</string>
+    <!-- clone identity (clone switching, phase 1) -->
+    <string name="detail_color">رنگ نسخه</string>
+    <string name="color_title">رنگ «%1$s»</string>
+    <string name="color_saved">رنگ «%1$s» عوض شد.</string>
+    <string name="color_failed">رنگ ذخیره نشد.</string>
+    <string name="color_selected">%1$s، انتخاب‌شده</string>
+    <string-array name="clone_color_names">
+        <item>طلایی</item>
+        <item>فیروزه‌ای</item>
+        <item>صورتی</item>
+        <item>آبی آسمانی</item>
+        <item>بنفش</item>
+        <item>سبز روشن</item>
+        <item>نارنجی</item>
+        <item>نقره‌ای</item>
+    </string-array>
     <string name="size_mb">%1$s مگابایت</string>
     <string name="size_gb">%1$s گیگابایت</string>
     <string name="size_under_mb">کمتر از ۱ مگابایت</string>

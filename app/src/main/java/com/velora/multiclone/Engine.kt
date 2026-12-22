@@ -115,6 +115,8 @@ object Engine {
                     CloneLabels.get(ai.packageName, user.id))
             }
         }
+        // Clone identity: every listed copy has its accent color (presentation store only).
+        CloneLook.ensure(out)
         return CloneList.sorted(out)
     }
 
@@ -129,6 +131,7 @@ object Engine {
             if (GmsPolicy.isGooglePackage(pkg) || GmsCore.isGoogleAppOrService(pkg)) continue
             for (slot in slots) out += Clone(pkg, slot, appLabel(context, pkg), CloneLabels.get(pkg, slot))
         }
+        CloneLook.ensure(out)
         CloneList.sorted(out)
     }.onFailure { CrashLog.record("listClonesFromDisk", it) }.getOrDefault(emptyList())
 
@@ -153,6 +156,8 @@ object Engine {
                     created += slot
                     // A new copy starts with the default name, even in a slot a renamed copy used.
                     CloneLabels.clear(pkg, slot)
+                    // ... and a fresh accent color (assigned when the list is next read).
+                    CloneLook.resetFor(pkg, slot)
                     syncGoogleServices(context, slot)
                 } else failed[slot] = r?.msg ?: "نامشخص"
             } catch (t: Throwable) {
@@ -214,6 +219,9 @@ object Engine {
 
     /** Opens a copy. Returns false when the engine reports it could not. Call on the engine thread. */
     fun launch(context: Context, clone: Clone): Boolean {
+        // The copy's task in recents reads its color from the presentation store: make sure
+        // it is there before the copy's first activity starts.
+        CloneLook.ensure(listOf(clone))
         syncGoogleServices(context, clone.slot)
         return core().launchApk(clone.packageName, clone.slot)
     }
