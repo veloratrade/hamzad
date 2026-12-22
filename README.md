@@ -17,6 +17,19 @@ icon = «اجرا», ⋮ = «تغییر نام» / «میانبر» / «حذف»
 «گزارش خطا», «درباره»). Icon and branding: `branding/` (launcher icon = black background, no frame,
 themed monochrome icon). Font: Vazirmatn (SIL OFL 1.1), Persian digits.
 
+## 0.2.13 (versionCode 16)
+0.2.12 plus: Bluetooth in copies, the rest of it. The copy's IBluetoothManagerCallback is
+registered through a relay, so an IBluetooth delivered later by onBluetoothServiceUp (Bluetooth
+switched on, or its process restarted, while the copy runs) is wrapped with the host identity like
+the one from registerAdapter; IBluetoothGatt / IBluetoothScan (getBluetoothGatt / getBluetoothScan)
+are wrapped too (API 33 smoke: "Calling uid: <host> doesn't match source uid" in IBluetoothGatt).
+On API 33/34 a device-list call answers through a SynchronousResultReceiver: a refusal sent back
+that way now also gives the copy an empty list (`BluetoothRefusal`, table-driven tests).
+CI: the GMS smoke runs with Wi-Fi off (mobile data) so Play Store does not auto-update Google Play
+services in the middle of the run; smoke.sh runs an adb command again only when adb never reached
+the emulator ("device offline"), every other failure still fails (`.github/adb-retry.sh`, tested
+by `.github/adb-retry-test.sh` in the Unit tests job). The release job still `needs:` the smoke.
+
 ## 0.2.12 (versionCode 15)
 0.2.11 plus: Bluetooth in copies. Google Play services in a copy died on API 35/36 with
 "Calling uid: <host> doesn't match source uid" from IBluetooth.getBondedDevices: the IBluetooth that
