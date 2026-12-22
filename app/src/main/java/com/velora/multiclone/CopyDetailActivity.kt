@@ -9,18 +9,21 @@ import android.view.View
 import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationManagerCompat
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.velora.multiclone.core.Clone
 import com.velora.multiclone.core.PersianDigits
 import com.velora.multiclone.core.StorageSize
+import top.niunaijun.blackbox.core.softks.FullRestore
 
 /**
  * «جزئیات همزاد» (0.2.4, design/mockups/ui-detail-dark.png): one copy — its icon and number, its
  * name («تغییر نام»), «اجرا», and «تنظیمات نسخه»: Google services (the app-wide setting of
  * 0.2.3, applied to every copy from its next start), notifications (Hamzad's own Android
- * notification setting: every copy posts as Hamzad), home-screen shortcut, storage used,
+ * notification setting: every copy posts as Hamzad), «بازگردانی کامل حساب» (per copy, off by
+ * default: the copy's keys in Hamzad's software keystore and in the backup), home-screen shortcut, storage used,
  * «حذف نسخه». Bottom bar: همزاد (back to the list) · تنظیمات (settings menu) · راهنما (About).
  */
 class CopyDetailActivity : AppCompatActivity() {
@@ -33,6 +36,7 @@ class CopyDetailActivity : AppCompatActivity() {
     private lateinit var name: TextView
     private lateinit var google: MaterialSwitch
     private lateinit var notifications: MaterialSwitch
+    private lateinit var fullRestore: MaterialSwitch
     private lateinit var storage: TextView
     private var binding = false
 
@@ -52,6 +56,7 @@ class CopyDetailActivity : AppCompatActivity() {
         name = findViewById(R.id.detail_name)
         google = findViewById(R.id.detail_google)
         notifications = findViewById(R.id.detail_notifications)
+        fullRestore = findViewById(R.id.detail_full_restore)
         storage = findViewById(R.id.detail_storage)
 
         findViewById<ImageView>(R.id.detail_icon).setImageDrawable(
@@ -75,6 +80,8 @@ class CopyDetailActivity : AppCompatActivity() {
         notifications.setOnCheckedChangeListener { _, _ ->
             if (!binding) { openNotificationSettings(); bindSwitches() }
         }
+        findViewById<View>(R.id.detail_full_restore_row).setOnClickListener { fullRestore.toggle() }
+        fullRestore.setOnCheckedChangeListener { _, checked -> if (!binding) onFullRestore(pkg, slot, checked) }
         findViewById<View>(R.id.detail_shortcut).setOnClickListener { clone?.let { CloneActions.addShortcut(this, it) } }
         findViewById<View>(R.id.detail_delete).setOnClickListener {
             clone?.let { c -> CloneActions.confirmDelete(this, c) { deleted -> if (deleted) finish() } }
@@ -98,7 +105,47 @@ class CopyDetailActivity : AppCompatActivity() {
         binding = true
         google.isChecked = Settings.googleServices(this)
         notifications.isChecked = NotificationManagerCompat.from(this).areNotificationsEnabled()
+        clone?.let { fullRestore.isChecked = FullRestore.isOn(it.slot, it.packageName) }
         binding = false
+    }
+
+    /** «بازگردانی کامل حساب»: on asks first (what it costs); off keeps every key already kept. */
+    private fun onFullRestore(pkg: String, slot: Int, on: Boolean) {
+        val label = clone?.displayName ?: pkg
+        if (!on) {
+            saveFullRestore(pkg, slot, false) { ok ->
+                Toast.makeText(this, if (ok) R.string.full_restore_off else R.string.full_restore_failed, Toast.LENGTH_LONG).show()
+            }
+            return
+        }
+        var confirmed = false
+        AlertDialog.Builder(this)
+            .setTitle(R.string.full_restore_confirm_title)
+            .setMessage(getString(R.string.full_restore_confirm_message, label))
+            .setPositiveButton(R.string.full_restore_turn_on) { _, _ ->
+                confirmed = true
+                saveFullRestore(pkg, slot, true) { ok ->
+                    Toast.makeText(
+                        this, if (ok) getString(R.string.full_restore_on, label) else getString(R.string.full_restore_failed),
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .setOnDismissListener { if (!confirmed) bindSwitches() }
+            .show()
+    }
+
+    private fun saveFullRestore(pkg: String, slot: Int, on: Boolean, done: (Boolean) -> Unit) {
+        Thread({
+            val ok = runCatching { FullRestore.setOn(slot, pkg, on) }
+                .onFailure { CrashLog.record("full restore $pkg@$slot=$on", it) }.isSuccess
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                bindSwitches()
+                done(ok)
+            }
+        }, "hamzad-full-restore").start()
     }
 
     /** The copy as the engine lists it (its custom name); gone = say so and close. */

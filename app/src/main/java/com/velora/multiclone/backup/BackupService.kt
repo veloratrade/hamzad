@@ -29,6 +29,7 @@ import java.util.concurrent.TimeUnit
 import top.niunaijun.blackbox.BlackBoxCore
 import top.niunaijun.blackbox.core.CloneLabels
 import top.niunaijun.blackbox.core.env.BEnvironment
+import top.niunaijun.blackbox.core.softks.FullRestore
 
 /**
  * Backup and restore of copies. Everything here blocks: call it from a background thread
@@ -41,6 +42,11 @@ import top.niunaijun.blackbox.core.env.BEnvironment
  *
  * Local data is never deleted: a restore only adds copies, or with REPLACE (chosen explicitly)
  * first moves the copy's current data to a "restore-safety" folder.
+ *
+ * Full restore («بازگردانی کامل حساب»): a copy's software keystore (its key list, decrypted from
+ * this install's master key) goes into the archive, which BackupCrypto encrypts with the
+ * account's backup key; on restore it is re-encrypted with the new install's master key before
+ * the copy can start, and the option is turned on again for that copy.
  */
 object BackupService {
     private const val TAG = "MultiCloneBackup"
@@ -174,17 +180,25 @@ object BackupService {
         }
         val sources = list.map { c ->
             val (vn, vc) = versionOf(context, c.packageName)
+            val keys = runCatching { FullRestore.exportPlain(c.slot, c.packageName) }
+                .onFailure { CrashLog.record("backup software keys ${c.packageName}@${c.slot}", it) }.getOrNull()
             BackupArchive.Source(
-                BackupManifest.Entry(c.packageName, c.slot, c.appLabel, c.customName, vn, vc),
+                BackupManifest.Entry(
+                    c.packageName, c.slot, c.appLabel, c.customName, vn, vc,
+                    fullRestore = FullRestore.isOn(c.slot, c.packageName),
+                    softKeys = if (keys != null) FullRestore.liveKeys(c.slot, c.packageName) else 0,
+                ),
                 parts(c.packageName, c.slot),
+                if (keys != null) mapOf(BackupArchive.KEYS_FILE to keys) else emptyMap(),
             )
         }
         val counted = sources.map { s ->
             val st = BackupArchive.scan(s)
-            BackupArchive.Source(s.entry.copy(files = st.files, bytes = st.bytes), s.parts)
+            BackupArchive.Source(s.entry.copy(files = st.files, bytes = st.bytes), s.parts, s.blobs)
         }
         val (appVn, appVc) = versionOf(context, context.packageName)
         val manifest = BackupManifest(
+            formatVersion = BackupManifest.versionFor(hasKeys = counted.any { it.blobs.isNotEmpty() }),
             appVersionName = appVn ?: "?",
             appVersionCode = appVc ?: 0,
             createdAt = System.currentTimeMillis(),
@@ -363,11 +377,21 @@ object BackupService {
                 BackupArchive.extract(input, { key, part ->
                     val s = ready[key] ?: return@extract null
                     parts(s.entry.packageName, s.targetSlot)[part]?.also { it.mkdirs() }
-                }, onBytes = { progress.onProgress(Stage.RESTORING, it, total) })
+                }, onBytes = { progress.onProgress(Stage.RESTORING, it, total) }, onBlob = { key, name, bytes ->
+                    val s = ready[key]
+                    if (s != null && name == BackupArchive.KEYS_FILE) {
+                        // before the copy's first start: its keys, re-encrypted for this install
+                        FullRestore.importPlain(s.targetSlot, s.entry.packageName, bytes, "restore-$stamp")
+                    }
+                })
             }
         }
         val restored = ArrayList<String>()
         for (s in ready.values) {
+            if (s.entry.fullRestore) {
+                runCatching { FullRestore.setOn(s.targetSlot, s.entry.packageName, true) }
+                    .onFailure { CrashLog.record("restore full-restore flag ${s.entry.key}", it) }
+            }
             CloneLabels.set(s.entry.packageName, s.targetSlot, s.entry.customName)
             runCatching { engine { Engine.syncGoogleServices(context.applicationContext, s.targetSlot) } }
             restored += s.entry.customName ?: s.entry.appLabel
@@ -384,6 +408,8 @@ object BackupService {
             dest.parentFile?.mkdirs()
             if (!dir.renameTo(dest)) throw IOException("could not move the current data of $pkg@$slot aside")
         }
+        // the copy's software keys too (renamed into keystore/removed/, never deleted)
+        if (!FullRestore.moveAside(slot, pkg, "restore-$stamp")) throw IOException("could not move the keys of $pkg@$slot aside")
     }
 
     // ---- local file (SAF) ----

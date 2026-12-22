@@ -176,6 +176,44 @@
                     android:contentDescription="@string/detail_notifications" />
             </LinearLayout>
 
+            <!-- بازگردانی کامل حساب (per copy, off by default) -->
+            <LinearLayout
+                android:id="@+id/detail_full_restore_row"
+                style="@style/HzDetailRow"
+                android:layout_height="wrap_content"
+                android:minHeight="56dp"
+                android:paddingTop="12dp"
+                android:paddingBottom="12dp">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/HzDetailRowText"
+                        android:layout_width="match_parent"
+                        android:text="@string/detail_full_restore" />
+
+                    <TextView
+                        android:id="@+id/detail_full_restore_desc"
+                        style="@style/HzDetailRowText"
+                        android:layout_width="match_parent"
+                        android:layout_marginTop="4dp"
+                        android:maxLines="8"
+                        android:text="@string/detail_full_restore_desc"
+                        android:textColor="@color/hz_row_icon"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/detail_full_restore"
+                    style="@style/HzSwitch"
+                    android:layout_marginStart="10dp"
+                    android:contentDescription="@string/detail_full_restore" />
+            </LinearLayout>
+
             <!-- میانبر -->
             <LinearLayout
                 android:id="@+id/detail_shortcut"

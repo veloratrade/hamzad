@@ -17,6 +17,8 @@
 #   fresh    : on the upgraded host, add a new copy and launch it (own empty data)      (gate)
 #   rename   : rename the old copy, shortcut relabelled, name kept over a host restart and
 #              reinstall and shown on the main screen, empty name restores the default    (gate)
+#   fullrestore: «بازگردانی کامل حساب» on a new copy, keys made in software, backup -> restore as
+#              another new copy -> the value encrypted before still decrypts           (info)
 #   clean    : uninstall, install the current host fresh, clone + launch                (gate)
 #   upgrade/fresh/clean also gate that the copy sees the image's Google Play services
 #   (com.google.android.gms, same signing certificate as for the probe run as a normal app).
@@ -387,6 +389,48 @@ grep -qE "MCSMOKE.*ADD created=\[[0-9]" $OUT/fresh-logcat.txt || { echo "no copy
 [ "$(probe_field fresh runs)" = 1 ] || { echo "new copy does not have its own data (runs=$(probe_field fresh runs), expected 1)"; OK=0; }
 gms_seen fresh; [ $GMS_OK = 1 ] || { echo "fresh copy does not see Google Play services"; OK=0; }
 verdict fresh $OK
+
+# ---- fullrestore (info, 0.2.9): «بازگردانی کامل حساب». A new copy with the option on makes its
+# keys (AES-GCM session key like Hark's, HMAC, EC, RSA) in Hamzad's software keystore and stores
+# a value encrypted with them; it is backed up (encrypted, passphrase) and restored as ANOTHER
+# new copy: empty data and an empty real-keystore namespace, like a reinstalled phone. The
+# restored copy must decrypt the value (ksDec=ok) and find every key again (reuse:ok).
+fr_step() { # fr_step <tag> <am args...> : FullRestoreSmokeActivity, waits for the probe or an error
+  local tag=$1; shift
+  adb logcat -c
+  timeout 30 adb shell am start -n $HOST/.FullRestoreSmokeActivity --es pkg $PKG "$@" >/dev/null 2>&1
+  for i in $(seq 1 48); do
+    sleep 5
+    timeout 30 adb logcat -d -s MCSMOKE:I | grep -qE "TARGET_STARTED|FRSMOKE DONE|FRSMOKE LAUNCH .*ok=(false|null)" && break
+  done
+  sleep 3
+  timeout 90 adb logcat -d -v threadtime > $OUT/$tag-logcat.txt
+  echo "---- MCSMOKE / KeystoreNs ($tag)"
+  grep -E "MCSMOKE|KeystoreNs" $OUT/$tag-logcat.txt | sed 's/^.*\(MCSMOKE\|KeystoreNs\) *: //' | cut -c1-600 | head -60 || true
+  grep -A25 "FATAL EXCEPTION" $OUT/$tag-logcat.txt | head -60 || true
+}
+echo "======== phase fullrestore (info)"
+fr_step frprep --es step prepare
+FR_SLOT=$(grep -oE "FRSMOKE PREPARED slot=[0-9]+" $OUT/frprep-logcat.txt | grep -oE "[0-9]+$" | head -1)
+res "fullrestore (info) prepared slot=${FR_SLOT:-none} runs=$(probe_field frprep runs) ks=$(probe_field frprep ks) ksDec=$(probe_field frprep ksDec) ksx=$(probe_field frprep ksx) software-keys=$(grep -c 'in software' $OUT/frprep-logcat.txt)"
+if [ -n "${FR_SLOT:-}" ]; then
+  fr_step frrestore --es step restore --ei slot $FR_SLOT
+  FR_TO=$(grep -oE "FRSMOKE RESTORED from=[0-9]+ to=[0-9]+" $OUT/frrestore-logcat.txt | grep -oE "[0-9]+$" | head -1)
+  res "fullrestore (info) $(grep -oE 'FRSMOKE BACKUP.*' $OUT/frrestore-logcat.txt | head -1)"
+  res "fullrestore (info) $(grep -oE 'FRSMOKE RESTORED.*' $OUT/frrestore-logcat.txt | head -1)"
+  FR_KSX=$(probe_field frrestore ksx)
+  res "fullrestore (info) restored copy slot=${FR_TO:-none} runs=$(probe_field frrestore runs) ks=$(probe_field frrestore ks) ksDec=$(probe_field frrestore ksDec) ksx=${FR_KSX:-none}"
+  FR_OK=1
+  [ -n "${FR_TO:-}" ] && [ "$FR_TO" != "$FR_SLOT" ] || FR_OK=0
+  [ "$(probe_field frrestore ksDec)" = ok ] || FR_OK=0
+  [ "$(probe_field frrestore ks)" = reuse ] || FR_OK=0
+  [ "$(probe_field frrestore runs)" = 2 ] || FR_OK=0
+  echo "$FR_KSX" | grep -q "hmac:reuse:ok,ec:reuse:ok,rsa:reuse:ok" || FR_OK=0
+  res "fullrestore (info) backup -> restore as a new copy -> decrypt: $([ $FR_OK = 1 ] && echo PASS || echo FAIL)"
+else
+  res "fullrestore (info) FAIL: no copy prepared"
+fi
+go_home; sleep 2
 
 # ---- rename: «تغییر نام» on the old copy, its shortcut relabelled, the name survives a host
 # restart and reinstall (upgrade), shows on the main screen; empty name = default again

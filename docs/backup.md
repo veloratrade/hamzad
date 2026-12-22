@@ -14,6 +14,14 @@
 ## What a backup contains
 Zip (inside the encryption): `manifest.json` first (format version, app version, device, date, clone list), then per copy `clones/<pkg>@<slot>/{data,de,ext}/…` = `blackbox/data/user/<slot>/<pkg>`, `data/user_de/<slot>/<pkg>`, external `Android/data/<pkg>`. Left out: cache, code_cache, lib, no_backup, symlinks. Not included: the apps (APKs) themselves and accounts added inside copies via the engine's account manager.
 
+## Full restore of accounts («بازگردانی کامل حساب», 0.2.9, per copy, off by default)
+Problem: apps such as Hark encrypt their session with an Android Keystore key (Hark: AES alias `hark_better_auth_session_token_v1`). Hardware keys never leave the phone, so a restored copy has the encrypted session but not the key → signed out.
+- Switch on the copy's detail screen. When on, the copy's NEW keys (AES 128/192/256 GCM/CBC/CTR/ECB, HMAC-SHA*, RSA sign/OAEP/PKCS#1, EC P-224…P-521 ECDSA/ECDH) are made by Hamzad's software keystore (`Bcore/.../core/softks`, served through `IKeystoreServiceProxy`) instead of the phone's hardware. Keys needing attestation, fingerprint/screen-lock binding, 3DES or Curve25519 stay in the real keystore (logged under `KeystoreNs`).
+- Storage: `blackbox/keystore/<slot>/<package>/softkeys.bin`, AES-GCM with the install's random master key (`blackbox/keystore/.master`, never backed up; allowBackup=false).
+- Backup: the key list is written into the archive as `clones/<pkg>@<slot>/keys/softkeys.bin` (format 2 only when present), i.e. encrypted with the account key / backup passphrase like everything else. Restore re-encrypts it with the new install's master key before the copy starts and turns the switch on for the restored copy.
+- Never deleted: an app deleting a software key leaves a tombstone (restorable, not purged); with the switch on, deleting a hardware key only hides it for that copy; removing a copy or REPLACE moves its key folder to `blackbox/keystore/removed/`.
+- Trade-off (said in the switch): no hardware protection for those keys — whoever has the backup and its key/passphrase can restore the account; apps that require hardware key attestation (banking, payments) may refuse to work. Keys made before the switch was turned on stay in hardware (not exportable): sign out and in once in that copy.
+
 ## Restore rules
 - The phone's own app must be installed (copies run from it); missing apps are listed.
 - A copy already on the phone in the same slot is never overwritten silently: choose «نسخه‌ی جدید» (next free slot), «جایگزین کن» (current data moved to `restore-safety/<time>/` first, never deleted) or «رد شوند».

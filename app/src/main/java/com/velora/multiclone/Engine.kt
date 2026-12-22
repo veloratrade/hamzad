@@ -232,6 +232,11 @@ object Engine {
         runCatching { core().stopPackage(clone.packageName, clone.slot) }
         core().uninstallPackageAsUser(clone.packageName, clone.slot)
         CloneLabels.clear(clone.packageName, clone.slot)
+        // Full restore: the removed copy's software keys are renamed aside (never deleted), so a
+        // new copy in this slot starts with its own empty keystore.
+        if (!top.niunaijun.blackbox.core.softks.FullRestore.moveAside(clone.slot, clone.packageName, "removed-${System.currentTimeMillis()}")) {
+            CrashLog.record("delete: keys of ${clone.packageName}@${clone.slot} not moved aside", IllegalStateException("rename failed"))
+        }
         // Unknown (server error after the uninstall): keep Google services rather than guess.
         val left = runCatching { listClones(context) }.getOrNull()?.count { it.slot == clone.slot } ?: return
         if (GmsPolicy.removeAfterDelete(left)) {
