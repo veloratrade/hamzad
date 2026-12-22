@@ -419,4 +419,36 @@ class BackupTest {
             }
         }
     }
+
+    @Test
+    fun accountsBlobAndFlagSurviveTheArchive() {
+        val data = tmp()
+        write(File(data, "files/tgnet.dat"), "session")
+        val entry = BackupManifest.Entry("org.telegram.messenger", 1, "Telegram", accounts = true, fullRestore = true, softKeys = 2)
+        val accounts = byteArrayOf(0x48, 0x5a, 0x41, 0x43, 1, 2, 3)
+        val keys = byteArrayOf(9, 8, 7)
+        val source = BackupArchive.Source(
+            entry, mapOf(BackupArchive.PART_DATA to data),
+            mapOf(BackupArchive.KEYS_FILE to keys, BackupArchive.ACCOUNTS_FILE to accounts),
+        )
+        val m = manifest(listOf(entry))
+        assertEquals(m, BackupManifest.parse(m.toJson()))
+        assertTrue(BackupManifest.parse(m.toJson()).clones.single().accounts)
+        val key = BackupCrypto.newKey()
+        val enc = ByteArrayOutputStream()
+        BackupCrypto.encrypt(enc, BackupCrypto.KeySpec.Account(key), 4096).use { BackupArchive.write(it, m, listOf(source)) }
+        val blobs = HashMap<String, ByteArray>()
+        val dst = tmp()
+        BackupCrypto.decrypt(ByteArrayInputStream(enc.toByteArray())) { BackupCrypto.KeySpec.Account(key) }.use { input ->
+            BackupArchive.extract(input, { _, part -> File(dst, part) }, onBlob = { k, name, bytes ->
+                assertEquals(entry.key, k)
+                blobs[name] = bytes
+            })
+        }
+        assertArrayEquals(accounts, blobs[BackupArchive.ACCOUNTS_FILE])
+        assertArrayEquals(keys, blobs[BackupArchive.KEYS_FILE])
+        assertEquals("session", File(dst, "data/files/tgnet.dat").readText())
+        // a manifest without the flag (older backups) reads as "no accounts"
+        assertFalse(BackupManifest.parse(manifest(listOf(BackupManifest.Entry("a.b", 0, "A"))).toJson()).clones.single().accounts)
+    }
 }

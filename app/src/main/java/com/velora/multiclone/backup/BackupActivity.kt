@@ -156,6 +156,9 @@ class BackupActivity : AppCompatActivity() {
         // 0.2.9 final: the old optional passphrase is replaced by the recovery code (Argon2id)
         passphrase.visibility = View.GONE
         findViewById<View>(R.id.b_recovery_code).setOnClickListener { confirmNewRecoveryCode() }
+        // first-launch offer on the main screen: go straight to Google sign-in
+        if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_SIGN_IN, false) &&
+            BackupPrefs.googleConfigured && BackupPrefs.account(this) == null) startSignIn()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -961,6 +964,8 @@ class BackupActivity : AppCompatActivity() {
     }
 
     companion object {
+        /** Opened from the first-launch offer: start Google sign-in at once. */
+        const val EXTRA_SIGN_IN = "com.velora.multiclone.backup.SIGN_IN"
         /** One backup job at a time for the whole process (survives the screen being recreated). */
         private val jobs = Executors.newSingleThreadExecutor { r -> Thread(r, "multiclone-backup") }
         @Volatile private var running = false

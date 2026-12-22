@@ -139,4 +139,9 @@
     <string name="code_new_done">کد بازیابی تازه ذخیره شد.</string>
     <string name="device_this">همین گوشی</string>
     <string name="device_other">گوشی دیگر</string>
+    <!-- first launch (owner 2026-12-22): optional Google sign-in = automatic backup -->
+    <string name="first_run_backup_title">پشتیبان خودکار نسخه‌ها</string>
+    <string name="first_run_backup_text">اگر با حساب گوگل (Gmail) وارد شوید، همزاد هر روز از همه‌ی نسخه‌ها و داده‌شان پشتیبان رمزدار می‌گیرد و در پوشه‌ی پنهان همزاد در گوگل درایو خودتان نگه می‌دارد. اگر نسخه‌ها پاک شوند، با «بازیابی کامل» برمی‌گردند. ورود اختیاری است و بعداً هم از منو ← «پشتیبان‌گیری و بازیابی» ممکن است.</string>
+    <string name="first_run_backup_sign_in">ورود با گوگل</string>
+    <string name="first_run_backup_skip">فعلاً نه</string>
 </resources>

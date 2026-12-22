@@ -44,6 +44,8 @@ data class BackupManifest(
         val fullRestore: Boolean = false,
         /** Live keys in its software keystore when backed up (informational). */
         val softKeys: Int = 0,
+        /** The copy's own AccountManager accounts in the backup (they come back signed in). */
+        val accounts: Boolean = false,
     ) {
         val key: String get() = BackupArchive.cloneKey(packageName, slot)
     }
@@ -75,6 +77,7 @@ data class BackupManifest(
                 ).apply {
                     if (it.fullRestore) put("fullRestore", true)
                     if (it.softKeys > 0) put("softKeys", it.softKeys)
+                    if (it.accounts) put("accounts", true)
                 }
             },
         )
@@ -129,6 +132,7 @@ data class BackupManifest(
                     bytes = c.long("bytes") ?: 0,
                     fullRestore = c["fullRestore"] == true,
                     softKeys = c.int("softKeys") ?: 0,
+                    accounts = c["accounts"] == true,
                 )
             }
             return BackupManifest(

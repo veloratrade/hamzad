@@ -105,4 +105,18 @@ object CloneList {
 
     fun slotsOf(clones: List<Clone>, packageName: String): Set<Int> =
         clones.filter { it.packageName == packageName }.mapTo(HashSet()) { it.slot }
+
+    /**
+     * Copies saved on disk that the live engine list does not have (owner 2026-12-22: "copies
+     * suddenly vanished"). A copy runs from the phone's own app (installBySystem); when that app
+     * is uninstalled, archived (Android 15 / Play auto-archive of unused apps) or mid-update, the
+     * engine does not load the copy and the list drops it, although its data stays on disk.
+     */
+    fun hiddenOnDisk(live: List<Clone>, disk: List<Clone>): List<Clone> {
+        val seen = live.mapTo(HashSet()) { it.packageName to it.slot }
+        return disk.filter { (it.packageName to it.slot) !in seen }
+    }
+
+    /** Every copy once (live entries win), for a backup that must not miss a hidden copy. */
+    fun union(live: List<Clone>, disk: List<Clone>): List<Clone> = sorted(live + hiddenOnDisk(live, disk))
 }

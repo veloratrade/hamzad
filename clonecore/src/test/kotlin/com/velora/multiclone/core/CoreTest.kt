@@ -166,4 +166,20 @@ class AddReportTest {
         assertTrue(r.message().contains("حداکثر ۳۰ نسخه"))
     }
     @Test fun nothing() = assertEquals("نسخه‌ای ساخته نشد.", AddReport("x", emptyList(), emptyMap(), 0).message())
+
+    @Test
+    fun hiddenCopiesOnDiskAreFoundAndKeptInBackups() {
+        val tg0 = Clone("org.telegram.messenger", 0, "Telegram")
+        val tg1 = Clone("org.telegram.messenger", 1, "Telegram")
+        val wa0 = Clone("com.whatsapp", 0, "WhatsApp")
+        val live = listOf(tg0)
+        val disk = listOf(tg0, tg1, wa0)
+        org.junit.Assert.assertEquals(listOf(tg1, wa0), CloneList.hiddenOnDisk(live, disk))
+        org.junit.Assert.assertEquals(emptyList<Clone>(), CloneList.hiddenOnDisk(disk, disk))
+        org.junit.Assert.assertEquals(disk.toSet(), CloneList.union(live, disk).toSet())
+        org.junit.Assert.assertEquals(3, CloneList.union(live, disk).size)
+        // the live entry (with its current name) wins over the disk one
+        val renamed = tg0.copy(customName = "کار")
+        org.junit.Assert.assertEquals("کار", CloneList.union(listOf(renamed), disk).first { it.slot == 0 && it.packageName == tg0.packageName }.customName)
+    }
 }

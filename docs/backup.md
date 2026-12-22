@@ -49,6 +49,40 @@
 - Drive names are random (`hz-b-<24 hex>.bin`); Drive appProperties carry only format, time,
   kind, this install's random id and the copy count (no model, no app version, no app names).
 
+### What «بازیابی کامل» brings back (0.2.10)
+
+Per copy, inside the encrypted archive: `data`, `de`, `ext` (minus cache, code_cache, no_backup,
+lib, links), its name (label), its software keystore keys (`keys/softkeys.bin`, «بازگردانی کامل
+حساب») and, new, its own AccountManager accounts (`keys/accounts.bin`, engine `AccountsCodec`:
+name, type, password, user data, auth tokens, visibility; only the account types the copy's own
+app authenticates; own versioned format, not an Android Parcel, so it opens on another Android
+version). Old app versions ignore the accounts entry. Launcher shortcuts are not stored: they
+point at pkg@slot and work again once the copy is back (or are re-added from the copy screen).
+
+Honest limits: a key an app made in the phone's hardware keystore before full restore was on
+(or one bound to the screen lock / fingerprint / attestation) cannot be exported, so that app
+signs in once after a restore (listed on the backup screen). Apps whose server binds the session
+to the device (some banking / Google sign-in) may ask again.
+
+### Copies that vanish (0.2.10)
+
+A copy runs from the phone's own app (`installBySystem`). When that app is uninstalled, archived
+(Android 15+ / Play «auto-archive» of apps that are not opened — likely for an original that is
+only used through its copy) or mid-update, the engine does not load the copy and the live list
+drops it, although nothing of it is deleted (`Settings.updatePackageLP` keeps the files). Now:
+- such a copy is reported once in the notifications with the reason (main screen);
+- backups include every copy saved on disk, not only the loaded ones (before, a hidden copy was
+  left out of automatic backups and pruning then removed the older backups that had it);
+- reinstalling / un-archiving the phone's app brings the copy back with its data.
+Uninstalling Hamzad itself or «Clear storage» in Android settings does delete every copy (Android
+removes the app's private folder): only a backup brings them back.
+
+### First launch
+
+Once, on the first start of a build with the Google part configured and no account: an offer to
+sign in with Google (turns on the automatic backup) with «فعلاً نه». Debug (smoke) builds skip it
+unless started with `--ez first_run_offer true`.
+
 ### Migration (older installs)
 
 - First backup after the update: the old key file is opened (plain, or with its passphrase), its key

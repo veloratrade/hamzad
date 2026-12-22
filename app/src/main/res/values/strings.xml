@@ -179,4 +179,7 @@ https://github.com/Black00Z/Blacks-BlackBox
     <string name="full_restore_off_confirm_title">بازگردانی کامل حساب خاموش شود؟</string>
     <string name="full_restore_off_confirm_message">کلیدهای تازه‌ی «%1$s» دوباره روی سخت‌افزار گوشی ساخته می‌شوند و در پشتیبان نمی‌آیند؛ بعد از بازگردانی باید دوباره وارد حسابش شوید. کلیدهایی که تا حالا نگه داشته شده‌اند پاک نمی‌شوند.</string>
     <string name="full_restore_turn_off">خاموش کن</string>
+    <!-- owner 2026-12-22: a copy on disk that the engine did not load (not deleted) -->
+    <string name="event_copy_hidden_app_missing">«%1$s» از فهرست پنهان شد چون برنامه‌ی اصلی آن (%2$s) روی گوشی نصب نیست یا بایگانی (Archive) شده. داده‌ی نسخه پاک نشده است؛ با نصب دوباره یا بازکردن برنامه‌ی اصلی از فروشگاه، نسخه برمی‌گردد.</string>
+    <string name="event_copy_hidden_engine">«%1$s» (%2$s) روی گوشی ذخیره است ولی بارگذاری نشد. داده‌ی آن پاک نشده است؛ همزاد را ببندید و دوباره باز کنید یا از «گزارش خطا» خبر دهید.</string>
 </resources>

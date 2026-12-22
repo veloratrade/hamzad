@@ -36,6 +36,7 @@ import top.niunaijun.blackbox.core.CloneLabels
 import top.niunaijun.blackbox.core.env.BEnvironment
 import top.niunaijun.blackbox.core.softks.FullRestore
 import top.niunaijun.blackbox.core.softks.SoftKeyStore
+import top.niunaijun.blackbox.fake.frameworks.BAccountManager
 import top.niunaijun.blackbox.utils.KeystoreNamespace
 
 /**
@@ -92,8 +93,19 @@ object BackupService {
 
     private fun <T> engine(task: () -> T): T = await { done -> Engine.run(task, done) }
 
-    fun listClones(context: Context): List<Clone> =
-        await { done -> Engine.read({ Engine.listClones(context.applicationContext) }, done) }
+    /**
+     * The copies to back up: the engine's list plus every copy saved on disk that the engine did
+     * not load (its phone app uninstalled / archived / mid-update). Before, such a hidden copy
+     * was left out of the automatic backups, and pruning then dropped the older backups that
+     * still had it. Throws when the engine could not be asked (never "no copies").
+     */
+    fun listClones(context: Context): List<Clone> {
+        val live = await<List<Clone>> { done -> Engine.read({ Engine.listClones(context.applicationContext) }, done) }
+        val disk = Engine.listClonesFromDisk(context.applicationContext)
+        val hidden = com.velora.multiclone.core.CloneList.hiddenOnDisk(live, disk)
+        if (hidden.isNotEmpty()) Log.w(TAG, "backing up copies the engine did not load: " + hidden.joinToString { it.packageName + "@" + it.slot })
+        return com.velora.multiclone.core.CloneList.union(live, disk)
+    }
 
     private fun parts(pkg: String, slot: Int): Map<String, File> {
         val m = LinkedHashMap<String, File>()
@@ -268,14 +280,21 @@ object BackupService {
             val (vn, vc) = versionOf(context, c.packageName)
             val keys = runCatching { FullRestore.exportPlain(c.slot, c.packageName) }
                 .onFailure { CrashLog.record("backup software keys ${c.packageName}@${c.slot}", it) }.getOrNull()
+            // «بازیابی کامل»: the copy's own AccountManager accounts (sign-in of apps that keep it there)
+            val accounts = runCatching { engine { BAccountManager.get().exportAccounts(c.slot, c.packageName) } }
+                .onFailure { CrashLog.record("backup accounts ${c.packageName}@${c.slot}", it) }.getOrNull()
+            val blobs = LinkedHashMap<String, ByteArray>()
+            if (keys != null) blobs[BackupArchive.KEYS_FILE] = keys
+            if (accounts != null && accounts.isNotEmpty()) blobs[BackupArchive.ACCOUNTS_FILE] = accounts
             BackupArchive.Source(
                 BackupManifest.Entry(
                     c.packageName, c.slot, c.appLabel, c.customName, vn, vc,
                     fullRestore = FullRestore.isOn(c.slot, c.packageName),
                     softKeys = if (keys != null) FullRestore.liveKeys(c.slot, c.packageName) else 0,
+                    accounts = blobs.containsKey(BackupArchive.ACCOUNTS_FILE),
                 ),
                 parts(c.packageName, c.slot),
-                if (keys != null) mapOf(BackupArchive.KEYS_FILE to keys) else emptyMap(),
+                blobs,
             )
         }
         val counted = sources.map { s ->
@@ -472,6 +491,12 @@ object BackupService {
                     if (s != null && name == BackupArchive.KEYS_FILE) {
                         // before the copy's first start: its keys, re-encrypted for this install
                         FullRestore.importPlain(s.targetSlot, s.entry.packageName, bytes, "restore-$stamp")
+                    } else if (s != null && name == BackupArchive.ACCOUNTS_FILE) {
+                        // its AccountManager accounts, into the slot it is restored to
+                        val n = runCatching { engine { BAccountManager.get().importAccounts(s.targetSlot, s.entry.packageName, bytes) } }
+                            .onFailure { CrashLog.record("restore accounts ${s.entry.key}", it) }.getOrDefault(-1)
+                        if (n < 0) CrashLog.note("restore accounts ${s.entry.key}: not restored")
+                        Log.i(TAG, "restore accounts ${s.entry.key} -> slot ${s.targetSlot}: $n")
                     }
                 })
             }
