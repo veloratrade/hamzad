@@ -211,4 +211,22 @@ https://github.com/Black00Z/Blacks-BlackBox
     <string name="needs_app_store">نصب از فروشگاه</string>
     <string name="needs_app_no_store">فروشگاهی برای نصب این برنامه روی گوشی پیدا نشد.</string>
     <string name="event_copy_hidden_engine">«%1$s» (%2$s) روی گوشی ذخیره است ولی بارگذاری نشد. داده‌ی آن پاک نشده است؛ همزاد را ببندید و دوباره باز کنید یا از «گزارش خطا» خبر دهید.</string>
+    <!-- 0.2.13 «مورد علاقه» + app picker -->
+    <string name="favorite_add">مورد علاقه</string>
+    <string name="favorite_remove">حذف از مورد علاقه</string>
+    <string name="favorite_on">مورد علاقه</string>
+    <string name="favorite_off">افزودن به مورد علاقه</string>
+    <string name="favorite_done">«%1$s» به مورد علاقه‌ها اضافه شد.</string>
+    <string name="unfavorite_done">«%1$s» از مورد علاقه‌ها برداشته شد.</string>
+    <string name="favorites_only">فقط مورد علاقه</string>
+    <string name="favorites_only_empty">هنوز برنامه‌ای مورد علاقه نیست. از منوی هر نسخه یا ستاره‌ی کنار برنامه در «افزودن نسخه» آن را مورد علاقه کنید.</string>
+    <string name="pick_section_favorites">مورد علاقه</string>
+    <string name="pick_section_apps">برنامه‌ها</string>
+    <string name="pick_section_system">برنامه‌های سیستمی</string>
+    <string name="pick_loading">در حال خواندن برنامه‌های گوشی…</string>
+    <string name="pick_no_apps">برنامه‌ای برای ساختن نسخه پیدا نشد.</string>
+    <string name="pick_no_results">برنامه‌ای با «%1$s» پیدا نشد.</string>
+    <string name="pick_cloned">%1$s نسخه</string>
+    <string name="pick_system_tag">سیستمی</string>
+    <string name="pick_game_tag">بازی</string>
 </resources>

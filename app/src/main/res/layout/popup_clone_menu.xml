@@ -11,6 +11,7 @@
     android:paddingBottom="8dp">
 
     <TextView android:id="@+id/menu_pin" style="@style/HzMenuItem" android:text="@string/pin" />
+    <TextView android:id="@+id/menu_fav" style="@style/HzMenuItem" android:text="@string/favorite_add" />
     <TextView android:id="@+id/menu_rename" style="@style/HzMenuItem" android:text="@string/rename" />
     <TextView android:id="@+id/menu_shortcut" style="@style/HzMenuItem" android:text="@string/shortcut" />
     <TextView android:id="@+id/menu_delete" style="@style/HzMenuItem" android:text="@string/delete" />

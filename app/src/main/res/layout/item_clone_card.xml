@@ -57,6 +57,18 @@
         android:src="@drawable/hz_ic_pin"
         android:visibility="gone" />
 
+    <!-- «مورد علاقه» (0.2.13): shown on copies of a starred app, on the lower corner of the icon -->
+    <ImageView
+        android:id="@+id/fav"
+        android:layout_width="18dp"
+        android:layout_height="18dp"
+        android:layout_gravity="right|top"
+        android:layout_marginTop="46dp"
+        android:layout_marginRight="4dp"
+        android:contentDescription="@string/favorite_on"
+        android:src="@drawable/hz_ic_star"
+        android:visibility="gone" />
+
     <TextView
         android:id="@+id/title"
         style="@style/HzText.Bold"

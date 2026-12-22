@@ -1,20 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 0.2.13 picker row: icon · name + kind/package · «N نسخه» badge · ☆ (RTL). -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="?attr/selectableItemBackground"
     android:gravity="center_vertical"
     android:layoutDirection="rtl"
-    android:minHeight="64dp"
+    android:minHeight="68dp"
     android:orientation="horizontal"
     android:paddingStart="16dp"
-    android:paddingEnd="16dp">
+    android:paddingEnd="4dp">
 
     <ImageView
         android:id="@+id/icon"
         android:layout_width="44dp"
         android:layout_height="44dp"
-        android:importantForAccessibility="no" />
+        android:importantForAccessibility="no"
+        android:scaleType="fitCenter" />
 
     <LinearLayout
         android:layout_width="0dp"
@@ -22,13 +24,15 @@
         android:layout_marginStart="16dp"
         android:layout_weight="1"
         android:orientation="vertical"
-        android:paddingTop="8dp"
-        android:paddingBottom="8dp">
+        android:paddingTop="10dp"
+        android:paddingBottom="10dp">
 
         <TextView
             android:id="@+id/title"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
             android:textAlignment="viewStart"
             android:textAppearance="?attr/textAppearanceTitleMedium" />
 
@@ -36,10 +40,35 @@
             android:id="@+id/subtitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:alpha="0.65"
+            android:alpha="0.6"
             android:ellipsize="end"
             android:maxLines="1"
             android:textAlignment="viewStart"
             android:textAppearance="?attr/textAppearanceBodySmall" />
     </LinearLayout>
+
+    <TextView
+        android:id="@+id/cloned"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="8dp"
+        android:background="@drawable/bg_pick_badge"
+        android:paddingStart="10dp"
+        android:paddingTop="3dp"
+        android:paddingEnd="10dp"
+        android:paddingBottom="3dp"
+        android:textAppearance="?attr/textAppearanceLabelLarge"
+        android:textColor="@color/hz_gold"
+        android:visibility="gone" />
+
+    <ImageButton
+        android:id="@+id/star"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_marginStart="4dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/favorite_off"
+        android:padding="12dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/hz_ic_star_outline" />
 </LinearLayout>
