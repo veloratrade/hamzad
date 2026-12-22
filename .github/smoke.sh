@@ -226,6 +226,8 @@ run_phase() {
      && awk -v u="$host_user" -v id="$pid" '$1==u && $2==id {f=1} END {exit !f}' $OUT/$name-ps.txt; then
     PHASE_OK=1
     echo "copy process: $(awk -v id="$pid" '$2==id' $OUT/$name-ps.txt) runs=$(probe_field $name runs) filesDir=$(probe_field $name filesDir)"
+    # 0.2.9 (info): per-copy keystore (a new copy must say ks=new) and clipboard from a copy.
+    echo "$name (info) keystore ks=$(probe_field $name ks) ksDec=$(probe_field $name ksDec) ksList=$(probe_field $name ksList) clip=$(probe_field $name clip)" | tee -a $OUT/result.txt
   else
     echo "no launched copy process (probe pid=${pid:-none}, host user=${host_user:-none})"
   fi

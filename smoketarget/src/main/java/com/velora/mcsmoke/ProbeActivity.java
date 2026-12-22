@@ -34,6 +34,8 @@ public class ProbeActivity extends Activity {
         // copy (each copy must have its own data).
         sb.append(" runs=").append(bumpRuns());
         sb.append(" filesDir=").append(getFilesDir().getAbsolutePath());
+        // 0.2.9: per-copy Android Keystore + clipboard from a copy (KeystoreProbe).
+        sb.append(KeystoreProbe.run(this));
         PackageManager pm = getPackageManager();
         sb.append(" gms=").append(version(pm, "com.google.android.gms"));
         sb.append(" vending=").append(version(pm, "com.android.vending"));
