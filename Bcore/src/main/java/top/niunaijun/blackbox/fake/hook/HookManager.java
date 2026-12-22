@@ -89,6 +89,7 @@ import top.niunaijun.blackbox.fake.service.IVibratorServiceProxy;
 import top.niunaijun.blackbox.fake.service.IVpnManagerProxy;
 import top.niunaijun.blackbox.fake.service.IWifiManagerProxy;
 import top.niunaijun.blackbox.fake.service.ISliceManagerProxy;
+import top.niunaijun.blackbox.fake.service.IBluetoothManagerProxy;
 import top.niunaijun.blackbox.fake.service.INsdManagerProxy;
 import top.niunaijun.blackbox.fake.service.IDropBoxManagerProxy;
 import top.niunaijun.blackbox.fake.service.UnavailableStatsService;
@@ -200,6 +201,9 @@ public class HookManager {
             addInjector(new IWifiManagerProxy());
             addInjector(new ISliceManagerProxy());
             addInjector(new INsdManagerProxy());
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                addInjector(new IBluetoothManagerProxy());
+            }
             addInjector(new IDropBoxManagerProxy());
             addInjector(new UnavailableStatsService());
             addInjector(new IWifiScannerProxy());
