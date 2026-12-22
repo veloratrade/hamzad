@@ -41,6 +41,11 @@
 # must start at runs=1. Every host install must print Success and the expected versionName.
 set -u
 OUT=smoke-out; mkdir -p $OUT
+# 0.2.13: an adb command that never reached the emulator ("device offline" and the like) is run
+# again after adb reconnects (.github/adb-retry.sh); every other failure is unchanged.
+. "$(dirname "$0")/adb-retry.sh"
+export ADB_RETRY_LOG=$OUT/adb-retries.txt; : > $ADB_RETRY_LOG
+adb_retry_install "${RUNNER_TEMP:-/tmp}/adb-retry-bin"
 PKG=com.velora.mcsmoke
 HOST=com.velora.multiclone
 RESULT=0
@@ -601,6 +606,7 @@ grep -qE "MCSMOKE.*ADD created=\[[0-9]" $OUT/clean-logcat.txt || { echo "no copy
 gms_seen clean; [ $GMS_OK = 1 ] || { echo "clean copy does not see Google Play services"; OK=0; }
 verdict clean $OK
 
+res "(info) adb commands run again after the emulator was unreachable: $(grep -c . $ADB_RETRY_LOG)"
 echo "======== results (API $SDK)"; cat $OUT/result.txt
 [ $RESULT = 0 ] && echo "SMOKE PASS" || echo "SMOKE FAIL"
 exit $RESULT

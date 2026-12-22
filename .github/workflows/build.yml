@@ -38,6 +38,9 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: adb retry rule (table test of .github/adb-retry.sh)
+        run: bash .github/adb-retry-test.sh
+
       - name: Unit tests
         run: |
           chmod +x gradlew
