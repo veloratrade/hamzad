@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 0.2.9 io smoke: the copy's HttpURLConnection fetches the test file over plain HTTP from the
+<!-- 0.2.10 io smoke: the copy's HttpURLConnection fetches the test file over plain HTTP from the
      CI host through `adb reverse` (127.0.0.1 on the device). Loopback only. -->
 <network-security-config>
     <domain-config cleartextTrafficPermitted="true">

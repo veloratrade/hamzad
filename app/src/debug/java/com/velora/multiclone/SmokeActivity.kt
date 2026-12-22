@@ -61,7 +61,7 @@ class SmokeActivity : Activity() {
             val gms = runCatching { top.niunaijun.blackbox.BlackBoxCore.get().isInstallGms(c.slot) }.getOrNull()
             Log.i(TAG, "SLOT ${c.slot} gmsInSlot=$gms")
             // 0.2.5 io smoke: marker in the copy's own files dir -> the probe runs IoProbe once.
-            // 0.2.9: `--es iourl <url>` is written into the marker: the URL the probe downloads
+            // 0.2.10: `--es iourl <url>` is written into the marker: the URL the probe downloads
             // (emulator smoke: a local file server reached through `adb reverse`).
             if (intent.getBooleanExtra("io", false)) {
                 val dir = top.niunaijun.blackbox.core.env.BEnvironment.getDataFilesDir(c.packageName, c.slot)

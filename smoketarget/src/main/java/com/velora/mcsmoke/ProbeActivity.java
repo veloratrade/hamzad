@@ -74,7 +74,7 @@ public class ProbeActivity extends Activity {
         GmsApiProbe.start(this);
         // 0.2.5: downloads / MediaStore / share from inside the copy (only when asked, so the
         // other smoke phases keep their timing).
-        // 0.2.9: the marker may hold the download URL (emulator smoke: local server via adb reverse).
+        // 0.2.10: the marker may hold the download URL (emulator smoke: local server via adb reverse).
         File ioMark = new File(getFilesDir(), "io-once");
         if (getIntent() != null && getIntent().getBooleanExtra("io", false) || ioMark.exists()) {
             String url = getIntent() != null ? getIntent().getStringExtra("iourl") : null;

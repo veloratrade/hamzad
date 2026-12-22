@@ -17,7 +17,7 @@
 #   fresh    : on the upgraded host, add a new copy and launch it (own empty data)      (gate)
 #   rename   : rename the old copy, shortcut relabelled, name kept over a host restart and
 #              reinstall and shown on the main screen, empty name restores the default    (gate)
-#   io       : (0.2.9) inside the old copy, one file saved to Download by each of 5 methods:
+#   io       : (0.2.10) inside the old copy, one file saved to Download by each of 5 methods:
 #              DownloadManager, HttpURLConnection to the public Download folder, MediaStore.Downloads
 #              insert of a .txt, a .pdf (IS_PENDING) and an .apk. The download source is a file
 #              served from the CI host (python http.server) through `adb reverse` (no internet).
@@ -196,7 +196,7 @@ run_phase() {
   done
   sleep 3
   timeout 30 adb shell screencap -p /sdcard/s.png && timeout 30 adb pull /sdcard/s.png $OUT/$name-screen.png >/dev/null
-  # 0.2.9: the emulator's adb transport can drop for a moment (run 51012101812, API 35 killbg and
+  # 0.2.10: the emulator's adb transport can drop for a moment (run 51012101812, API 35 killbg and
   # clean: `adb logcat -d` rc=255 cut at a 4 KiB boundary, `adb shell ps` rc=1 "adb: device
   # offline", while the copy had logged its pid; runs 51003465992 killbg/fresh the same). Then the
   # phase judged an empty process list. On an adb failure: wait for the device and take both again
@@ -446,7 +446,7 @@ shortcut_dump renamereset
 grep -q "$RN" $OUT/renamereset-shortcut.txt && { echo "rename: shortcut still shows $RN"; OK=0; }
 verdict rename $OK
 
-# ---- io (0.2.9): what a copy saves to Download lands in the phone's real /sdcard/Download
+# ---- io (0.2.10): what a copy saves to Download lands in the phone's real /sdcard/Download
 # (0.2.5/0.2.6: Hamzad's private folder; 0.2.8: EISDIR). Local download source: a file served by
 # python's http.server on the CI host, reached from the device at 127.0.0.1 via `adb reverse`.
 echo "======== phase io"

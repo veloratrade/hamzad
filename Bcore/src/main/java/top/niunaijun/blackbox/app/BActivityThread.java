@@ -245,8 +245,10 @@ public class BActivityThread extends IBActivityThread.Stub {
         // process -> ClassNotFoundException with GMS's class loader). Both now fail only this
         // service; the process and its other services keep running.
         AppBindData bound = mBoundApplication;
-        if (bound == null || bound.info == null) {
-            Slog.w(TAG, "createService " + serviceInfo.name + ": process not bound yet, refusing");
+        String notReady = BindReadiness.reason(bound, bound == null ? null : bound.info);
+        if (notReady != null) {
+            Slog.w(TAG, BindReadiness.refusalLine("service", serviceInfo.packageName,
+                    serviceInfo.name, serviceInfo.processName, notReady));
             return null;
         }
         String boundPkg = bound.appInfo != null ? bound.appInfo.packageName : null;
@@ -312,7 +314,16 @@ public class BActivityThread extends IBActivityThread.Stub {
             if (!slotAssignedTo(serviceInfo)) return null;
             BActivityThread.currentActivityThread().bindApplication(serviceInfo.packageName, serviceInfo.processName);
         }
-        ClassLoader classLoader = BRLoadedApk.get(mBoundApplication.info).getClassLoader();
+        // fix/service-bind-npe: same failure as createService (bindApplication may return without
+        // binding the process); refuse this job service instead of an NPE on AppBindData.info.
+        AppBindData bound = mBoundApplication;
+        String notReady = BindReadiness.reason(bound, bound == null ? null : bound.info);
+        if (notReady != null) {
+            Slog.w(TAG, BindReadiness.refusalLine("job", serviceInfo.packageName,
+                    serviceInfo.name, serviceInfo.processName, notReady));
+            return null;
+        }
+        ClassLoader classLoader = BRLoadedApk.get(bound.info).getClassLoader();
         JobService service;
         try {
             service = (JobService) classLoader.loadClass(serviceInfo.name).newInstance();

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Debug builds only (0.2.9 io smoke): DownloadManager applies the requesting package's
+<!-- Debug builds only (0.2.10 io smoke): DownloadManager applies the requesting package's
      cleartext policy, and a copy's downloads are requested as the host. The emulator smoke
      serves its test file over plain HTTP from the CI host through `adb reverse` (127.0.0.1 on
      the device, no internet), so cleartext is allowed for the device's own loopback only.

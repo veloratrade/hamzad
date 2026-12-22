@@ -32,7 +32,7 @@ import java.nio.charset.StandardCharsets;
  * the public Download folder, a MediaStore insert + read back, and ACTION_SEND of a file of the
  * app's own FileProvider to a real (host-side) activity that reads it (logs SHARE_READ).
  * One line: "IO dm=... http=... media=... share=..." (OK:<bytes> or ERR:<reason>).
- * 0.2.9: the download URL can be given (emulator smoke: a local file server on the CI host
+ * 0.2.10: the download URL can be given (emulator smoke: a local file server on the CI host
  * reached through `adb reverse`, no internet), and before the IO line one line per method:
  * "IOFILE m=<method> name=<file name> res=<OK:bytes|ERR:...> seen=<path the copy saw>"; the
  * smoke then looks each name up in the phone's real /sdcard/Download.
