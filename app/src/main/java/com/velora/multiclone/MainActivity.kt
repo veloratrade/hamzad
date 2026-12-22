@@ -218,7 +218,7 @@ class MainActivity : AppCompatActivity() {
                     shownFromDisk = true
                     loading.visibility = View.GONE
                     empty.visibility = View.GONE
-                    adapter.submit(CloneLook.ordered(infos).take(HomeRules.HOME_GRID_MAX))
+                    adapter.submit(HomeRules.homeCopies(CloneLook.ordered(infos)))
                     seeAll.visibility = View.VISIBLE
                     statCopies.text = HomeRules.count(infos.size)
                 }
@@ -248,7 +248,7 @@ class MainActivity : AppCompatActivity() {
             val all = clones.map { it.clone }
             // also reported once in the notifications when a copy needs its phone app (listed «نیاز به برنامه»)
             noteHiddenCopies(clones.filter { !it.needsApp }.map { it.clone })
-            adapter.submit(CloneLook.ordered(clones).take(HomeRules.HOME_GRID_MAX))
+            adapter.submit(HomeRules.homeCopies(CloneLook.ordered(clones)))
             empty.visibility = if (clones.isEmpty()) View.VISIBLE else View.GONE
             seeAll.visibility = if (clones.isEmpty()) View.INVISIBLE else View.VISIBLE
             statCopies.text = HomeRules.count(clones.size)

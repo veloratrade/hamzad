@@ -5,13 +5,15 @@ package com.velora.multiclone.core
  * Everything here is real data; nothing is a placeholder number.
  */
 object HomeRules {
-    /** Copies shown on the home grid; «مشاهده همه» opens the full list. */
-    const val HOME_GRID_MAX = 4
+    /**
+     * 0.2.13 (owner: «قابلیت اسکرول کردن برنامه‌ها»): the home grid shows every copy and the home
+     * screen scrolls through them (0.2.5-0.2.12 showed only the first 4, the rest only behind
+     * «مشاهده همه», so copies past the fourth could not be reached by scrolling). Order is kept.
+     */
+    fun <T> homeCopies(all: List<T>): List<T> = all
 
-    fun homeCopies(all: List<Clone>): List<Clone> = all.take(HOME_GRID_MAX)
-
-    /** «مشاهده همه» only means something when the grid does not already show every copy. */
-    fun hasMore(all: List<Clone>): Boolean = all.size > HOME_GRID_MAX
+    /** «مشاهده همه» still opens the full screen; the grid itself is never cut any more. */
+    fun hasMore(all: List<Clone>): Boolean = false
 
     /** A stat cell's value: Persian digits, or «…» while it is still being counted. */
     fun count(n: Int?): String = n?.let { PersianDigits.toPersian(it) } ?: "…"
