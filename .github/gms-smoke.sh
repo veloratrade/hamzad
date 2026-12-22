@@ -33,6 +33,12 @@
 # provider at every start (ProbeActivity.wakeGoogle), so GMS processes start in the copy.
 set -u
 OUT=smoke-out; mkdir -p $OUT
+# 0.2.13: same adb rule as smoke.sh (.github/adb-retry.sh): an adb command that never reached the
+# emulator ("device offline" and the like) is run again after adb reconnects; every other failure
+# (a failed phase, an install Failure [...], a crash) is unchanged. Not a gate either way.
+. "$(dirname "$0")/adb-retry.sh"
+export ADB_RETRY_LOG=$OUT/adb-retries.txt; : > $ADB_RETRY_LOG
+adb_retry_install "${RUNNER_TEMP:-/tmp}/adb-retry-bin"
 PKG=com.velora.mcsmoke
 HOST=com.velora.multiclone
 RESULT=0
