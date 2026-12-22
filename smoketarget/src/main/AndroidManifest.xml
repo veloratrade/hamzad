@@ -13,7 +13,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- 0.2.6 round 2 smoke: FusedLocationProviderClient calls (GmsApiProbe). -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <application android:label="MC Smoke" android:allowBackup="false">
+    <application android:label="MC Smoke" android:allowBackup="false"
+        android:networkSecurityConfig="@xml/mc_network">
         <activity android:name=".ProbeActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

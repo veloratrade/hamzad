@@ -17,6 +17,25 @@ icon = «اجرا», ⋮ = «تغییر نام» / «میانبر» / «حذف»
 «گزارش خطا», «درباره»). Icon and branding: `branding/` (launcher icon = black background, no frame,
 themed monochrome icon). Font: Vazirmatn (SIL OFL 1.1), Persian digits.
 
+## 0.2.11 (versionCode 14)
+0.2.10 (PR #8) plus the copy-session, full-session-restore and undo-restore work (PRs #11, #12, #13:
+per-copy keystore, account backup/restore, Drive key escrow, «نیاز به برنامه» copies, automatic
+backup every 12 h on Wi-Fi or mobile data). Same signing key as 0.2.9/0.2.10, installs over them.
+
+## 0.2.10
+A copy's file writes into the phone's shared folders (Download, Pictures, ...) open the file, not
+the folder (IOCore.redirectPath returned the black-list rule's folder -> EISDIR). Emulator smoke
+`io` phase (API 33-37): inside a copy, DownloadManager, HttpURLConnection and MediaStore.Downloads
+(.txt/.pdf/.apk) each save a file; adb must find it in the phone's real /sdcard/Download.
+
+Also in 0.2.10 (engine): a phone provider whose process was not running yet (Android 12+ hands it
+over later, `notifyContentProviderPublishStatus`) is now wrapped like every other provider
+(`ProviderPublishWait`); before, a copy's first DownloadManager call reached a cold DownloadProvider
+unwrapped and http downloads failed with error 1000 on API 33-35. Google Play services in a copy:
+its own package in ISliceManager / INsdManager calls is reported as the host's (Nearby Sharing
+"does not belong to"), and `statsmanager`, which the phone hides from ordinary apps, is a stand-in
+that answers "unavailable" instead of a null (Play services crashed in StatsManager.removeConfig).
+
 ## 0.2.9
 Bind guard for a copy's services/JobService (PR #10): a bind while the engine restarts is refused
 and logged (`COMPONENT_REFUSED`) instead of crashing; no UI change. Details: `docs/release-0.2.9.md`.

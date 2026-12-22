@@ -443,6 +443,15 @@ public class IActivityManagerProxy extends ClassInvocationStub {
             String resolvedType = (String) args[2];
             ResolveInfo resolveInfo = BlackBoxCore.getBPackageManager().resolveService(intent, 0, resolvedType, BActivityThread.getUserId());
             if (resolveInfo == null) {
+                // 0.2.10: a service of a package installed in this copy's slot that the slot cannot
+                // resolve is not the phone's app's (CopyServiceRouting): "no such service".
+                final int userId = BActivityThread.getUserId();
+                String target = top.niunaijun.blackbox.utils.CopyServiceRouting.targetPackage(intent);
+                if (top.niunaijun.blackbox.utils.CopyServiceRouting.unresolvedStaysInCopy(target, BlackBoxCore.getHostPkg(),
+                        p -> BlackBoxCore.get().isInstalled(p, userId))) {
+                    Slog.w(TAG, "startService not in the copy's slot, not sent to the phone: " + intent);
+                    return null;
+                }
                 return method.invoke(who, args);
             }
 
