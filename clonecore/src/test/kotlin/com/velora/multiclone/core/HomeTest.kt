@@ -9,12 +9,13 @@ import org.junit.Test
 class HomeTest {
     private fun clones(n: Int) = (0 until n).map { Clone("com.example.app$it", it, "App $it") }
 
-    @Test fun homeGridShowsAtMostFour() {
-        assertEquals(0, HomeRules.homeCopies(emptyList()).size)
-        assertEquals(3, HomeRules.homeCopies(clones(3)).size)
-        assertEquals(4, HomeRules.homeCopies(clones(9)).size)
-        assertFalse(HomeRules.hasMore(clones(4)))
-        assertTrue(HomeRules.hasMore(clones(5)))
+    @Test fun homeGridShowsEveryCopyInOrder() {
+        // number of copies -> all shown, same order, never cut (0.2.13 scroll fix)
+        for (n in listOf(0, 1, 3, 4, 5, 9, 30, 120)) {
+            val all = clones(n)
+            assertEquals("n=$n", all, HomeRules.homeCopies(all))
+            assertFalse("n=$n", HomeRules.hasMore(all))
+        }
     }
 
     @Test fun statValuesArePersianOrPending() {

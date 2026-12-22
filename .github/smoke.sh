@@ -353,6 +353,15 @@ for S in drawer copies stats cleanup settings security notifications about pick;
   [ -s $SHOTS/after-$S.png ] && NSHOT=$((NSHOT+1))
   timeout 20 adb shell input keyevent KEYCODE_BACK; sleep 2
 done
+# 0.2.13 (info): the app picker scrolls — first visible app labels before / after a swipe
+timeout 30 adb shell am start -n $HOST/.ScreenSmokeActivity --es screen pick >/dev/null 2>&1; sleep 9
+ui_dump $SHOTS/pick-top-ui.xml; shot $SHOTS/pick-top.png
+timeout 20 adb shell input swipe 160 560 160 120 600; sleep 3
+ui_dump $SHOTS/pick-scrolled-ui.xml; shot $SHOTS/pick-scrolled.png
+PK_A=$(grep -oE 'text="[^"]*"[^>]*resource-id="[^"]*:id/title"' $SHOTS/pick-top-ui.xml | head -3 | tr '\n' ' ')
+PK_B=$(grep -oE 'text="[^"]*"[^>]*resource-id="[^"]*:id/title"' $SHOTS/pick-scrolled-ui.xml | head -3 | tr '\n' ' ')
+res "pick-scroll (info) rows=$(grep -oE 'resource-id="[^"]*:id/title"' $SHOTS/pick-top-ui.xml | wc -l) moved=$( [ -n "$PK_A" ] && [ "$PK_A" != "$PK_B" ] && echo yes || echo no)"
+timeout 20 adb shell input keyevent KEYCODE_BACK; sleep 2
 # the home screen scrolled to the bottom (tools row + bottom bar under the grid)
 timeout 60 adb shell am start -W -n $HOST/.MainActivity >/dev/null 2>&1; sleep 4
 timeout 20 adb shell input swipe 160 560 160 80 700; sleep 3
