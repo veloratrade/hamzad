@@ -13,6 +13,7 @@ import com.velora.multiclone.core.backup.BackupManifest
 import com.velora.multiclone.core.backup.BackupPlanner
 import com.velora.multiclone.core.backup.BackupSummary
 import com.velora.multiclone.core.backup.KeyEnvelope
+import com.velora.multiclone.core.backup.RestoreSafety
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
@@ -351,7 +352,7 @@ object BackupService {
         progress.onProgress(Stage.RESTORING, 0, 0)
         val failed = LinkedHashMap<String, String>()
         val ready = HashMap<String, BackupPlanner.Step>() // backup clone key -> step
-        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+        val stamp = RestoreSafety.newStamp(safetyRoots(), System.currentTimeMillis())
         for (s in steps) {
             val label = s.entry.customName ?: s.entry.appLabel
             try {
@@ -399,17 +400,66 @@ object BackupService {
         return RestoreResult(restored, failed, missingApps)
     }
 
-    /** REPLACE: the copy's current data goes to restore-safety/<time>/<pkg>@<slot>/<part>. */
+    /**
+     * REPLACE: the copy's current data goes to restore-safety/<time>/<pkg>@<slot>/<part> (the
+     * external part under the external virtual root) and its software keys to
+     * keystore/removed/<slot>/<pkg>.restore-<time>; renamed, never deleted, all or nothing.
+     */
     private fun moveAside(pkg: String, slot: Int, stamp: String) {
-        for ((part, dir) in parts(pkg, slot)) {
-            if (!dir.exists()) continue
-            val base = if (part == BackupArchive.PART_EXT) BEnvironment.getExternalVirtualRoot() else BEnvironment.getVirtualRoot()
-            val dest = File(base, "restore-safety/$stamp/${BackupArchive.cloneKey(pkg, slot)}/$part")
-            dest.parentFile?.mkdirs()
-            if (!dir.renameTo(dest)) throw IOException("could not move the current data of $pkg@$slot aside")
+        try {
+            RestoreSafety.moveAside(safetyRoots(), pkg, slot, safetyTarget(pkg, slot), stamp, customName = CloneLabels.get(pkg, slot) ?: "")
+        } catch (e: IOException) {
+            throw IOException("could not move the current data of $pkg@$slot aside: ${e.message}", e)
         }
-        // the copy's software keys too (renamed into keystore/removed/, never deleted)
-        if (!FullRestore.moveAside(slot, pkg, "restore-$stamp")) throw IOException("could not move the keys of $pkg@$slot aside")
+    }
+
+    // ---- «نسخه‌های کنار گذاشته‌شده» (restore-safety) ----
+
+    fun safetyRoots(): RestoreSafety.Roots =
+        RestoreSafety.Roots(BEnvironment.getVirtualRoot(), BEnvironment.getExternalVirtualRoot(), FullRestore.root())
+
+    private fun safetyTarget(pkg: String, slot: Int) = RestoreSafety.Target(parts(pkg, slot), FullRestore.dir(slot, pkg))
+
+    /** Everything a REPLACE restore (or an undo) moved aside, newest first. Reads files only. */
+    fun listSafety(): List<RestoreSafety.Stamp> = RestoreSafety.list(safetyRoots())
+
+    data class UndoOutcome(val entry: RestoreSafety.Entry, val result: RestoreSafety.UndoResult, val reinstalled: Boolean)
+
+    /**
+     * «برگرداندن»: puts [entry] back as the data of its copy. The copy is closed first (and made
+     * again in its slot when it was removed since); its current data, i.e. the restored backup,
+     * is moved aside under a new stamp, so nothing is lost and this can be undone the same way.
+     * All or nothing (RestoreSafety.undo rolls back a failed rename).
+     */
+    fun undoRestore(context: Context, entry: RestoreSafety.Entry): UndoOutcome {
+        val pkg = entry.packageName
+        val slot = entry.slot
+        if (!phoneHas(context, pkg)) throw UserMessage(Msg.UNDO_APP_MISSING)
+        if (entry.parts.any { it.name == BackupArchive.PART_EXT } && BEnvironment.getExternalVirtualRoot() == null) {
+            throw UserMessage(Msg.UNDO_NO_EXTERNAL)
+        }
+        var reinstalled = false
+        engine {
+            runCatching { BlackBoxCore.get().createUser(slot) }
+            if (!BlackBoxCore.get().isInstalled(pkg, slot)) {
+                val r = BlackBoxCore.get().installPackageAsUser(pkg, slot)
+                if (r == null || !r.success) throw UserMessage(Msg.UNDO_INSTALL_FAILED + (r?.msg?.let { " ($it)" } ?: ""))
+                CloneLabels.clear(pkg, slot)
+                reinstalled = true
+            }
+            runCatching { BlackBoxCore.get().stopPackage(pkg, slot) }
+        }
+        val currentName = CloneLabels.get(pkg, slot) ?: ""
+        val result = try {
+            RestoreSafety.undo(safetyRoots(), entry, safetyTarget(pkg, slot), System.currentTimeMillis(), currentName)
+        } catch (f: RestoreSafety.UndoFailed) {
+            CrashLog.record("undo restore ${entry.key} ${entry.stamp}", f)
+            throw UserMessage(if (f.rolledBack) Msg.UNDO_FAILED_SAFE + "\n" + f.message else Msg.UNDO_FAILED_STUCK + "\n" + f.message)
+        }
+        entry.customName?.let { CloneLabels.set(pkg, slot, it.ifEmpty { null }) }
+        runCatching { engine { Engine.syncGoogleServices(context.applicationContext, slot) } }
+        Log.i(TAG, "undo restore ${entry.key} from ${entry.stamp}: back=${result.partsBack} keys=${result.keysBack} current-aside=${result.newStamp} reinstalled=$reinstalled")
+        return UndoOutcome(entry, result, reinstalled)
     }
 
     // ---- local file (SAF) ----
@@ -448,4 +498,9 @@ object Msg {
     const val NEWER_FORMAT = "این پشتیبان با نسخه‌ی جدیدتر همزاد ساخته شده؛ اول برنامه را به‌روز کنید."
     const val WRONG_KEY = "این پشتیبان با حساب یا رمز دیگری ساخته شده و باز نشد."
     const val DAMAGED = "فایل پشتیبان خراب یا ناقص است."
+    const val UNDO_APP_MISSING = "برنامه‌ی این نسخه روی گوشی نصب نیست؛ اول آن را از فروشگاه نصب کنید."
+    const val UNDO_NO_EXTERNAL = "حافظه‌ی Android/data همزاد در دسترس نیست؛ برگرداندن انجام نشد و چیزی جابه‌جا نشد."
+    const val UNDO_INSTALL_FAILED = "ساخت دوباره‌ی نسخه انجام نشد"
+    const val UNDO_FAILED_SAFE = "برگرداندن انجام نشد. همه‌چیز سر جای قبلی‌اش ماند و چیزی پاک نشد."
+    const val UNDO_FAILED_STUCK = "برگرداندن نیمه‌کاره ماند و بعضی پوشه‌ها برنگشتند. چیزی پاک نشده؛ جای فعلی آن‌ها:"
 }

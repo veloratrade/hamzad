@@ -19,6 +19,9 @@
 #              reinstall and shown on the main screen, empty name restores the default    (gate)
 #   fullrestore: «بازگردانی کامل حساب» on a new copy, keys made in software, backup -> restore as
 #              another new copy -> the value encrypted before still decrypts           (info)
+#   undorestore: a new copy with marker data, backup, ORIGINAL written, restore REPLACE, the
+#              restore-safety entry put back («برگرداندن») -> ORIGINAL in data/de/ext/keys,
+#              the backup's data moved aside (not lost)                                (info)
 #   clean    : uninstall, install the current host fresh, clone + launch                (gate)
 #   upgrade/fresh/clean also gate that the copy sees the image's Google Play services
 #   (com.google.android.gms, same signing certificate as for the probe run as a normal app).
@@ -429,6 +432,20 @@ if [ -n "${FR_SLOT:-}" ]; then
 else
   res "fullrestore (info) FAIL: no copy prepared"
 fi
+go_home; sleep 2
+
+# ---- undorestore (info): «برگرداندن» of the data a REPLACE restore moved to restore-safety.
+echo "======== phase undorestore (info)"
+adb logcat -c
+timeout 30 adb shell am start -n $HOST/.UndoRestoreSmokeActivity --es pkg $PKG >/dev/null 2>&1
+for i in $(seq 1 48); do sleep 5; timeout 30 adb logcat -d -s MCSMOKE:I | grep -q "URSMOKE DONE" && break; done
+timeout 90 adb logcat -d -v threadtime > $OUT/undorestore-logcat.txt
+grep -E "MCSMOKE|MultiCloneBackup" $OUT/undorestore-logcat.txt | sed 's/^.*\(MCSMOKE\|MultiCloneBackup\) *: //' | cut -c1-600 | head -40 || true
+res "undorestore (info) $(grep -oE 'URSMOKE LISTED.*' $OUT/undorestore-logcat.txt | head -1)"
+res "undorestore (info) $(grep -oE 'URSMOKE RESULT.*' $OUT/undorestore-logcat.txt | head -1)"
+UR_V=$(grep -oE 'URSMOKE RESULT.* verdict=[A-Z]+' $OUT/undorestore-logcat.txt | grep -oE '[A-Z]+$' | head -1)
+grep -q "URSMOKE DONE ok=false" $OUT/undorestore-logcat.txt && res "undorestore (info) error: $(grep -oE 'URSMOKE DONE.*' $OUT/undorestore-logcat.txt | head -1 | cut -c1-400)"
+res "undorestore (info) create -> backup -> restore REPLACE -> undo -> original data back: ${UR_V:-FAIL}"
 go_home; sleep 2
 
 # ---- rename: «تغییر نام» on the old copy, its shortcut relabelled, the name survives a host

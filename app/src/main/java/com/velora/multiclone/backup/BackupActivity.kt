@@ -18,11 +18,14 @@ import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import com.velora.multiclone.CrashLog
+import com.velora.multiclone.GoldEdgeDrawable
+import com.velora.multiclone.HzGold
 import com.velora.multiclone.R
 import com.velora.multiclone.core.PersianDigits
 import com.velora.multiclone.core.backup.BackupCrypto
 import com.velora.multiclone.core.backup.BackupManifest
 import com.velora.multiclone.core.backup.BackupPlanner
+import com.velora.multiclone.core.backup.RestoreSafety
 import com.velora.multiclone.forceRtl
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -48,6 +51,7 @@ class BackupActivity : AppCompatActivity() {
     private lateinit var importBtn: MaterialButton
     private lateinit var progressBox: View
     private lateinit var progressText: TextView
+    private lateinit var safetyBox: LinearLayout
 
     private var pendingEmail: String? = null
     private var pendingName: String? = null
@@ -95,6 +99,8 @@ class BackupActivity : AppCompatActivity() {
         importBtn = findViewById(R.id.b_import)
         progressBox = findViewById(R.id.b_progress_box)
         progressText = findViewById(R.id.b_progress_text)
+        safetyBox = findViewById(R.id.b_safety_box)
+        safetyBox.background = GoldEdgeDrawable(radiusDp = 16f)
 
         if (!BackupPrefs.googleConfigured) {
             findViewById<View>(R.id.b_google_card).visibility = View.GONE
@@ -131,6 +137,7 @@ class BackupActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refreshUi()
+        loadSafety()
     }
 
     // ---- UI state ----
@@ -452,6 +459,133 @@ class BackupActivity : AppCompatActivity() {
                 val ok = res.failed.isEmpty() && res.missingApps.isEmpty()
                 message(getString(if (ok) R.string.restore_done_title else R.string.restore_partial_title), parts.joinToString("\n\n"))
             }.onFailure { handleFailure(it, R.string.restore_failed) }
+            loadSafety()
+        }
+    }
+
+    // ---- «نسخه‌های کنار گذاشته‌شده» (restore-safety) ----
+
+    private class SafetyRow(val entry: RestoreSafety.Entry, val label: String, val copyExists: Boolean)
+
+    /** Reads the list on the job thread (files only; the copies' names from the phone). */
+    private fun loadSafety() {
+        if (safetyBox.childCount == 0) showSafetyText(getString(R.string.safety_loading))
+        jobs.execute {
+            val r = runCatching {
+                val existing = runCatching { BackupService.listClones(this).map { it.packageName to it.slot }.toSet() }.getOrNull()
+                BackupService.listSafety().map { s ->
+                    s to s.entries.map { e -> SafetyRow(e, safetyLabel(e), existing?.contains(e.packageName to e.slot) ?: true) }
+                }
+            }
+            r.exceptionOrNull()?.let { CrashLog.record("restore-safety list", it) }
+            runOnUiThread { if (!isDestroyed) showSafety(r) }
+        }
+    }
+
+    private fun safetyLabel(e: RestoreSafety.Entry): String {
+        e.customName?.takeIf { it.isNotBlank() }?.let { return it }
+        val app = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(e.packageName, 0)).toString() }
+            .getOrDefault(e.packageName)
+        return app + " " + fa(e.slot + 1)
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun safetyText(s: CharSequence, sp: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
+        text = s
+        textSize = sp
+        setTextColor(color)
+        if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
+        textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+        textDirection = View.TEXT_DIRECTION_ANY_RTL
+        setLineSpacing(0f, 1.2f)
+    }
+
+    private fun safetyHeader() {
+        safetyBox.removeAllViews()
+        val title = safetyText(getString(R.string.safety_title), 17f, getColor(R.color.hz_gold), bold = true)
+        safetyBox.addView(title)
+        HzGold.goldText(title)
+        safetyBox.addView(safetyText(getString(R.string.safety_note), 13f, getColor(R.color.hz_text_dim)),
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+    }
+
+    private fun showSafetyText(s: String) {
+        safetyHeader()
+        safetyBox.addView(safetyText(s, 14f, android.graphics.Color.WHITE), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+    }
+
+    private fun showSafety(r: Result<List<Pair<RestoreSafety.Stamp, List<SafetyRow>>>>) {
+        val list = r.getOrElse { showSafetyText(getString(R.string.safety_load_failed, errorText(it))); return }
+        if (list.isEmpty()) { showSafetyText(getString(R.string.safety_empty)); return }
+        safetyHeader()
+        for ((stamp, rows) in list) {
+            val when_ = stamp.at?.let { formatDate(it) } ?: stamp.stamp
+            safetyBox.addView(safetyText(getString(R.string.safety_stamp, when_), 14f, getColor(R.color.hz_gold), bold = true),
+                LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
+            for (row in rows) safetyBox.addView(safetyRow(row, when_), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        }
+    }
+
+    private fun safetyRow(row: SafetyRow, whenText: String): View {
+        val e = row.entry
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            minimumHeight = dp(56)
+        }
+        val icon = android.widget.ImageView(this).apply {
+            setImageDrawable(runCatching { packageManager.getApplicationIcon(e.packageName) }.getOrElse { this@BackupActivity.getDrawable(R.mipmap.ic_launcher) })
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        box.addView(icon, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(10) })
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(safetyText(row.label, 15f, android.graphics.Color.WHITE, bold = true))
+        val bits = ArrayList<String>()
+        bits += getString(R.string.safety_slot, fa(e.slot + 1))
+        bits += size(e.bytes)
+        if (e.keysDir != null) bits += getString(R.string.safety_keys)
+        col.addView(safetyText(bits.joinToString(" · "), 12.5f, getColor(R.color.hz_text_dim)))
+        if (e.undoOf != null) col.addView(safetyText(getString(R.string.safety_from_backup), 12.5f, getColor(R.color.hz_text_dim)))
+        if (!row.copyExists) col.addView(safetyText(getString(R.string.safety_missing_copy), 12.5f, getColor(R.color.hz_text_dim)))
+        box.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+        val btn = safetyText(getString(R.string.safety_undo), 14f, getColor(R.color.hz_gold_light), bold = true).apply {
+            gravity = android.view.Gravity.CENTER
+            textAlignment = View.TEXT_ALIGNMENT_CENTER
+            minHeight = dp(40); minWidth = dp(92)
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            background = GoldEdgeDrawable(radiusDp = 20f, strokeDp = 1f, edgeAlpha = 200)
+            isClickable = true; isFocusable = true
+            contentDescription = getString(R.string.safety_undo) + " " + row.label
+            setOnClickListener { confirmUndo(row, whenText) }
+        }
+        box.addView(btn, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
+        return box
+    }
+
+    private fun confirmUndo(row: SafetyRow, whenText: String) {
+        if (running) { toast(getString(R.string.backup_busy)); return }
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.safety_undo_confirm_title, row.label))
+            .setMessage(getString(R.string.safety_undo_confirm_message, whenText))
+            .setPositiveButton(R.string.safety_undo) { _, _ -> undo(row) }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun undo(row: SafetyRow) {
+        job({
+            runOnUiThread { progressText.text = getString(R.string.safety_stage) }
+            BackupService.undoRestore(this, row.entry)
+        }) { r ->
+            r.onSuccess { out ->
+                val lines = ArrayList<String>()
+                lines += getString(R.string.safety_undo_done, row.label)
+                if (out.reinstalled) lines += getString(R.string.safety_undo_reinstalled)
+                if (out.result.newStamp != null) lines += getString(R.string.safety_undo_done_aside)
+                message(getString(R.string.safety_undo_done_title), lines.joinToString("\n\n"))
+            }.onFailure { handleFailure(it, R.string.safety_undo_failed) }
+            loadSafety()
         }
     }
 

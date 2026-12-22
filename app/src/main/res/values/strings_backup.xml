@@ -62,7 +62,7 @@
     <string name="restore_replace">جایگزین کن</string>
     <string name="restore_skip">رد شوند</string>
     <string name="restore_replace_confirm_title">جایگزینی داده‌ی این نسخه‌ها؟</string>
-    <string name="restore_replace_confirm_message">داده‌ی فعلی این نسخه‌ها پاک نمی‌شود؛ به پوشه‌ی «restore-safety» داخل فضای همزاد منتقل می‌شود و داده‌ی پشتیبان جایش می‌نشیند.</string>
+    <string name="restore_replace_confirm_message">داده‌ی فعلی این نسخه‌ها پاک نمی‌شود؛ به پوشه‌ی «restore-safety» داخل فضای همزاد منتقل می‌شود و داده‌ی پشتیبان جایش می‌نشیند. هر وقت خواستید، از بخش «نسخه‌های کنار گذاشته‌شده» در همین صفحه برش گردانید.</string>
     <string name="restore_nothing">چیزی برای بازیابی نماند.</string>
     <string name="restore_missing">این برنامه‌ها روی گوشی نصب نیستند؛ اول از فروشگاه نصبشان کنید و دوباره بازیابی کنید:\n%1$s</string>
     <string name="restore_done_title">بازیابی انجام شد</string>
@@ -87,4 +87,24 @@
     <string name="export_done">فایل پشتیبان ذخیره شد: %1$s نسخه.</string>
     <string name="export_failed">ذخیره‌ی فایل انجام نشد: %1$s</string>
     <string name="import_needs_account">این فایل با حساب گوگل ساخته شده؛ اول با همان حساب وارد شوید.</string>
+    <!-- «نسخه‌های کنار گذاشته‌شده» (restore-safety) -->
+    <string name="safety_title">نسخه‌های کنار گذاشته‌شده</string>
+    <string name="safety_note">وقتی بازیابی با «جایگزین کن» انجام شود، داده‌ی قبلی نسخه پاک نمی‌شود و این‌جا نگه داشته می‌شود. با «برگرداندن» همان داده سر جایش برمی‌گردد و داده‌ی فعلی نسخه هم پاک نمی‌شود؛ خودش این‌جا کنار گذاشته می‌شود.</string>
+    <string name="safety_empty">چیزی کنار گذاشته نشده است.</string>
+    <string name="safety_loading">در حال خواندن…</string>
+    <string name="safety_load_failed">فهرست خوانده نشد: %1$s</string>
+    <string name="safety_stamp">کنار گذاشته در %1$s</string>
+    <string name="safety_slot">نسخه‌ی %1$s</string>
+    <string name="safety_keys">کلیدهای ورود</string>
+    <string name="safety_from_backup">داده‌ی پشتیبانی که با برگرداندن کنار رفت</string>
+    <string name="safety_missing_copy">این نسخه دیگر نیست؛ دوباره ساخته می‌شود</string>
+    <string name="safety_undo">برگرداندن</string>
+    <string name="safety_undo_confirm_title">برگرداندن داده‌ی «%1$s»؟</string>
+    <string name="safety_undo_confirm_message">نسخه بسته می‌شود و داده‌ای که %1$s کنار گذاشته شد سر جایش برمی‌گردد. داده‌ی فعلی این نسخه پاک نمی‌شود؛ در همین فهرست کنار گذاشته می‌شود تا اگر خواستید دوباره برش گردانید.</string>
+    <string name="safety_undo_done_title">برگردانده شد</string>
+    <string name="safety_undo_done">داده‌ی قبلی «%1$s» برگشت.</string>
+    <string name="safety_undo_done_aside">داده‌ای که تا الان در این نسخه بود پاک نشد و در «نسخه‌های کنار گذاشته‌شده» نگه داشته شد.</string>
+    <string name="safety_undo_reinstalled">نسخه دوباره در همان جایگاه ساخته شد.</string>
+    <string name="safety_undo_failed">برگرداندن انجام نشد.\n\n%1$s</string>
+    <string name="safety_stage">در حال برگرداندن داده…</string>
 </resources>
