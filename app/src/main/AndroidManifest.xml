@@ -30,7 +30,8 @@
         <activity
             android:name=".PickAppActivity"
             android:exported="false"
-            android:theme="@style/Theme.Hamzad.Bar"
+            android:theme="@style/Theme.Hamzad.Picker"
+            android:windowSoftInputMode="adjustResize"
             android:label="@string/pick_title"
             android:parentActivityName=".MainActivity" />
 

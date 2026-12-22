@@ -3,21 +3,18 @@ package com.velora.multiclone
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
-import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
-import android.widget.PopupWindow
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import com.velora.multiclone.core.Clone
 
 /**
  * The copy cards of the 0.2.8 home grid and of «کلون‌های من» (same card): tap = copy detail,
- * «مدیریت» = copy detail, «اجرا» = launch, ⋮ = «سنجاق» / «مورد علاقه» (0.2.13) / «تغییر نام» / «میانبر» / «حذف», long-press =
- * «تغییر نام» (as since 0.2.3). [changed] runs after a rename or delete; [busy] when a delete starts.
+ * «مدیریت» = copy detail, «اجرا» = launch, ⋮ and long-press = the copy sheet (0.2.14, [CloneSheet]:
+ * اجرا / توقف, «سنجاق», «مورد علاقه», «تغییر نام», «میانبر», مشخصات, «حذف کپی»). [changed] runs after a rename or delete; [busy] when a delete starts.
  */
 class CloneCardAdapter(
     private val activity: Activity,
@@ -89,36 +86,13 @@ class CloneCardAdapter(
         h.run.setOnClickListener { CloneActions.launch(activity, clone) }
         h.pin.visibility = if (CloneLook.isPinned(clone)) View.VISIBLE else View.GONE
         // long-press = the copy's menu («سنجاق», «تغییر نام», «میانبر», «حذف»)
-        h.itemView.setOnLongClickListener { showMenu(h.more, clone); true }
-        h.more.setOnClickListener { showMenu(it, clone) }
+        h.itemView.setOnLongClickListener { showMenu(info); true }
+        h.more.setOnClickListener { showMenu(info) }
     }
 
-    /** ⋮ of a card: glass menu under the button. */
-    private fun showMenu(anchor: View, clone: Clone) {
-        val content = activity.layoutInflater.inflate(R.layout.popup_clone_menu, null)
-        content.background = GoldEdgeDrawable(radiusDp = 16f, fillTop = Color.argb(245, 26, 22, 16), fillBottom = Color.argb(245, 10, 9, 8))
-        val popup = PopupWindow(content, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, true)
-        popup.elevation = HzGold.dp(8f)
-        popup.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        content.findViewById<TextView>(R.id.menu_pin).apply {
-            setText(if (CloneLook.isPinned(clone)) R.string.unpin else R.string.pin)
-            setOnClickListener { popup.dismiss(); CloneActions.togglePin(activity, clone) { changed() } }
-        }
-        content.findViewById<TextView>(R.id.menu_fav).apply {
-            setText(if (FavoriteStore.isFavorite(clone.packageName, activity)) R.string.favorite_remove else R.string.favorite_add)
-            setOnClickListener { popup.dismiss(); CloneActions.toggleFavorite(activity, clone) { changed() } }
-        }
-        content.findViewById<View>(R.id.menu_rename).setOnClickListener {
-            popup.dismiss(); CloneActions.rename(activity, clone) { changed() }
-        }
-        content.findViewById<View>(R.id.menu_shortcut).setOnClickListener {
-            popup.dismiss(); CloneActions.addShortcut(activity, clone)
-        }
-        content.findViewById<View>(R.id.menu_delete).setOnClickListener {
-            popup.dismiss()
-            CloneActions.confirmDelete(activity, clone, started = busy) { changed() }
-        }
-        popup.showAsDropDown(anchor, 0, HzGold.dp(4f).toInt(), Gravity.LEFT)
+    /** ⋮ of a card (0.2.14): the copy sheet — scrolls, never clipped at the screen bottom. */
+    private fun showMenu(info: CloneInfo) {
+        CloneSheet(activity, info, changed = changed, busy = busy).show()
     }
 
     companion object {

@@ -253,6 +253,11 @@ object Engine {
         }
     }
 
+    /** 0.2.14 «توقف» in the copy sheet: stops every process of the copy. Throws on engine errors. */
+    fun stop(clone: Clone) {
+        core().stopPackage(clone.packageName, clone.slot)
+    }
+
     /** «پاک کردن حافظه‌ی موقت» (0.2.8): stops the copy, then empties its cache folders. Returns bytes freed. */
     fun clearCache(clone: Clone): Long {
         runCatching { core().stopPackage(clone.packageName, clone.slot) }

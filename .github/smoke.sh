@@ -362,6 +362,45 @@ PK_A=$(grep -oE 'text="[^"]*"[^>]*resource-id="[^"]*:id/title"' $SHOTS/pick-top-
 PK_B=$(grep -oE 'text="[^"]*"[^>]*resource-id="[^"]*:id/title"' $SHOTS/pick-scrolled-ui.xml | head -3 | tr '\n' ' ')
 res "pick-scroll (info) rows=$(grep -oE 'resource-id="[^"]*:id/title"' $SHOTS/pick-top-ui.xml | wc -l) moved=$( [ -n "$PK_A" ] && [ "$PK_A" != "$PK_B" ] && echo yes || echo no)"
 timeout 20 adb shell input keyevent KEYCODE_BACK; sleep 2
+# 0.2.14 (info): picker in list and grid mode, and the home card's ⋮ bottom sheet (normal and
+# large text). Taps go through the view tree (tap_id), like a finger.
+tap_id() {  # tap_id <ui.xml> <view id> : taps the centre of the first view with that id
+  local b; b=$(grep -oE "resource-id=\"[^\"]*:id/$2\"[^>]*bounds=\"\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]\"" "$1" | head -1 | grep -oE '[0-9]+' | tail -4 | tr '\n' ' ')
+  [ -n "$b" ] || return 1
+  set -- $b
+  timeout 20 adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 ))
+}
+timeout 30 adb shell am start -n $HOST/.ScreenSmokeActivity --es screen pick >/dev/null 2>&1; sleep 9
+ui_dump $SHOTS/pick-list-ui.xml; shot $SHOTS/pick-list.png
+tap_id $SHOTS/pick-list-ui.xml layout_toggle; sleep 4
+ui_dump $SHOTS/pick-grid-ui.xml; shot $SHOTS/pick-grid.png
+L_ROWS=$(grep -oE 'resource-id="[^"]*:id/row"' $SHOTS/pick-list-ui.xml | wc -l)
+G_TILES=$(grep -oE 'resource-id="[^"]*:id/tile"' $SHOTS/pick-grid-ui.xml | wc -l)
+PKG_TXT=$(grep -oE 'text="[a-z][a-z0-9_]*(\.[A-Za-z0-9_]+)+"' $SHOTS/pick-list-ui.xml $SHOTS/pick-grid-ui.xml | wc -l)
+# back to the list (the choice is saved)
+tap_id $SHOTS/pick-grid-ui.xml layout_toggle; sleep 3
+res "pick-layout (info) list rows=$L_ROWS grid tiles=$G_TILES package-name texts=$PKG_TXT"
+timeout 20 adb shell input keyevent KEYCODE_BACK; sleep 2
+sheet_shot() {  # sheet_shot <tag> : home screen, ⋮ of the first card, screenshot, scroll, screenshot
+  timeout 60 adb shell am start -W -n $HOST/.MainActivity >/dev/null 2>&1; sleep 5
+  ui_dump $SHOTS/$1-main-ui.xml
+  if tap_id $SHOTS/$1-main-ui.xml more; then
+    sleep 3; ui_dump $SHOTS/$1-ui.xml; shot $SHOTS/$1.png
+    timeout 20 adb shell input swipe 160 560 160 200 600; sleep 2; shot $SHOTS/$1-scrolled.png
+    ui_dump $SHOTS/$1-scrolled-ui.xml
+    res "$1 (info) opened=$(grep -q 'id/sheet_run' $SHOTS/$1-ui.xml && echo yes || echo no) delete-reachable=$(grep -q 'id/sheet_delete' $SHOTS/$1-scrolled-ui.xml && echo yes || echo no)"
+    timeout 20 adb shell input keyevent KEYCODE_BACK; sleep 2
+  else
+    res "$1 (info) no ⋮ on the home screen"
+  fi
+}
+sheet_shot sheet
+timeout 20 adb shell settings put system font_scale 1.3 >/dev/null 2>&1; sleep 2
+sheet_shot sheet-largefont
+timeout 30 adb shell am start -n $HOST/.ScreenSmokeActivity --es screen pick >/dev/null 2>&1; sleep 8
+shot $SHOTS/pick-largefont.png
+timeout 20 adb shell input keyevent KEYCODE_BACK; sleep 2
+timeout 20 adb shell settings put system font_scale 1.0 >/dev/null 2>&1; sleep 2
 # the home screen scrolled to the bottom (tools row + bottom bar under the grid)
 timeout 60 adb shell am start -W -n $HOST/.MainActivity >/dev/null 2>&1; sleep 4
 timeout 20 adb shell input swipe 160 560 160 80 700; sleep 3

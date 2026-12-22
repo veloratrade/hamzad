@@ -1,14 +1,39 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 0.2.13 picker section header: «مورد علاقه» / «برنامه‌ها» / «برنامه‌های سیستمی» · count -->
-<TextView xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/header"
+<!-- 0.2.14 picker section header: [★] «مورد علاقه» / «همه‌ی برنامه‌ها» … count (Persian digits). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
+    android:gravity="center_vertical"
     android:layoutDirection="rtl"
-    android:paddingStart="20dp"
-    android:paddingTop="18dp"
-    android:paddingEnd="20dp"
-    android:paddingBottom="6dp"
-    android:textAlignment="viewStart"
-    android:textAppearance="?attr/textAppearanceLabelLarge"
-    android:textColor="@color/hz_gold" />
+    android:orientation="horizontal"
+    android:paddingStart="4dp"
+    android:paddingTop="24dp"
+    android:paddingEnd="4dp"
+    android:paddingBottom="8dp">
+
+    <ImageView
+        android:id="@+id/header_icon"
+        android:layout_width="16dp"
+        android:layout_height="16dp"
+        android:layout_marginEnd="8dp"
+        android:importantForAccessibility="no"
+        android:src="@drawable/hz_ic_star"
+        app:tint="@color/hz_gold" />
+
+    <TextView
+        android:id="@+id/header_title"
+        style="@style/HzType.Section"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:accessibilityHeading="true"
+        android:textAlignment="viewStart" />
+
+    <TextView
+        android:id="@+id/header_count"
+        style="@style/HzType.Caption"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:textColor="@color/hz_text_tertiary" />
+</LinearLayout>

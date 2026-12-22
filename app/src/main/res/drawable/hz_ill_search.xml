@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 0.2.14 «چیزی پیدا نشد»: gold glass magnifier over a soft halo. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="112dp" android:height="112dp" android:viewportWidth="112" android:viewportHeight="112">
+    <path android:pathData="M56,56m-52,0a52,52 0,1 1,104 0a52,52 0,1 1,-104 0">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="56" android:centerY="56" android:gradientRadius="52"
+                android:startColor="#33E2B65A" android:endColor="#00E2B65A" />
+        </aapt:attr>
+    </path>
+    <path android:pathData="M50,50m-22,0a22,22 0,1 1,44 0a22,22 0,1 1,-44 0" android:fillColor="#1AF6DC8E" android:strokeWidth="5">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:type="linear" android:startX="28" android:startY="28" android:endX="72" android:endY="72"
+                android:startColor="#FFF6DC8E" android:endColor="#FFB98428" />
+        </aapt:attr>
+    </path>
+    <path android:pathData="M66,66L84,84" android:strokeWidth="9" android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:type="linear" android:startX="66" android:startY="66" android:endX="84" android:endY="84"
+                android:startColor="#FFE2B65A" android:endColor="#FF7A5216" />
+        </aapt:attr>
+    </path>
+    <path android:pathData="M43,43L57,57M57,43L43,57" android:strokeColor="#CCF6DC8E" android:strokeWidth="3.5" android:strokeLineCap="round" />
+    <path android:pathData="M38,38a16,16 0,0 1,10 -5" android:strokeColor="#88FFFFFF" android:strokeWidth="2.5" android:strokeLineCap="round" />
+</vector>
