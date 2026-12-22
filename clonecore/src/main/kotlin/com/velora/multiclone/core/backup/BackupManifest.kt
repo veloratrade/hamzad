@@ -176,6 +176,19 @@ data class BackupSummary(
         "hmzClones" to cloneCount.toString(),
     )
 
+    /**
+     * What Drive shows about a backup from 0.2.9 final: only the format, time, kind, this
+     * install's random id and the copy count (no phone model, no app version, no app names;
+     * those stay inside the encrypted file).
+     */
+    fun toPrivateProperties(): Map<String, String> = linkedMapOf(
+        "hmzFormat" to formatVersion.toString(),
+        "hmzCreated" to createdAt.toString(),
+        "hmzInstall" to installId.take(40),
+        "hmzKind" to kind,
+        "hmzClones" to cloneCount.toString(),
+    )
+
     companion object {
         /** Null when the properties are not ours (or incomplete). */
         fun fromProperties(p: Map<String, String>?): BackupSummary? {

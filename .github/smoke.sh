@@ -442,6 +442,7 @@ for i in $(seq 1 48); do sleep 5; timeout 30 adb logcat -d -s MCSMOKE:I | grep -
 timeout 90 adb logcat -d -v threadtime > $OUT/undorestore-logcat.txt
 grep -E "MCSMOKE|MultiCloneBackup" $OUT/undorestore-logcat.txt | sed 's/^.*\(MCSMOKE\|MultiCloneBackup\) *: //' | cut -c1-600 | head -40 || true
 res "undorestore (info) $(grep -oE 'URSMOKE PREPARED.*' $OUT/undorestore-logcat.txt | head -1)"
+res "undorestore (info) $(grep -oE 'URSMOKE ARGON2.*' $OUT/undorestore-logcat.txt | head -1)"
 res "undorestore (info) $(grep -oE 'URSMOKE LISTED.*' $OUT/undorestore-logcat.txt | head -1)"
 res "undorestore (info) $(grep -oE 'URSMOKE RESULT.*' $OUT/undorestore-logcat.txt | head -1)"
 UR_V=$(grep -oE 'URSMOKE RESULT.* verdict=[A-Z]+' $OUT/undorestore-logcat.txt | grep -oE '[A-Z]+$' | head -1)

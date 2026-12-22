@@ -97,10 +97,28 @@ object BackupPrefs {
         }
     }
 
+    /** Any small secret for this phone only, wrapped by this phone's Android Keystore key. */
+    fun cachedBlob(c: Context, slot: String): ByteArray? = runCatching {
+        val s = p(c).getString(slot, null) ?: return null
+        val raw = Base64.decode(s, Base64.NO_WRAP)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, cacheKey(), GCMParameterSpec(128, raw, 0, 12))
+        cipher.doFinal(raw, 12, raw.size - 12)
+    }.getOrNull()
+
+    fun cacheBlob(c: Context, slot: String, bytes: ByteArray) {
+        runCatching {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, cacheKey())
+            val out = cipher.iv + cipher.doFinal(bytes)
+            p(c).edit().putString(slot, Base64.encodeToString(out, Base64.NO_WRAP)).apply()
+        }
+    }
+
     fun forgetAccount(c: Context) {
         val e = account(c)
         val ed = p(c).edit().remove("account").remove("account_name")
-        if (e != null) ed.remove(slot(e))
+        if (e != null) ed.remove(slot(e)).remove("ring_" + e.lowercase())
         ed.apply()
     }
 }

@@ -28,7 +28,7 @@
     <string name="backup_google_off">پشتیبان‌گیری در گوگل درایو در این نسخه‌ی برنامه فعال نیست. ذخیره در فایل روی گوشی کار می‌کند.</string>
 
     <string name="backup_file_title">فایل روی گوشی</string>
-    <string name="backup_file_note">بدون گوگل هم می‌توانید پشتیبان را در یک فایل رمزدار ذخیره کنید و بعداً از همان فایل برگردانید.</string>
+    <string name="backup_file_note">بدون گوگل هم می‌توانید پشتیبان را در یک فایل رمزدار ذخیره کنید و بعداً با کد بازیابی همان فایل برگردانید.</string>
     <string name="backup_export">ذخیره در فایل</string>
     <string name="backup_import">بازیابی از فایل (با گزینه‌ها)</string>
 
@@ -122,4 +122,21 @@
     <string name="restore_full_confirm_title">بازگردانی کامل؟</string>
     <string name="restore_full_confirm_message">همه‌ی %1$s نسخه‌ی پشتیبان %2$s برگردانده می‌شوند. داده‌ی فعلی نسخه‌های هم‌نام پاک نمی‌شود؛ کنار گذاشته می‌شود و از «بازگشت به قبل از بازیابی» قابل برگرداندن است.</string>
     <string name="restore_full_none">پشتیبانی در گوگل درایو این حساب پیدا نشد.</string>
+    <!-- recovery code (0.2.9 final) -->
+    <string name="code_title">کد بازیابی</string>
+    <string name="code_new_message">این کد فقط همین یک بار نشان داده می‌شود. آن را کپی کنید و جایی امن (مدیر رمز، کاغذ) نگه دارید. روی گوشی تازه یا بعد از نصب دوباره، بدون این کد پشتیبان‌ها باز نمی‌شوند؛ همزاد هم آن را ندارد.</string>
+    <string name="code_copy">کپی</string>
+    <string name="code_copied">کد بازیابی کپی شد.</string>
+    <string name="code_share">ذخیره یا ارسال برای خودم</string>
+    <string name="code_share_text">کد بازیابی پشتیبان همزاد: %1$s</string>
+    <string name="code_saved">ذخیره کردم</string>
+    <string name="code_enter">کد بازیابی ۲۴ نویسه‌ای این پشتیبان را وارد کنید (خط تیره و حروف کوچک/بزرگ مهم نیست).</string>
+    <string name="code_wrong_again">کد درست نبود؛ دوباره وارد کنید.</string>
+    <string name="code_hint">مثلاً 7KQ2-M9XD-…</string>
+    <string name="code_new_title">ساخت کد بازیابی تازه</string>
+    <string name="code_new_confirm">یک کد بازیابی تازه ساخته و یک بار نشان داده می‌شود؛ کد قبلی دیگر کار نمی‌کند. پشتیبان‌ها و کلیدها عوض نمی‌شوند. وقتی گوشی قفل صفحه ندارد یا می‌خواهید روی هر گوشی دیگری هم باز شوند، این کد لازم است.</string>
+    <string name="code_new_make">بساز</string>
+    <string name="code_new_done">کد بازیابی تازه ذخیره شد.</string>
+    <string name="device_this">همین گوشی</string>
+    <string name="device_other">گوشی دیگر</string>
 </resources>

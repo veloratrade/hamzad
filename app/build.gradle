@@ -73,6 +73,11 @@ android {
         jniLibs {
             useLegacyPackaging true
         }
+        resources {
+            // BouncyCastle's own jar signature (bcprov is signed) must not end up in META-INF next
+            // to the APK's v1 signature; OSGi/version metadata is not needed on Android.
+            excludes += ['META-INF/BC*.SF', 'META-INF/BC*.DSA', 'META-INF/BC*.RSA', 'META-INF/versions/9/OSGI-INF/**']
+        }
     }
     // Stores do not need the dependency list; keeps the APK free of Google-only metadata.
     dependenciesInfo {
@@ -105,5 +110,7 @@ dependencies {
     implementation libs.googleid
     implementation libs.play.services.auth
     implementation libs.work.runtime
+    // 0.2.9 final: the backup keyring in Google Block Store (E2EE with the screen lock)
+    implementation libs.play.services.blockstore
     testImplementation libs.junit
 }

@@ -240,6 +240,14 @@
                         android:text="@string/backup_passphrase" />
 
                     <com.google.android.material.button.MaterialButton
+                        android:id="@+id/b_recovery_code"
+                        style="?attr/materialButtonOutlinedStyle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="@string/code_new_title" />
+
+                    <com.google.android.material.button.MaterialButton
                         android:id="@+id/b_sign_out"
                         style="?attr/borderlessButtonStyle"
                         android:layout_width="wrap_content"

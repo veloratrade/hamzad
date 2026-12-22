@@ -153,7 +153,9 @@ class BackupActivity : AppCompatActivity() {
         exportBtn.setOnClickListener { startExport() }
         importBtn.setOnClickListener { pendingAutoRestore = false; openFile.launch(arrayOf("*/*")) }
         refreshUi()
-        if (BackupPrefs.account(this) != null) loadPassphraseState()
+        // 0.2.9 final: the old optional passphrase is replaced by the recovery code (Argon2id)
+        passphrase.visibility = View.GONE
+        findViewById<View>(R.id.b_recovery_code).setOnClickListener { confirmNewRecoveryCode() }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -344,11 +346,9 @@ class BackupActivity : AppCompatActivity() {
         job({
             val d = drive(email)
             val latest = BackupPlanner.latestRestorable(BackupService.remoteBackups(d))
-            val pass = BackupService.passphraseOn(d)
-            Triple(latest, BackupService.listClones(this).size, pass)
+            Triple(latest, BackupService.listClones(this).size, false)
         }) { r ->
             r.onSuccess { (latest, localCount, pass) ->
-                setPassphraseSwitch(pass)
                 val mine = BackupPrefs.installId(this)
                 if (latest != null && latest.summary.installId != mine && !BackupPrefs.restoreOfferDone(this, email)) {
                     offerRestore(email, latest)
@@ -364,7 +364,7 @@ class BackupActivity : AppCompatActivity() {
         if (isFinishing || isDestroyed) return
         AlertDialog.Builder(this)
             .setTitle(R.string.backup_offer_title)
-            .setMessage(getString(R.string.backup_offer_message, formatDate(r.summary.createdAt), fa(r.summary.cloneCount), r.summary.deviceModel))
+            .setMessage(getString(R.string.backup_offer_message, formatDate(r.summary.createdAt), fa(r.summary.cloneCount), deviceText(r.summary)))
             .setPositiveButton(R.string.backup_offer_restore) { _, _ ->
                 BackupPrefs.setRestoreOfferDone(this, email)
                 restoreRemote(email, r, full = true)
@@ -406,7 +406,7 @@ class BackupActivity : AppCompatActivity() {
     private fun backupNow(email: String) {
         val p = progress()
         job({
-            BackupService.backupToDrive(this, drive(email), email, BackupManifest.KIND_MANUAL, stopClones = true, passphrase = askPassphrase, progress = p)
+            BackupService.backupToDrive(this, drive(email), email, BackupManifest.KIND_MANUAL, stopClones = true, passphrase = askPassphrase, progress = p, ui = recoveryUi)
         }) { r ->
             r.onSuccess { res ->
                 val m = res.manifest ?: return@onSuccess
@@ -428,7 +428,7 @@ class BackupActivity : AppCompatActivity() {
             val list = r.getOrElse { handleFailure(it, R.string.restore_failed); return@job }
             if (list.isEmpty()) { message(getString(R.string.backup_restore), getString(R.string.backup_none_found)); return@job }
             val labels = list.map {
-                getString(R.string.backup_list_item, formatDate(it.summary.createdAt), fa(it.summary.cloneCount), it.summary.deviceModel)
+                getString(R.string.backup_list_item, formatDate(it.summary.createdAt), fa(it.summary.cloneCount), deviceText(it.summary))
             }.toTypedArray()
             AlertDialog.Builder(this)
                 .setTitle(R.string.backup_list_title)
@@ -441,7 +441,7 @@ class BackupActivity : AppCompatActivity() {
     private fun restoreRemote(email: String, r: BackupPlanner.Remote, full: Boolean = false) {
         val p = progress()
         job({
-            val opened = BackupService.downloadFromDrive(this, drive(email), email, r.id, 0, askPassphrase, p)
+            val opened = BackupService.downloadFromDrive(this, drive(email), email, r.id, 0, askPassphrase, p, recoveryUi)
             opened to BackupService.plan(this, opened)
         }) { res ->
             res.onSuccess { (opened, plan) -> if (full) confirmFullRestore(opened, plan.first, plan.second) else confirmRestore(opened, plan.first, plan.second) }
@@ -518,6 +518,9 @@ class BackupActivity : AppCompatActivity() {
         safetyToggle.text = getString(R.string.safety_toggle) + if (safetyBox.visibility == View.VISIBLE) "  ▴" else "  ▾"
         advancedToggle.text = getString(R.string.advanced_toggle) + if (advancedBox.visibility == View.VISIBLE) "  ▴" else "  ▾"
     }
+
+    private fun deviceText(s: com.velora.multiclone.core.backup.BackupSummary): String =
+        s.deviceModel.ifEmpty { if (s.installId == BackupPrefs.installId(this)) getString(R.string.device_this) else getString(R.string.device_other) }
 
     private fun googleReady(): String? = BackupPrefs.account(this)?.takeIf { BackupPrefs.googleConfigured }
 
@@ -716,39 +719,122 @@ class BackupActivity : AppCompatActivity() {
         ignoreSwitch = false
     }
 
-    private fun loadPassphraseState() {
-        val email = BackupPrefs.account(this) ?: return
-        if (!BackupPrefs.googleConfigured) return
-        jobs.execute {
-            val on = runCatching { driveFor(email)?.let { BackupService.passphraseOn(it) } }.getOrNull()
-            if (on != null) runOnUiThread { if (!isDestroyed) setPassphraseSwitch(on) }
+    private fun togglePassphrase(@Suppress("UNUSED_PARAMETER") on: Boolean) {
+        // replaced by «کد بازیابی تازه» (the switch is hidden)
+        setPassphraseSwitch(false)
+    }
+
+    // ---- recovery code (0.2.9 final) ----
+
+    /** Blocks the job thread on the two dialogs; see BackupService.RecoveryUi. */
+    private val recoveryUi = object : BackupService.RecoveryUi {
+        override fun showNewCode(code: String): Boolean {
+            val latch = CountDownLatch(1)
+            var ok = false
+            runOnUiThread { showCodeDialog(code) { ok = it; latch.countDown() } }
+            latch.await()
+            return ok
+        }
+
+        override fun askCode(wrongBefore: Boolean): CharArray? {
+            val latch = CountDownLatch(1)
+            var out: CharArray? = null
+            runOnUiThread {
+                codeInputDialog(if (wrongBefore) getString(R.string.code_wrong_again) else getString(R.string.code_enter)) { out = it; latch.countDown() }
+            }
+            latch.await()
+            return out
         }
     }
 
-    private fun togglePassphrase(on: Boolean) {
-        val email = BackupPrefs.account(this) ?: return
-        if (on) {
-            passphraseDialog(getString(R.string.passphrase_new), confirm = true, onCancel = { setPassphraseSwitch(false) }) { p ->
-                if (p == null) { setPassphraseSwitch(false); return@passphraseDialog }
-                job({ BackupService.setPassphrase(this, drive(email), email, askPassphrase, p) }) { r ->
-                    r.onSuccess { toast(getString(R.string.passphrase_saved)) }
-                        .onFailure { setPassphraseSwitch(false); handleFailure(it, R.string.backup_failed) }
+    private fun showCodeDialog(code: String, done: (Boolean) -> Unit) {
+        if (isFinishing || isDestroyed) { done(false); return }
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad / 2, pad, 0) }
+        box.addView(TextView(this).apply {
+            text = getString(R.string.code_new_message)
+            textSize = 14f
+        })
+        val codeView = TextView(this).apply {
+            text = code
+            textSize = 22f
+            typeface = android.graphics.Typeface.MONOSPACE
+            setTextIsSelectable(true)
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            textDirection = View.TEXT_DIRECTION_LTR
+            gravity = android.view.Gravity.CENTER
+            setTextColor(getColor(R.color.hz_gold_light))
+            setPadding(0, pad / 2, 0, pad / 2)
+        }
+        box.addView(codeView, LinearLayout.LayoutParams(-1, -2))
+        val copy = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = getString(R.string.code_copy)
+            setOnClickListener {
+                val cm = getSystemService(android.content.ClipboardManager::class.java)
+                cm?.setPrimaryClip(android.content.ClipData.newPlainText(getString(R.string.code_title), code))
+                toast(getString(R.string.code_copied))
+            }
+        }
+        box.addView(copy, LinearLayout.LayoutParams(-1, -2))
+        val share = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = getString(R.string.code_share)
+            setOnClickListener {
+                val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(android.content.Intent.EXTRA_TEXT, getString(R.string.code_share_text, code))
+                runCatching { startActivity(android.content.Intent.createChooser(send, getString(R.string.code_share))) }
+            }
+        }
+        box.addView(share, LinearLayout.LayoutParams(-1, -2))
+        var answered = false
+        AlertDialog.Builder(this)
+            .setTitle(R.string.code_title)
+            .setView(box)
+            .setCancelable(false)
+            .setPositiveButton(R.string.code_saved) { _, _ -> answered = true; done(true) }
+            .setNegativeButton(R.string.cancel) { _, _ -> answered = true; done(false) }
+            .setOnDismissListener { if (!answered) { answered = true; done(false) } }
+            .show()
+    }
+
+    private fun codeInputDialog(text: String, done: (CharArray?) -> Unit) {
+        if (isFinishing || isDestroyed) { done(null); return }
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad / 2, pad, 0) }
+        val l = TextInputLayout(this).apply { hint = getString(R.string.code_hint) }
+        val e = TextInputEditText(l.context).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            textDirection = View.TEXT_DIRECTION_LTR
+        }
+        l.addView(e)
+        box.addView(l)
+        var answered = false
+        AlertDialog.Builder(this)
+            .setTitle(R.string.code_title)
+            .setMessage(text)
+            .setView(box)
+            .setPositiveButton(R.string.ok) { _, _ ->
+                answered = true
+                val v = e.text?.toString().orEmpty()
+                done(if (v.isBlank()) null else v.toCharArray())
+            }
+            .setNegativeButton(R.string.cancel) { _, _ -> answered = true; done(null) }
+            .setOnDismissListener { if (!answered) { answered = true; done(null) } }
+            .show()
+    }
+
+    private fun confirmNewRecoveryCode() {
+        val email = googleReady() ?: return startSignIn()
+        AlertDialog.Builder(this)
+            .setTitle(R.string.code_new_title)
+            .setMessage(R.string.code_new_confirm)
+            .setPositiveButton(R.string.code_new_make) { _, _ ->
+                job({ BackupService.newRecoveryCode(this, drive(email), email, recoveryUi, askPassphrase) }) { r ->
+                    r.onSuccess { toast(getString(R.string.code_new_done)) }.onFailure { handleFailure(it, R.string.backup_failed) }
                 }
             }
-        } else {
-            AlertDialog.Builder(this)
-                .setTitle(R.string.passphrase_off_title)
-                .setMessage(R.string.passphrase_off_message)
-                .setPositiveButton(R.string.ok) { _, _ ->
-                    job({ BackupService.setPassphrase(this, drive(email), email, askPassphrase, null) }) { r ->
-                        r.onSuccess { toast(getString(R.string.passphrase_saved)) }
-                            .onFailure { setPassphraseSwitch(true); handleFailure(it, R.string.backup_failed) }
-                    }
-                }
-                .setNegativeButton(R.string.cancel) { _, _ -> setPassphraseSwitch(true) }
-                .setOnCancelListener { setPassphraseSwitch(true) }
-                .show()
-        }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
     }
 
     /** [done] gets the passphrase, or null when cancelled. [confirm]: new passphrase, typed twice. */
@@ -792,15 +878,19 @@ class BackupActivity : AppCompatActivity() {
     private fun startExport() {
         val email = BackupPrefs.account(this)
         if (email != null && BackupPrefs.googleConfigured) {
-            job({ BackupCrypto.KeySpec.Account(BackupService.accountKey(this, drive(email), email, askPassphrase)) as BackupCrypto.KeySpec }) { r ->
+            job({ BackupCrypto.KeySpec.Ring(BackupService.accountKeyring(this, drive(email), email, recoveryUi, askPassphrase)) as BackupCrypto.KeySpec }) { r ->
                 r.onSuccess { pendingExportSpec = it; createFile.launch(BackupService.suggestedExportName()) }
                     .onFailure { handleFailure(it, R.string.export_failed) }
             }
         } else {
-            passphraseDialog(getString(R.string.passphrase_export), confirm = true) { p ->
-                if (p == null) return@passphraseDialog
-                pendingExportSpec = BackupCrypto.KeySpec.Passphrase(p)
-                createFile.launch(BackupService.suggestedExportName())
+            // no Google account / Google Play services: the file gets its own recovery code (Argon2id)
+            job({
+                val code = com.velora.multiclone.core.backup.RecoveryCode.generate()
+                if (!recoveryUi.showNewCode(code)) throw BackupService.UserMessage(Msg.CODE_NOT_SAVED)
+                BackupCrypto.KeySpec.Recovery(code.toCharArray()) as BackupCrypto.KeySpec
+            }) { r ->
+                r.onSuccess { pendingExportSpec = it; createFile.launch(BackupService.suggestedExportName()) }
+                    .onFailure { handleFailure(it, R.string.export_failed) }
             }
         }
     }
@@ -823,8 +913,25 @@ class BackupActivity : AppCompatActivity() {
                 val opened = when (val h = BackupService.headerOf(file)) {
                     is BackupCrypto.HeaderInfo.Account -> {
                         if (email == null || !BackupPrefs.googleConfigured) throw BackupService.UserMessage(getString(R.string.import_needs_account))
-                        val key = BackupService.accountKey(this, drive(email), email, askPassphrase)
-                        BackupService.open(file, temp = true) { BackupCrypto.KeySpec.Account(key) }
+                        val ring = BackupService.accountKeyring(this, drive(email), email, recoveryUi, askPassphrase)
+                        BackupService.open(file, temp = true) { BackupCrypto.KeySpec.Ring(ring) }
+                    }
+                    is BackupCrypto.HeaderInfo.Recovery -> {
+                        var result: BackupService.Opened? = null
+                        var wrong = false
+                        for (i in 0 until 5) {
+                            val c = recoveryUi.askCode(wrong) ?: throw BackupService.UserMessage(Msg.NEEDS_CODE)
+                            try {
+                                result = BackupService.open(file, temp = true) { BackupCrypto.KeySpec.Recovery(c) }
+                                break
+                            } catch (e: BackupService.UserMessage) {
+                                if (e.message != Msg.WRONG_KEY) throw e
+                                wrong = true
+                            } catch (e: BackupCrypto.WrongKey) {
+                                wrong = true
+                            }
+                        }
+                        result ?: throw BackupService.UserMessage(Msg.CODE_WRONG)
                     }
                     is BackupCrypto.HeaderInfo.Passphrase -> {
                         var result: BackupService.Opened? = null

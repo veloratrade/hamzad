@@ -14,6 +14,9 @@ import com.velora.multiclone.core.backup.BackupPlanner
 import com.velora.multiclone.core.backup.BackupSummary
 import com.velora.multiclone.core.backup.FullBackupCheck
 import com.velora.multiclone.core.backup.KeyEnvelope
+import com.velora.multiclone.core.backup.Keyring
+import com.velora.multiclone.core.backup.RecoveryCode
+import com.velora.multiclone.core.backup.SecureEnvelope
 import com.velora.multiclone.core.backup.RestoreSafety
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -55,6 +58,8 @@ import top.niunaijun.blackbox.utils.KeystoreNamespace
 object BackupService {
     private const val TAG = "MultiCloneBackup"
     const val BACKUP_PREFIX = "hamzad-backup-"
+    /** 0.2.9 final: Drive names say nothing (no app name, version or date): "hz-b-<random>.bin". */
+    const val DRIVE_PREFIX = "hz-b-"
     const val EXT = ".hmzb"
 
     /** An error whose message is already user-facing Persian. */
@@ -108,27 +113,100 @@ object BackupService {
     private fun phoneHas(context: Context, pkg: String): Boolean =
         runCatching { context.packageManager.getApplicationInfo(pkg, 0); true }.getOrDefault(false)
 
-    // ---- account key (zero-config) ----
+    // ---- account keys (0.2.9 final: never readable in Drive) ----
 
     /**
-     * The account's backup key: the cached copy when it matches the key file in Drive, else the
-     * key file opened (asking [passphrase] only when the user turned that option on), else a new
-     * random key written to Drive. With several key files (two phones creating one at the same
-     * moment) the oldest wins, the same on every phone.
+     * Shows a new recovery code once and asks for one (called from a background thread; blocks
+     * until the user answered). The default path with Google Block Store E2EE never uses it.
      */
-    fun accountKey(context: Context, drive: DriveClient, email: String, passphrase: PassphraseProvider?): ByteArray {
-        val file = drive.list(KeyEnvelope.FILE_NAME).minByOrNull { it.createdTime }
-        if (file == null) {
-            val key = BackupCrypto.newKey()
-            drive.uploadBytes(KeyEnvelope.plain(key).toJson().toByteArray(), KeyEnvelope.FILE_NAME)
-            BackupPrefs.cacheKey(context, email, key)
-            return key
+    interface RecoveryUi {
+        /** [code] made on this phone; true once the user says it is saved, false = cancelled. */
+        fun showNewCode(code: String): Boolean
+
+        /** The recovery code as typed, or null when cancelled. [wrongBefore]: the last one did not match. */
+        fun askCode(wrongBefore: Boolean): CharArray?
+    }
+
+    /**
+     * The account's keyring (see Keyring / SecureEnvelope, docs/backup.md):
+     *  1. this phone's cached copy (wrapped by a key of this phone's Android Keystore), when it
+     *     matches the key file in Drive;
+     *  2. Google Block Store (this phone, or restored with the phone's own restore, end-to-end
+     *     encrypted with the screen lock);
+     *  3. the recovery code ([ui] asks for it);
+     *  4. none yet: made now. The key of the old plain/passphrase key file (if any) is kept in the
+     *     ring so older backups still open; new backups get a new key. With Block Store E2EE
+     *     the user is asked nothing; without it a recovery code is made and shown once.
+     * In Drive there is only the public key ids and the code-wrapped copy, never a usable key.
+     */
+    fun accountKeyring(context: Context, drive: DriveClient, email: String, ui: RecoveryUi?, passphrase: PassphraseProvider?): Keyring {
+        val file = drive.list(SecureEnvelope.FILE_NAME).minByOrNull { it.createdTime }
+        if (file != null) {
+            val env = SecureEnvelope.parse(String(drive.downloadBytes(file.id)))
+            cachedRing(context, email)?.takeIf { env.matches(it) }?.let { return it }
+            val fromBlockStore = BlockStoreKeys.retrieve(context)?.let { runCatching { Keyring.parse(it) }.getOrNull() }?.takeIf { env.matches(it) }
+            val ring = fromBlockStore ?: openWithCode(env, ui)
+            BackupPrefs.cacheBlob(context, ringSlot(email), ring.serialize())
+            if (fromBlockStore == null) BlockStoreKeys.store(context, ring.serialize(), cloud = BlockStoreKeys.e2eeAvailable(context) == true)
+            return ring
         }
+        val legacy = legacyKey(context, drive, email, passphrase)
+        val fresh = Keyring.new()
+        val ring = if (legacy == null) fresh else Keyring(listOf(legacy) + fresh.keys, fresh.currentId)
+        val e2ee = BlockStoreKeys.e2eeAvailable(context) == true
+        val inBlockStore = BlockStoreKeys.store(context, ring.serialize(), cloud = e2ee)
+        val env = if (e2ee && inBlockStore) {
+            SecureEnvelope.create(ring, blockStore = true, recoveryCode = null)
+        } else {
+            val u = ui ?: throw UserMessage(Msg.NEEDS_SETUP)
+            val code = RecoveryCode.generate()
+            if (!u.showNewCode(code)) throw UserMessage(Msg.CODE_NOT_SAVED)
+            SecureEnvelope.create(ring, blockStore = false, recoveryCode = code.toCharArray())
+        }
+        drive.uploadBytes(env.toJson().toByteArray(), SecureEnvelope.FILE_NAME)
+        BackupPrefs.cacheBlob(context, ringSlot(email), ring.serialize())
+        // two phones making one at the same moment: the oldest file wins, the same on every phone
+        val oldest = drive.list(SecureEnvelope.FILE_NAME).minByOrNull { it.createdTime }
+        if (oldest != null) {
+            val winner = SecureEnvelope.parse(String(drive.downloadBytes(oldest.id)))
+            if (!winner.matches(ring)) {
+                Log.w(TAG, "another phone made the key file first; using it")
+                return accountKeyring(context, drive, email, ui, passphrase)
+            }
+        }
+        Log.i(TAG, "secure key file made: blockStore=${env.blockStore} recoveryCode=${env.recovery != null} keys=${ring.keys.size}")
+        return ring
+    }
+
+    private fun ringSlot(email: String) = "ring_" + email.lowercase()
+
+    private fun cachedRing(context: Context, email: String): Keyring? =
+        BackupPrefs.cachedBlob(context, ringSlot(email))?.let { runCatching { Keyring.parse(it) }.getOrNull() }
+
+    private fun openWithCode(env: SecureEnvelope, ui: RecoveryUi?): Keyring {
+        if (env.recovery == null) throw UserMessage(Msg.KEYS_NOT_ON_PHONE)
+        val u = ui ?: throw UserMessage(Msg.NEEDS_CODE)
+        var wrong = false
+        repeat(5) {
+            val c = u.askCode(wrong) ?: throw UserMessage(Msg.NEEDS_CODE)
+            try {
+                if (!RecoveryCode.looksLikeCode(c)) { wrong = true; return@repeat }
+                return env.openWithCode(c)
+            } catch (e: BackupCrypto.WrongKey) {
+                wrong = true
+            } finally {
+                c.fill(' ')
+            }
+        }
+        throw UserMessage(Msg.CODE_WRONG)
+    }
+
+    /** The key of the pre-0.2.9-final key file ("hamzad-key.json"), kept only to open older backups. */
+    private fun legacyKey(context: Context, drive: DriveClient, email: String, passphrase: PassphraseProvider?): ByteArray? {
+        val file = drive.list(KeyEnvelope.FILE_NAME).minByOrNull { it.createdTime } ?: return null
         val env = KeyEnvelope.parse(String(drive.downloadBytes(file.id)))
         BackupPrefs.cachedKey(context, email)?.let { if (BackupCrypto.keyIdHex(it) == env.keyIdHex) return it }
-        val key = if (!env.needsPassphrase) env.open() else openWithPassphrase(env, passphrase)
-        BackupPrefs.cacheKey(context, email, key)
-        return key
+        return if (!env.needsPassphrase) env.open() else openWithPassphrase(env, passphrase)
     }
 
     private fun openWithPassphrase(env: KeyEnvelope, provider: PassphraseProvider?): ByteArray {
@@ -146,20 +224,24 @@ object BackupService {
         throw UserMessage(Msg.PASSPHRASE_WRONG)
     }
 
-    /** Whether the account key in Drive is protected by the optional passphrase. */
-    fun passphraseOn(drive: DriveClient): Boolean {
-        val file = drive.list(KeyEnvelope.FILE_NAME).minByOrNull { it.createdTime } ?: return false
-        return KeyEnvelope.parse(String(drive.downloadBytes(file.id))).needsPassphrase
+    /**
+     * «کد بازیابی تازه»: a new recovery code for the account's keyring (shown once); the key
+     * file in Drive is rewritten with it (an older code stops working). Keys never change, so
+     * every backup stays readable.
+     */
+    fun newRecoveryCode(context: Context, drive: DriveClient, email: String, ui: RecoveryUi, passphrase: PassphraseProvider?) {
+        val ring = accountKeyring(context, drive, email, ui, passphrase)
+        val file = drive.list(SecureEnvelope.FILE_NAME).minByOrNull { it.createdTime } ?: throw IOException("key file missing")
+        val old = SecureEnvelope.parse(String(drive.downloadBytes(file.id)))
+        val code = RecoveryCode.generate()
+        if (!ui.showNewCode(code)) throw UserMessage(Msg.CODE_NOT_SAVED)
+        val env = SecureEnvelope.create(ring, blockStore = old.blockStore, recoveryCode = code.toCharArray())
+        drive.updateBytes(file.id, env.toJson().toByteArray())
     }
 
-    /** Turns the optional passphrase on ([newPassphrase] != null) or off; the key itself never changes. */
-    fun setPassphrase(context: Context, drive: DriveClient, email: String, current: PassphraseProvider?, newPassphrase: CharArray?) {
-        val key = accountKey(context, drive, email, current)
-        val env = if (newPassphrase == null) KeyEnvelope.plain(key) else KeyEnvelope.withPassphrase(key, newPassphrase)
-        val file = drive.list(KeyEnvelope.FILE_NAME).minByOrNull { it.createdTime }
-        if (file == null) drive.uploadBytes(env.toJson().toByteArray(), KeyEnvelope.FILE_NAME)
-        else drive.updateBytes(file.id, env.toJson().toByteArray())
-    }
+    /** Whether the account's key file asks for a recovery code on a phone without the keys (info for the screen). */
+    fun keyProtection(drive: DriveClient): SecureEnvelope? =
+        drive.list(SecureEnvelope.FILE_NAME).minByOrNull { it.createdTime }?.let { SecureEnvelope.parse(String(drive.downloadBytes(it.id))) }
 
     // ---- backup ----
 
@@ -226,6 +308,8 @@ object BackupService {
     private fun fileName(at: Long) =
         BACKUP_PREFIX + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date(at)) + EXT
 
+    private fun driveName() = DRIVE_PREFIX + BackupCrypto.randomBytes(12).joinToString("") { "%02x".format(it) } + ".bin"
+
     data class BackupResult(val manifest: BackupManifest?, val skippedEmpty: Boolean = false)
 
     /** Backs up to the user's Drive appDataFolder. Automatic backups with no copies are skipped. */
@@ -237,21 +321,22 @@ object BackupService {
         stopClones: Boolean,
         passphrase: PassphraseProvider?,
         progress: ProgressListener = NO_PROGRESS,
+        ui: RecoveryUi? = null,
     ): BackupResult {
         val clones = listClones(context)
         if (kind == BackupManifest.KIND_AUTO && !BackupPlanner.shouldRunAuto(clones.size)) return BackupResult(null, true)
         if (clones.isEmpty()) throw UserMessage(Msg.NOTHING_TO_BACK_UP)
-        val key = accountKey(context, drive, email, passphrase)
+        val ring = accountKeyring(context, drive, email, ui, passphrase)
         val dir = tempDir(context)
         val tmp = File(dir, "upload-${System.currentTimeMillis()}$EXT")
         try {
             val estimate = clones.sumOf { c -> parts(c.packageName, c.slot).values.sumOf { du(it) } }
             ensureSpace(dir, estimate)
             val manifest = FileOutputStream(tmp).use {
-                writeBackup(context, it, BackupCrypto.KeySpec.Account(key), kind, clones, stopClones, progress)
+                writeBackup(context, it, BackupCrypto.KeySpec.Ring(ring), kind, clones, stopClones, progress)
             }
             val size = tmp.length()
-            drive.upload(tmp, fileName(manifest.createdAt), manifest.summary().toProperties()) { done, _ ->
+            drive.upload(tmp, driveName(), manifest.summary().toPrivateProperties()) { done, _ ->
                 progress.onProgress(Stage.UPLOADING, done, size)
             }
             BackupPrefs.recordBackup(context, manifest.createdAt)
@@ -276,7 +361,7 @@ object BackupService {
     }
 
     fun remoteBackups(drive: DriveClient): List<BackupPlanner.Remote> =
-        drive.list(BACKUP_PREFIX).mapNotNull { f ->
+        (drive.list(DRIVE_PREFIX) + drive.list(BACKUP_PREFIX)).distinctBy { it.id }.mapNotNull { f ->
             BackupSummary.fromProperties(f.appProperties)?.let { BackupPlanner.Remote(f.id, it) }
         }.sortedByDescending { it.summary.createdAt }
 
@@ -297,14 +382,15 @@ object BackupService {
         sizeHint: Long,
         passphrase: PassphraseProvider?,
         progress: ProgressListener = NO_PROGRESS,
+        ui: RecoveryUi? = null,
     ): Opened {
-        val key = accountKey(context, drive, email, passphrase)
+        val ring = accountKeyring(context, drive, email, ui, passphrase)
         val dir = tempDir(context)
         ensureSpace(dir, sizeHint)
         val tmp = File(dir, "download-${System.currentTimeMillis()}$EXT")
         try {
             FileOutputStream(tmp).use { out -> drive.download(fileId, out) { progress.onProgress(Stage.DOWNLOADING, it, sizeHint) } }
-            return open(tmp, temp = true) { BackupCrypto.KeySpec.Account(key) }
+            return open(tmp, temp = true) { BackupCrypto.KeySpec.Ring(ring) }
         } catch (t: Throwable) {
             tmp.delete()
             throw t
@@ -547,6 +633,11 @@ object Msg {
     const val NEWER_FORMAT = "این پشتیبان با نسخه‌ی جدیدتر همزاد ساخته شده؛ اول برنامه را به‌روز کنید."
     const val WRONG_KEY = "این پشتیبان با حساب یا رمز دیگری ساخته شده و باز نشد."
     const val DAMAGED = "فایل پشتیبان خراب یا ناقص است."
+    const val NEEDS_SETUP = "پشتیبان خودکار منتظر شماست: یک بار «پشتیبان‌گیری کامل» را بزنید تا کلید امن پشتیبان‌ها ساخته شود."
+    const val NEEDS_CODE = "برای باز کردن پشتیبان‌های این حساب روی این گوشی، کد بازیابی لازم است."
+    const val CODE_WRONG = "کد بازیابی درست نبود. کد ۲۴ نویسه‌ای را همان‌طور که ذخیره کرده‌اید وارد کنید."
+    const val CODE_NOT_SAVED = "بدون ذخیره‌ی کد بازیابی، پشتیبان ساخته نشد. دوباره امتحان کنید و کد را جایی امن نگه دارید."
+    const val KEYS_NOT_ON_PHONE = "کلید پشتیبان‌های این حساب روی این گوشی نیست. اگر گوشی را با «بازگردانی گوگل» راه نینداخته‌اید و کد بازیابی هم نساخته‌اید، این پشتیبان‌ها باز نمی‌شوند."
     const val UNDO_APP_MISSING = "برنامه‌ی این نسخه روی گوشی نصب نیست؛ اول آن را از فروشگاه نصب کنید."
     const val UNDO_NO_EXTERNAL = "حافظه‌ی Android/data همزاد در دسترس نیست؛ برگرداندن انجام نشد و چیزی جابه‌جا نشد."
     const val UNDO_INSTALL_FAILED = "ساخت دوباره‌ی نسخه انجام نشد"

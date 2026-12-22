@@ -73,13 +73,17 @@ class UndoRestoreSmokeActivity : Activity() {
         writeAll(pkg, slot, "BACKUP")
         val clone = BackupService.listClones(applicationContext).first { it.packageName == pkg && it.slot == slot }
         val file = File(cacheDir, "ursmoke${BackupService.EXT}")
-        val spec = BackupCrypto.KeySpec.Passphrase("smoke".toCharArray())
+        // 0.2.9 final: a local file with its own recovery code (Argon2id, 64 MiB) on the device
+        val code = com.velora.multiclone.core.backup.RecoveryCode.generate()
+        val t0 = System.currentTimeMillis()
+        val spec = BackupCrypto.KeySpec.Recovery(code.toCharArray())
         FileOutputStream(file).use {
             BackupService.writeBackup(applicationContext, it, spec, BackupManifest.KIND_MANUAL, listOf(clone), stopClones = true)
         }
         writeAll(pkg, slot, "ORIGINAL")
 
-        val opened = BackupService.open(file, temp = true) { BackupCrypto.KeySpec.Passphrase("smoke".toCharArray()) }
+        Log.i(TAG, "URSMOKE ARGON2 backup with recovery code ok ms=${System.currentTimeMillis() - t0}")
+        val opened = BackupService.open(file, temp = true) { BackupCrypto.KeySpec.Recovery(code.lowercase().toCharArray()) }
         val (plan, existing) = BackupService.plan(applicationContext, opened)
         val steps = BackupPlanner.steps(plan, existing, BackupPlanner.ConflictChoice.REPLACE)
         val res = try { BackupService.restore(applicationContext, opened, steps, emptyList()) } finally { opened.discard() }
