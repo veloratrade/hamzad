@@ -1,7 +1,6 @@
 package top.niunaijun.blackbox.fake.service;
 
 import android.os.IBinder;
-import android.os.ServiceSpecificException;
 
 import java.io.File;
 import java.lang.reflect.Array;
@@ -116,10 +115,14 @@ public class IKeystoreServiceProxy extends BinderInvocationStub {
         try {
             Object r = dispatch(ns, method, args);
             if (r != NOT_HANDLED) return r;
-        } catch (ServiceSpecificException | SecurityException | android.os.RemoteException e) {
+        } catch (SecurityException | android.os.RemoteException e) {
             throw e;
-        } catch (ReflectiveOperationException | ClassCastException | NullPointerException | LinkageError e) {
+        } catch (ReflectiveOperationException | LinkageError e) {
             // A framework member missing on this Android: the call goes through unchanged.
+            Slog.w(TAG, method.getName() + " not mapped: " + e);
+        } catch (RuntimeException e) {
+            // ServiceSpecificException (keystore's own error) and anything else unexpected go to the app.
+            if (isServiceSpecific(e) || !(e instanceof ClassCastException || e instanceof NullPointerException)) throw e;
             Slog.w(TAG, method.getName() + " not mapped: " + e);
         }
         return super.invoke(proxy, method, args);
@@ -180,8 +183,8 @@ public class IKeystoreServiceProxy extends BinderInvocationStub {
         String alias = alias(kd);
         try {
             return call(method, base, new Object[]{withAlias(kd, ns.toReal(alias))});
-        } catch (ServiceSpecificException e) {
-            if (e.errorCode != KeystoreNamespace.KEY_NOT_FOUND || !ns.mayUseLegacy(alias, hidden())) throw e;
+        } catch (RuntimeException e) {
+            if (!isKeyNotFound(e) || !ns.mayUseLegacy(alias, hidden())) throw e;
             return call(method, base, new Object[]{kd}); // a key made before 0.2.9
         }
     }
@@ -193,13 +196,13 @@ public class IKeystoreServiceProxy extends BinderInvocationStub {
             return;
         }
         String alias = alias(kd);
-        ServiceSpecificException notFound = null;
+        RuntimeException notFound = null;
         boolean deleted = false;
         try {
             call(method, base, new Object[]{withAlias(kd, ns.toReal(alias))});
             deleted = true;
-        } catch (ServiceSpecificException e) {
-            if (e.errorCode != KeystoreNamespace.KEY_NOT_FOUND) throw e;
+        } catch (RuntimeException e) {
+            if (!isKeyNotFound(e)) throw e;
             notFound = e;
         }
         if (ns.mayUseLegacy(alias, hidden()) && exists(base, kd)) {
@@ -228,8 +231,8 @@ public class IKeystoreServiceProxy extends BinderInvocationStub {
         try {
             call(get, base, new Object[]{kd});
             return true;
-        } catch (ServiceSpecificException e) {
-            if (e.errorCode == KeystoreNamespace.KEY_NOT_FOUND) return false;
+        } catch (RuntimeException e) {
+            if (isKeyNotFound(e)) return false;
             throw e;
         }
     }
@@ -363,6 +366,27 @@ public class IKeystoreServiceProxy extends BinderInvocationStub {
             if (m.getName().equals(name)) return m;
         }
         return null;
+    }
+
+    // android.os.ServiceSpecificException is @hide/@SystemApi: it is not in the SDK's android.jar
+    // (compileSdk 36), so it is matched by class name and its public errorCode read by reflection.
+    private static final String SERVICE_SPECIFIC = "android.os.ServiceSpecificException";
+
+    static boolean isServiceSpecific(Throwable t) {
+        for (Class<?> c = t.getClass(); c != null; c = c.getSuperclass()) {
+            if (SERVICE_SPECIFIC.equals(c.getName())) return true;
+        }
+        return false;
+    }
+
+    /** True only for keystore's KEY_NOT_FOUND; an unreadable code counts as another error (rethrown). */
+    static boolean isKeyNotFound(Throwable t) {
+        if (!isServiceSpecific(t)) return false;
+        try {
+            return t.getClass().getField("errorCode").getInt(t) == KeystoreNamespace.KEY_NOT_FOUND;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return false;
+        }
     }
 
     /** Calls the real binder and throws what it threw (ServiceSpecificException, RemoteException). */
