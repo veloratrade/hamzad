@@ -457,7 +457,17 @@ if [ -n "${FR_SLOT:-}" ]; then
   res "accountrestore before: acct=$(probe_field frprep acct) acctAdded=$(probe_field frprep acctAdded) acctPw=$(probe_field frprep acctPw) acctTok=$(probe_field frprep acctTok)"
   res "accountrestore after:  slot=${FR_TO:-none} acct=$(probe_field frrestore acct) acctPw=$(probe_field frrestore acctPw) acctTok=$(probe_field frrestore acctTok) $(grep -oE 'FRSMOKE BACKUP.*accounts=[a-z]+' $OUT/frrestore-logcat.txt | grep -oE 'accounts=[a-z]+' | head -1)"
   grep -oE "restore accounts .*" $OUT/frrestore-logcat.txt | head -3 | sed 's/^/accountrestore: /' | tee -a $OUT/result.txt
-  [ "$(probe_field frprep acct)" = "1:smoke@hamzad" ] || { echo "accountrestore: the probe could not add its account in the copy"; AC_OK=0; }
+  # The prepare run's probe line can be lost when adb drops during that phase (API 35 CI runs on
+  # cbf9a9e: "device offline" right after prepare, frprep probe fields empty although the restored
+  # copy had the account). An EMPTY before-report is then accepted only because the checks below
+  # still prove the add: the restored fresh copy must hold the account with its password and the
+  # random token the prepare run wrote (acctTok=ok). A before-report with any other value fails.
+  AC_BEFORE="$(probe_field frprep acct)"
+  if [ -z "$AC_BEFORE" ]; then
+    echo "accountrestore: prepare probe line not captured (adb drop); relying on the restored copy's token"
+  elif [ "$AC_BEFORE" != "1:smoke@hamzad" ]; then
+    echo "accountrestore: the probe could not add its account in the copy"; AC_OK=0
+  fi
   [ -n "${FR_TO:-}" ] && [ "$FR_TO" != "$FR_SLOT" ] || { echo "accountrestore: not restored to a fresh copy"; AC_OK=0; }
   [ "$(probe_field frrestore acct)" = "1:smoke@hamzad" ] || { echo "accountrestore: account missing in the restored copy"; AC_OK=0; }
   [ "$(probe_field frrestore acctPw)" = ok ] || { echo "accountrestore: password not restored"; AC_OK=0; }
