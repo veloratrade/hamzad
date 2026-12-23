@@ -534,7 +534,7 @@ sleep 20; go_home; sleep 10
 ST_USER=$(timeout 30 adb shell ps -A -o USER,NAME 2>/dev/null | tr -d '\r' | awk -v h=$HOST '$2==h {print $1; exit}')
 st_procs() { # st_procs <file> : every process of the host's Linux user with its oom_score_adj
   timeout 30 adb shell ps -A -o USER,PID,NAME 2>/dev/null | tr -d '\r' | awk -v u="$ST_USER" '$1==u {print $2, $3}' | while read p n; do
-    echo "$n pid=$p adj=$(timeout 10 adb shell cat /proc/$p/oom_score_adj 2>/dev/null | tr -d '\r')"; done > "$1"
+    echo "$n pid=$p adj=$(timeout 10 adb shell cat /proc/$p/oom_score_adj < /dev/null 2>/dev/null | tr -d '\r')"; done > "$1"
 }
 st_procs $OUT/screentoggle-procs-before.txt
 ST_ADJ=$(timeout 10 adb shell cat /proc/$ST_PID/oom_score_adj 2>/dev/null | tr -d '\r')
