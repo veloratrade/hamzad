@@ -46,6 +46,11 @@ object StabilityPrompt {
             return
         }
         prefs.edit().putBoolean(KEY, true).apply()
+        ask(activity, clone, launch)
+    }
+
+    /** The one-time question itself (also opened by the debug UI gallery for screenshots). */
+    fun ask(activity: Activity, clone: Clone, launch: () -> Unit) {
         var answered = false
         AlertDialog.Builder(activity)
             .setTitle(R.string.stability_title)

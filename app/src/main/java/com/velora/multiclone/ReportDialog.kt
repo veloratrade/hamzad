@@ -8,6 +8,7 @@ import android.content.Intent
 import android.os.Build
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
+import com.velora.multiclone.core.CopyProcesses
 import com.velora.multiclone.core.ErrorReport
 import java.util.concurrent.TimeUnit
 
@@ -37,8 +38,18 @@ object ReportDialog {
         // 0.2.15 «علت‌های توقف» (Android's exit history) and «لاگ لحظه‌ی توقف موتور».
         val exits = runCatching { ExitHistory.reportText(context) }.getOrElse { "خوانده نشد: ${it.message}" }
         val death = EngineRestore.lastDeathLog(context) ?: ""
+        // 0.2.17: copy processes now (how many, how many Android ranks as cached, app in each)
+        val processes = runCatching { copyProcesses(context) }.getOrElse { "خوانده نشد: ${it.message}" }
+        val native = ExitHistory.lastNativeCrash(context)
         return ErrorReport.build(header, MultiCloneApp.initErrorText, CrashLog.read(), logcat,
-            exits = exits, engineDeathLog = death)
+            exits = exits, engineDeathLog = death, processes = processes, nativeCrash = native)
+    }
+
+    private fun copyProcesses(context: Context): String {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        val running = am.runningAppProcesses.orEmpty().map { CopyProcesses.Running(it.processName, it.pid, it.importance) }
+        val map = runCatching { EngineRestore.procsFile(context).takeIf { it.exists() }?.readLines() }.getOrNull().orEmpty()
+        return CopyProcesses.reportLines(context.packageName, running, map)
     }
 
     /** Shows [message] (Persian) with «گزارش خطا» copy/share buttons. */

@@ -35,6 +35,8 @@ object ErrorReport {
         maxChars: Int = MAX_CHARS,
         exits: String? = null,
         engineDeathLog: String? = null,
+        processes: String? = null,
+        nativeCrash: String? = null,
     ): String {
         val head = StringBuilder()
         head.append("گزارش خطای همزاد\n")
@@ -45,6 +47,16 @@ object ErrorReport {
         if (exits != null) {
             head.append("\n== علت‌های توقف ==\n")
             head.append(newest(exits.trim(), MAX_EXITS_CHARS).ifEmpty { "(اندروید توقفی ثبت نکرده)" }).append('\n')
+        }
+        // 0.2.17: copy processes running now (count, cached ones, app in each) and the digest of
+        // the newest native crash of a copy
+        if (processes != null) {
+            head.append("\n== پردازش‌های نسخه‌ها ==\n")
+            head.append(newest(processes.trim(), MAX_EXITS_CHARS).ifEmpty { "(هیچ)" }).append('\n')
+        }
+        if (nativeCrash != null) {
+            head.append("\n== آخرین کرش بومی ==\n")
+            head.append(newest(nativeCrash.trim(), MAX_EXITS_CHARS).ifEmpty { "(کرش بومی ثبت نشده)" }).append('\n')
         }
         if (engineDeathLog != null) {
             head.append("\n== لاگ لحظه‌ی توقف موتور ==\n")

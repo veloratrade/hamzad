@@ -36,6 +36,11 @@
             android:name=".CopiesSmokeActivity"
             android:exported="true"
             android:theme="@style/Theme.MultiClone.Transparent" />
+        <!-- Debug builds only (0.2.17+): one dialog / menu / screen for the UI screenshots. -->
+        <activity
+            android:name=".UiGallerySmokeActivity"
+            android:exported="true"
+            android:theme="@style/Theme.Hamzad" />
         <!-- Debug builds only (0.2.5+): real-app side of the share test from a copy. -->
         <activity
             android:name=".ShareSinkActivity"

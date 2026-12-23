@@ -6,7 +6,9 @@ import android.content.Context
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
+import com.velora.multiclone.core.CopyProcesses
 import com.velora.multiclone.core.EngineRecovery
+import com.velora.multiclone.core.NativeCrash
 import com.velora.multiclone.core.ErrorReport
 import com.velora.multiclone.core.GmsPolicy
 import java.io.File
@@ -98,20 +100,40 @@ object EngineRestore {
         CrashLog.note("موتور همزاد پس از توقف ($why) دوباره راه افتاد؛ نسخه‌ها: ${done.joinToString(", ")}")
     }
 
-    /** Rewrites running.txt and the provider connections from the engine's live processes. */
+    /** Rewrites running.txt, procs.txt and the provider connections from the engine's live processes. */
     private fun sync() {
         val context = ctx ?: return
         runCatching {
-            val live = BProcessManagerService.get().liveRecords()
-                .filter { it.processName == it.getPackageName() && !isGoogle(it.getPackageName()) }
+            val all = BProcessManagerService.get().liveRecords()
+            val live = all.filter { it.processName == it.getPackageName() && !isGoogle(it.getPackageName()) }
             val running = live.map { EngineRecovery.Running(it.userId, it.getPackageName()) }
             val f = runningFile(context)
             f.parentFile?.mkdirs()
             val tmp = File(f.parentFile, "running.tmp")
             tmp.writeText(EngineRecovery.encode(running, System.currentTimeMillis()))
             tmp.renameTo(f)
-            pinOnly(live)
+            writeProcs(context, all)
+            // 0.2.17: every process of a copy the user runs (also its ":push"-like extra
+            // processes), not only its main one; Google Play services copies stay unpinned so
+            // Android may cache and freeze them (battery).
+            pinOnly(all.filter { it.pid > 0 && !isGoogle(it.getPackageName()) })
         }.onFailure { Log.w(TAG, "sync failed: $it") }
+    }
+
+    fun procsFile(context: Context) = File(context.applicationInfo.dataDir, "files/engine/procs.txt")
+
+    /** 0.2.17: which app runs in which ":pN" pid, so «گزارش خطا» can name the copy that stopped. */
+    private fun writeProcs(context: Context, all: List<ProcessRecord>) {
+        val f = procsFile(context)
+        val old = runCatching { if (f.exists()) f.readLines() else emptyList() }.getOrDefault(emptyList())
+        val new = all.filter { it.pid > 0 }.map {
+            CopyProcesses.Entry(it.pid, "p${it.bpid}", it.userId, it.getPackageName(), it.processName ?: it.getPackageName())
+        }
+        val merged = CopyProcesses.merge(old, new)
+        if (merged == old) return
+        val tmp = File(f.parentFile, "procs.tmp")
+        tmp.writeText(merged.joinToString("\n", postfix = "\n"))
+        tmp.renameTo(f)
     }
 
     private fun pinOnly(live: List<ProcessRecord>) {
@@ -185,15 +207,51 @@ object ExitHistory {
         val old = runCatching { if (f.exists()) f.readLines() else emptyList() }.getOrDefault(emptyList())
         if (Build.VERSION.SDK_INT < 30) return old
         val fmt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", java.util.Locale.US)
-        val new = fetch(context).sortedBy { it.timestamp }.map {
-            val summary = runCatching { it.processStateSummary?.let { b -> String(b, Charsets.UTF_8) } }.getOrNull()
+        val procs = runCatching { EngineRestore.procsFile(context).takeIf { it.exists() }?.readLines() }.getOrNull().orEmpty()
+        val infos = fetch(context).sortedBy { it.timestamp }
+        val new = infos.map {
+            val summary = runCatching { NativeCrash.readableSummary(it.processStateSummary) }.getOrNull()
+            val app = if (it.processName.startsWith(context.packageName + ":p")) CopyProcesses.appFor(it.pid, procs)?.label else null
             EngineRecovery.exitLine(fmt.format(java.util.Date(it.timestamp)), it.processName, it.pid, it.reason,
-                it.status, it.description, it.importance, summary)
+                it.status, it.description, it.importance, summary, app)
         }
+        runCatching { saveNativeCrashes(context, infos, procs) }
         val merged = EngineRecovery.mergeExitLines(old, new)
         runCatching { f.parentFile?.mkdirs(); f.writeText(merged.joinToString("\n", postfix = "\n")) }
         return merged
     }
+
+    private fun logsDir(context: Context) = File(context.applicationInfo.dataDir, "files/logs")
+
+    /**
+     * 0.2.17: Android keeps the tombstone of a natively crashed process of this app; its digest
+     * (signal, abort message, libraries on the stack) is saved once per crash (newest 3 kept).
+     */
+    private fun saveNativeCrashes(context: Context, infos: List<android.app.ApplicationExitInfo>, procs: List<String>) {
+        if (Build.VERSION.SDK_INT < 30) return
+        val dir = logsDir(context)
+        dir.mkdirs()
+        val fmt = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US)
+        val shown = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", java.util.Locale.US)
+        for (it in infos.filter { e -> e.reason == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE }.takeLast(3)) {
+            val name = "native-${fmt.format(java.util.Date(it.timestamp))}-${it.pid}.txt"
+            val out = File(dir, name)
+            if (out.exists()) continue
+            val bytes = runCatching { it.traceInputStream?.use { s -> s.readBytes() } }.getOrNull() ?: continue
+            val app = CopyProcesses.appFor(it.pid, procs)?.label ?: "?"
+            val lines = NativeCrash.digest(bytes)
+            out.writeText("${shown.format(java.util.Date(it.timestamp))}  ${it.processName}  pid=${it.pid}  app=$app  tombstone=${bytes.size} B\n" +
+                lines.joinToString("\n") + "\n")
+            Log.w("MultiCloneRestore", "native crash digest saved: $name (${lines.size} lines)")
+        }
+        NativeCrash.filesToDelete(dir.list()?.toList().orEmpty()).forEach { File(dir, it).delete() }
+    }
+
+    /** The newest saved native-crash digest, or "" when none. */
+    fun lastNativeCrash(context: Context): String = runCatching {
+        logsDir(context).listFiles()?.filter { it.name.startsWith("native-") && it.name.endsWith(".txt") }
+            ?.maxByOrNull { it.name }?.readText()
+    }.getOrNull().orEmpty()
 
     /** Text for the report section (newest first). */
     fun reportText(context: Context): String = save(context).asReversed().joinToString("\n")

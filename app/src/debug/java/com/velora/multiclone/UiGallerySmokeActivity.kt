@@ -1,0 +1,59 @@
+package com.velora.multiclone
+
+import android.content.Intent
+import android.os.Bundle
+import android.util.Log
+import android.view.Gravity
+import android.view.View
+import android.widget.FrameLayout
+import androidx.appcompat.app.AppCompatActivity
+import com.velora.multiclone.core.Clone
+
+/**
+ * Debug builds only (0.2.17): opens one dialog / menu / screen of the app for the UI screenshots
+ * (owner request: every place in the old look restyled; before/after shots).
+ * `am start -n com.velora.multiclone/.UiGallerySmokeActivity --es show <name>` with <name> one of
+ * error, report, stability, delete, rename, color, missing, popup, backup. Shows it with the real
+ * code path (nothing is confirmed: the smoke only takes a screenshot and presses BACK) and logs
+ * "UI_SHOWN <name>" (tag MCSMOKE). Theme.Hamzad, like the main screen the dialogs open from.
+ */
+class UiGallerySmokeActivity : AppCompatActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val root = FrameLayout(this)
+        val anchor = View(this)
+        root.addView(anchor, FrameLayout.LayoutParams(1, 1, Gravity.TOP or Gravity.END).apply { topMargin = 120 })
+        setContentView(root)
+        val show = intent.getStringExtra("show") ?: "error"
+        root.post { open(show, anchor) }
+    }
+
+    private fun open(show: String, anchor: View) {
+        when (show) {
+            "error" -> ReportDialog.showError(this, getString(R.string.engine_init_title), getString(R.string.launch_failed))
+            "report" -> ReportDialog.open(this)
+            "popup" -> SettingsMenu.show(this, anchor)
+            "backup" -> { startActivity(Intent(this, com.velora.multiclone.backup.BackupActivity::class.java)); finish() }
+            else -> {
+                val app = application
+                Engine.run({ Engine.listClones(app).firstOrNull() }) { r ->
+                    val c: Clone? = r.getOrNull()
+                    if (c == null || isDestroyed) { Log.i(TAG, "UI_NOCLONE $show"); return@run }
+                    when (show) {
+                        "stability" -> StabilityPrompt.ask(this, c) {}
+                        "delete" -> CloneActions.confirmDelete(this, c) {}
+                        "rename" -> CloneActions.rename(this, c) {}
+                        "color" -> CloneActions.pickColor(this, c) {}
+                        "missing" -> MissingApps.offer(this, c)
+                        else -> { Log.i(TAG, "UI_UNKNOWN $show"); return@run }
+                    }
+                    Log.i(TAG, "UI_SHOWN $show")
+                }
+                return
+            }
+        }
+        Log.i(TAG, "UI_SHOWN $show")
+    }
+
+    private companion object { const val TAG = "MCSMOKE" }
+}
