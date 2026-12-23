@@ -155,6 +155,7 @@ jobs:
               rm -f app/src/debug/java/com/velora/multiclone/UndoRestoreSmokeActivity.kt
               rm -f app/src/debug/java/com/velora/multiclone/ReportSmokeActivity.kt
               rm -f app/src/debug/java/com/velora/multiclone/CopiesSmokeActivity.kt
+              rm -f app/src/debug/java/com/velora/multiclone/UiGallerySmokeActivity.kt
               printf '%s\n' '<?xml version="1.0" encoding="utf-8"?>' \
                 '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application>' \
                 '<activity android:name=".SmokeActivity" android:exported="true" android:theme="@style/Theme.MultiClone.Transparent" />' \

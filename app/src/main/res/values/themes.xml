@@ -19,12 +19,22 @@
         <item name="textAppearanceLabelLarge">@style/TextAppearance.Hamzad.LabelLarge</item>
         <item name="textAppearanceLabelMedium">@style/TextAppearance.Hamzad.LabelMedium</item>
         <item name="textAppearanceLabelSmall">@style/TextAppearance.Hamzad.LabelSmall</item>
-    </style>
+        <!-- 0.2.17: dialogs, the popup menu and cards in the black-and-gold look -->
+        <item name="alertDialogTheme">@style/HzDialog</item>
+        <item name="android:alertDialogTheme">@style/HzDialog</item>
+        <item name="materialAlertDialogTheme">@style/HzDialog</item>
+        <item name="android:popupMenuStyle">@style/HzPopupMenu</item>
+        <item name="popupMenuStyle">@style/HzPopupMenu</item>
+        <item name="android:textAppearanceLargePopupMenu">@style/HzPopupMenuText</item>
+        <item name="android:textAppearanceSmallPopupMenu">@style/HzPopupMenuText</item>
+        <item name="textAppearanceLargePopupMenu">@style/HzPopupMenuText</item>
+        <item name="textAppearanceSmallPopupMenu">@style/HzPopupMenuText</item>
+        </style>
 
     <style name="Theme.MultiClone" parent="Base.Theme.MultiClone">
         <item name="colorPrimary">#5B4BDB</item>
         <item name="colorSecondary">#00A88E</item>
-    </style>
+</style>
 
     <style name="Theme.MultiClone.Transparent" parent="Theme.MultiClone">
         <item name="android:windowIsTranslucent">true</item>
@@ -62,6 +72,16 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@color/hz_home_bg</item>
         <item name="android:windowLightStatusBar">false</item>
+        <!-- 0.2.17: dialogs, the popup menu and cards in the black-and-gold look -->
+        <item name="alertDialogTheme">@style/HzDialog</item>
+        <item name="android:alertDialogTheme">@style/HzDialog</item>
+        <item name="materialAlertDialogTheme">@style/HzDialog</item>
+        <item name="android:popupMenuStyle">@style/HzPopupMenu</item>
+        <item name="popupMenuStyle">@style/HzPopupMenu</item>
+        <item name="android:textAppearanceLargePopupMenu">@style/HzPopupMenuText</item>
+        <item name="android:textAppearanceSmallPopupMenu">@style/HzPopupMenuText</item>
+        <item name="textAppearanceLargePopupMenu">@style/HzPopupMenuText</item>
+        <item name="textAppearanceSmallPopupMenu">@style/HzPopupMenuText</item>
     </style>
 
     <style name="Theme.Hamzad.Detail">
@@ -249,6 +269,19 @@
         <item name="android:statusBarColor">@android:color/black</item>
         <item name="android:navigationBarColor">@android:color/black</item>
         <item name="actionBarStyle">@style/HzActionBar</item>
+        <item name="colorControlNormal">@color/hz_gold</item>
+        <item name="materialCardViewElevatedStyle">@style/HzCard</item>
+        <item name="materialCardViewStyle">@style/HzCard</item>
+        <!-- 0.2.17: dialogs, the popup menu and cards in the black-and-gold look -->
+        <item name="alertDialogTheme">@style/HzDialog</item>
+        <item name="android:alertDialogTheme">@style/HzDialog</item>
+        <item name="materialAlertDialogTheme">@style/HzDialog</item>
+        <item name="android:popupMenuStyle">@style/HzPopupMenu</item>
+        <item name="popupMenuStyle">@style/HzPopupMenu</item>
+        <item name="android:textAppearanceLargePopupMenu">@style/HzPopupMenuText</item>
+        <item name="android:textAppearanceSmallPopupMenu">@style/HzPopupMenuText</item>
+        <item name="textAppearanceLargePopupMenu">@style/HzPopupMenuText</item>
+        <item name="textAppearanceSmallPopupMenu">@style/HzPopupMenuText</item>
     </style>
     <style name="HzActionBar" parent="Widget.Material3.ActionBar.Solid">
         <item name="background">@android:color/black</item>
@@ -414,6 +447,74 @@
         <item name="iconTint">@color/hz_danger</item>
         <item name="rippleColor">#33E5484D</item>
     </style>
+    <!-- 0.2.17 restyle: dialog (AlertDialog everywhere), popup menu, cards of «پشتیبان‌گیری» -->
+    <style name="HzDialog" parent="ThemeOverlay.Material3.Dialog.Alert">
+        <item name="fontFamily">@font/vazirmatn</item>
+        <item name="android:fontFamily">@font/vazirmatn</item>
+        <item name="android:windowBackground">@drawable/hz_dialog_bg</item>
+        <item name="android:backgroundDimAmount">0.7</item>
+        <item name="colorPrimary">@color/hz_gold</item>
+        <item name="colorOnPrimary">@color/hz_on_gold</item>
+        <item name="colorSecondary">@color/hz_gold</item>
+        <item name="colorAccent">@color/hz_gold</item>
+        <item name="colorSurface">#FF14110C</item>
+        <item name="colorOnSurface">@color/hz_text</item>
+        <item name="colorOnSurfaceVariant">@color/hz_text_secondary</item>
+        <item name="colorControlActivated">@color/hz_gold</item>
+        <item name="colorControlHighlight">#33D9B566</item>
+        <item name="android:textColorPrimary">@color/hz_text</item>
+        <item name="android:textColorSecondary">@color/hz_text_dim</item>
+        <item name="android:windowTitleStyle">@style/HzDialogTitle</item>
+        <item name="materialAlertDialogTitleTextStyle">@style/HzDialogTitle</item>
+        <item name="buttonBarPositiveButtonStyle">@style/HzDialogButton</item>
+        <item name="buttonBarNegativeButtonStyle">@style/HzDialogButton.Dim</item>
+        <item name="buttonBarNeutralButtonStyle">@style/HzDialogButton.Dim</item>
+        <item name="textInputStyle">@style/HzDialogInput</item>
+        <item name="textInputOutlinedStyle">@style/HzDialogInput</item>
+    </style>
+    <style name="HzDialogTitle" parent="MaterialAlertDialog.Material3.Title.Text">
+        <item name="android:textColor">@color/hz_gold_light</item>
+        <item name="android:fontFamily">@font/vazirmatn_bold</item>
+        <item name="fontFamily">@font/vazirmatn_bold</item>
+        <item name="android:textSize">19sp</item>
+    </style>
+    <style name="HzDialogButton" parent="Widget.Material3.Button.TextButton.Dialog">
+        <item name="android:textColor">@color/hz_gold</item>
+        <item name="android:fontFamily">@font/vazirmatn_bold</item>
+        <item name="fontFamily">@font/vazirmatn_bold</item>
+        <item name="rippleColor">#33D9B566</item>
+    </style>
+    <style name="HzDialogButton.Dim">
+        <item name="android:textColor">@color/hz_gold_light</item>
+        <item name="android:fontFamily">@font/vazirmatn_medium</item>
+        <item name="fontFamily">@font/vazirmatn_medium</item>
+    </style>
+    <style name="HzDialogInput" parent="Widget.Material3.TextInputLayout.OutlinedBox">
+        <item name="boxStrokeColor">@color/hz_search_stroke</item>
+        <item name="hintTextColor">@color/hz_gold</item>
+        <item name="boxCornerRadiusTopStart">16dp</item>
+        <item name="boxCornerRadiusTopEnd">16dp</item>
+        <item name="boxCornerRadiusBottomStart">16dp</item>
+        <item name="boxCornerRadiusBottomEnd">16dp</item>
+    </style>
+    <style name="HzPopupMenu" parent="Widget.Material3.PopupMenu">
+        <item name="android:popupBackground">@drawable/hz_menu_bg</item>
+        <item name="android:popupElevation">8dp</item>
+    </style>
+    <style name="HzPopupMenuText" parent="TextAppearance.Material3.BodyLarge">
+        <item name="android:textColor">@color/hz_gold_light</item>
+        <item name="android:fontFamily">@font/vazirmatn_medium</item>
+        <item name="fontFamily">@font/vazirmatn_medium</item>
+        <item name="android:textSize">16sp</item>
+    </style>
+    <style name="HzCard" parent="Widget.Material3.CardView.Elevated">
+        <item name="cardBackgroundColor">#FF14110C</item>
+        <item name="cardElevation">0dp</item>
+        <item name="strokeColor">@color/hz_gold_hairline</item>
+        <item name="strokeWidth">1dp</item>
+        <item name="cardCornerRadius">20dp</item>
+    </style>
+
     <style name="HzRoundIcon12" parent="">
         <item name="cornerFamily">rounded</item>
         <item name="cornerSize">12dp</item>

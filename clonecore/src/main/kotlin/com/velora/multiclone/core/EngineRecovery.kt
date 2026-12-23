@@ -133,7 +133,7 @@ object EngineRecovery {
     /** One exit, one line: "time  process  pid  reason (code) [status]  description  summary". */
     fun exitLine(
         time: String, process: String, pid: Int, reason: Int, status: Int,
-        description: String?, importance: Int, summary: String?,
+        description: String?, importance: Int, summary: String?, app: String? = null,
     ): String = buildString {
         append(time).append("  ").append(process).append("  pid=").append(pid)
         append("  ").append(reasonPersian(reason)).append(" (").append(reason)
@@ -141,6 +141,8 @@ object EngineRecovery {
         append(")  importance=").append(importance)
         description?.trim()?.takeIf { it.isNotEmpty() }?.let { append("  «").append(it.replace('\n', ' ').take(200)).append('»') }
         summary?.trim()?.takeIf { it.isNotEmpty() }?.let { append("  summary=").append(it.take(100)) }
+        // 0.2.17: which copy ran in that process (from the engine's process list)
+        app?.trim()?.takeIf { it.isNotEmpty() }?.let { append("  app=").append(it) }
     }
 
     /** Keeps the saved stop history: old lines first, new ones appended once, newest [max] kept. */

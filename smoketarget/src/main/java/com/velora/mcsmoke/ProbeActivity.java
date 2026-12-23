@@ -73,6 +73,8 @@ public class ProbeActivity extends Activity {
             sb.append(" licensing=ERR");
         }
         Log.i(TAG, sb.toString());
+        // 0.2.17: screen on/off receiver (slow on request) for the screentoggle smoke phase
+        ScreenProbe.register(this);
         wakeGoogle();
         // 0.2.6 round 2: GoogleApi calls (AppSet, fused location) every 30 s while alive.
         GmsApiProbe.start(this);

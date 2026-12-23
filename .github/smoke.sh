@@ -13,6 +13,9 @@
 #   enginerestore: (0.2.15) a copy runs, ":black" is killed: the new ":black" restores the copy
 #              headless, exactly one copy process, keep-alive foreground service on, report
 #              names the stop                                                          (gate)
+#   screentoggle: (0.2.17) a copy with a slow SCREEN_ON/OFF receiver + its Google Play services
+#              in the background, screen off/on 3x: no ANR, broadcasts answered early, copy alive
+#              and not ranked cached (oom_score_adj < 900)                                (gate)
 #   killfg   : main screen in front, ":black" killed, list asked right away              (gate)
 #   freeze   : ":black" frozen with `am freeze --sticky <pid>` (where the platform has it), list
 #              asked while frozen: must still list (recovery restarts :black)          (gate*)
@@ -358,6 +361,18 @@ for S in drawer copies stats cleanup settings security notifications about pick;
   [ -s $SHOTS/after-$S.png ] && NSHOT=$((NSHOT+1))
   timeout 20 adb shell input keyevent KEYCODE_BACK; sleep 2
 done
+# 0.2.17 (info): dialogs, the settings menu and «پشتیبان‌گیری» (owner: restyle of the old look)
+# as ui-<name>.png; nothing in them is confirmed (BACK closes each)
+for G in error report stability delete rename color missing popup backup; do
+  timeout 30 adb shell am start -n $HOST/.UiGallerySmokeActivity --es show $G >/dev/null 2>&1; sleep 7
+  # «گزارش خطا» reads logcat: Android 13+ first asks "Allow access to all device logs?" (system
+  # dialog, not Hamzad's); BACK declines it, then the report dialog itself is shown
+  [ $G = report ] && { shot $SHOTS/ui-report-system.png; timeout 20 adb shell input keyevent KEYCODE_BACK; sleep 6; }
+  shot $SHOTS/ui-$G.png
+  [ -s $SHOTS/ui-$G.png ] && NSHOT=$((NSHOT+1))
+  timeout 20 adb shell input keyevent KEYCODE_BACK; sleep 2
+  timeout 20 adb shell input keyevent KEYCODE_BACK; sleep 2
+done
 # 0.2.13 (info): the app picker scrolls — first visible app labels before / after a swipe
 timeout 30 adb shell am start -n $HOST/.ScreenSmokeActivity --es screen pick >/dev/null 2>&1; sleep 9
 ui_dump $SHOTS/pick-top-ui.xml; shot $SHOTS/pick-top.png
@@ -498,6 +513,60 @@ grep -qE "REPORT chars=.* deathLog=[1-9]" $OUT/enginerestore-report.txt || { ech
 timeout 20 adb shell input keyevent KEYCODE_BACK >/dev/null 2>&1; sleep 2
 go_home; sleep 3
 verdict enginerestore $OK
+
+# ---- screentoggle (0.2.17, gate): the 0.2.15 phone lost four copies at once to background ANRs
+# on SCREEN_OFF (Android sends SCREEN_ON/OFF ordered and waits for every receiver; a busy copy did
+# not answer in time; on Android 14+ Android sends them unordered with a result receiver and the
+# copy never reported them finished at all). The probe copy registers a SCREEN_ON/OFF receiver at run time (like Google
+# Play services' DeviceStateReceiver) and, for this phase only, blocks its main thread 12 s in it
+# (debug.mcsmoke.slowrcv). The screen is turned off and on 3 times with the copy (and its Google
+# Play services) running in the background. Gate: no ANR of any Hamzad process, the copy got the
+# broadcasts (as unordered: the copy answered Android first, "MultiCloneRcv ACK_EARLY"), the same
+# copy process is alive after, and Android does not rank it as cached (oom_score_adj < 900; the
+# engine holds a connection on it while «اجرای نسخه‌ها» runs).
+echo "======== phase screentoggle"
+adb logcat -c; timeout 20 adb logcat -b events -c >/dev/null 2>&1 || true
+timeout 20 adb shell setprop debug.mcsmoke.slowrcv 12000
+timeout 30 adb shell am start -n $HOST/.SmokeActivity --es pkg $PKG >/dev/null 2>&1
+for i in $(seq 1 36); do sleep 5; timeout 30 adb logcat -d -s MCSMOKE:I | grep -q "TARGET_STARTED" && break; done
+ST_PID=$(timeout 30 adb logcat -d -s MCSMOKE:I | grep "TARGET_STARTED" | tail -1 | grep -oE " pid=[0-9]+" | cut -d= -f2)
+sleep 20; go_home; sleep 10
+ST_USER=$(timeout 30 adb shell ps -A -o USER,NAME 2>/dev/null | tr -d '\r' | awk -v h=$HOST '$2==h {print $1; exit}')
+st_procs() { # st_procs <file> : every process of the host's Linux user with its oom_score_adj
+  timeout 30 adb shell ps -A -o USER,PID,NAME 2>/dev/null | tr -d '\r' | awk -v u="$ST_USER" '$1==u {print $2, $3}' | while read p n; do
+    echo "$n pid=$p adj=$(timeout 10 adb shell cat /proc/$p/oom_score_adj < /dev/null 2>/dev/null | tr -d '\r')"; done > "$1"
+}
+st_procs $OUT/screentoggle-procs-before.txt
+ST_ADJ=$(timeout 10 adb shell cat /proc/$ST_PID/oom_score_adj 2>/dev/null | tr -d '\r')
+for r in 1 2 3; do
+  timeout 20 adb shell input keyevent KEYCODE_SLEEP; sleep 25
+  timeout 20 adb shell input keyevent KEYCODE_WAKEUP; sleep 3
+  timeout 20 adb shell wm dismiss-keyguard >/dev/null 2>&1 || timeout 20 adb shell input keyevent 82 >/dev/null 2>&1; sleep 15
+done
+timeout 20 adb shell setprop debug.mcsmoke.slowrcv 0
+st_procs $OUT/screentoggle-procs-after.txt
+ST_ADJ2=$(timeout 10 adb shell cat /proc/$ST_PID/oom_score_adj 2>/dev/null | tr -d '\r')
+timeout 90 adb logcat -d -b main,system,crash -v threadtime > $OUT/screentoggle-logcat.txt
+timeout 60 adb logcat -d -b events -v threadtime > $OUT/screentoggle-events.txt 2>/dev/null || true
+timeout 60 adb shell dumpsys activity exit-info $HOST 2>/dev/null | tr -d '\r' > $OUT/screentoggle-exitinfo.txt || true
+echo "---- copy processes (process pid adj) before / after"; cat $OUT/screentoggle-procs-before.txt; echo "--"; cat $OUT/screentoggle-procs-after.txt
+grep -hE "MCSMOKE.*SCREEN_RCV|MultiCloneRcv" $OUT/screentoggle-logcat.txt | sed 's/^.*\(MCSMOKE\|InnerReceiverDelegate\)/\1/' | head -20
+ST_ANR=$(grep -hE "ANR in $HOST|am_anr.*$HOST" $OUT/screentoggle-logcat.txt $OUT/screentoggle-events.txt | grep -c . )
+ST_OFF=$(grep -c "SCREEN_RCV act=android.intent.action.SCREEN_OFF" $OUT/screentoggle-logcat.txt)
+ST_ACK=$(grep -c "MultiCloneRcv ACK_EARLY android.intent.action.SCREEN_OFF" $OUT/screentoggle-logcat.txt)
+ST_ORD=$(grep -c "SCREEN_RCV act=android.intent.action.SCREEN_OFF ordered=true" $OUT/screentoggle-logcat.txt)
+# copy processes carry the app's own process name; the host's own are $HOST and $HOST:black
+ST_N=$(awk -v h=$HOST '$1!=h && $1!=h":black"' $OUT/screentoggle-procs-after.txt | grep -c .)
+ST_C=$(awk -v h=$HOST '$1!=h && $1!=h":black" {split($3,a,"="); if (a[2]+0>=900) print}' $OUT/screentoggle-procs-after.txt | grep -c .)
+res "screentoggle (info) copy processes after=$ST_N cached(adj>=900)=$ST_C; probe copy pid=${ST_PID:-?} adj before=${ST_ADJ:-?} after=${ST_ADJ2:-?}; SCREEN_OFF received=$ST_OFF (ordered=$ST_ORD) acked early=$ST_ACK; ANR lines=$ST_ANR"
+OK=1
+[ "$ST_ANR" = 0 ] || { echo "screentoggle: ANR of a Hamzad process:"; grep -hE "ANR in $HOST|am_anr.*$HOST" $OUT/screentoggle-logcat.txt $OUT/screentoggle-events.txt | head -8; OK=0; }
+[ "$ST_OFF" -ge 2 ] || { echo "screentoggle: the copy got SCREEN_OFF $ST_OFF times (expected >= 2)"; OK=0; }
+[ "$ST_ACK" -ge 2 ] || { echo "screentoggle: SCREEN_OFF was not answered early ($ST_ACK)"; OK=0; }
+[ -n "$ST_PID" ] && alive "$ST_PID" || { echo "screentoggle: probe copy process ${ST_PID:-?} is gone"; OK=0; }
+[ -n "$ST_ADJ2" ] && [ "$ST_ADJ2" -lt 900 ] || { echo "screentoggle: probe copy is ranked cached (oom_score_adj=${ST_ADJ2:-?})"; OK=0; }
+go_home; sleep 3
+verdict screentoggle $OK
 
 # ---- killfg: kill the engine server while the main screen is in front, list right away
 echo "======== phase killfg"
