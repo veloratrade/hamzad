@@ -33,6 +33,8 @@
 #              served from the CI host (python http.server) through `adb reverse` (no internet).
 #              Each file must be in the phone's REAL /sdcard/Download with the expected size;
 #              one line per method: "io <method> PASS|FAIL path=..."                     (gate)
+#   copiesgrid: (0.2.16) 14 copies of the probe, «کلون‌های من»: every card laid out and reached by
+#              swiping to the end of the screen                                         (gate)
 #   clean    : uninstall, install the current host fresh, clone + launch                (gate)
 #   upgrade/fresh/clean also gate that the copy sees the image's Google Play services
 #   (com.google.android.gms, same signing certificate as for the probe run as a normal app).
@@ -703,6 +705,52 @@ for M in DownloadManager HttpURLConnection MediaStore.txt MediaStore.pdf MediaSt
   fi
 done
 verdict io $IO_OK
+
+# ---- copiesgrid (0.2.16, gate): «کلون‌های من» with more than 10 copies. 0.2.15 showed the right
+# count in its header but laid out only one screen of cards (~10 on the owner's phone): its grid,
+# a wrap_content RecyclerView, sat under a framework ScrollView. CopiesSmokeActivity adds copies of
+# the probe until there are 14, opens the screen and logs how many card views exist and are laid
+# out against the number of copies listed. Then the screen is swiped to its end through adb (like
+# a finger), collecting the card titles seen on screen: every copy must be reachable. Screenshots
+# (info): copies-many-top.png, copies-many-end.png (scrolled to the end).
+echo "======== phase copiesgrid"
+go_home; sleep 2
+adb logcat -c
+timeout 30 adb shell am start -n $HOST/.CopiesSmokeActivity --es pkg $PKG --ei ensure 14 >/dev/null 2>&1
+for i in $(seq 1 72); do sleep 5; timeout 30 adb logcat -d -s MCSMOKE:I | grep -q "COPIES_GRID" && break; done
+sleep 2
+timeout 90 adb logcat -d -v threadtime > $OUT/copiesgrid-logcat.txt
+echo "---- MCSMOKE (copiesgrid)"; grep MCSMOKE $OUT/copiesgrid-logcat.txt | grep -E "COPIES_" | sed 's/^.*MCSMOKE *: //' | cut -c1-400 || true
+grep -A25 "FATAL EXCEPTION" $OUT/copiesgrid-logcat.txt | head -40 || true
+CG=$(grep -oE "COPIES_GRID .*" $OUT/copiesgrid-logcat.txt | tail -1)
+CG_CARDS=$(echo "$CG" | grep -oE "cards=[0-9-]+" | cut -d= -f2)
+CG_LAID=$(echo "$CG" | grep -oE "laidOut=[0-9-]+" | cut -d= -f2)
+CG_EXP=$(echo "$CG" | grep -oE "expected=[0-9-]+" | cut -d= -f2)
+CG_DIR=$OUT/copiesgrid; mkdir -p $CG_DIR
+cg_titles() { grep -oE 'text="[^"]*"[^>]*resource-id="[^"]*:id/title"' "$1" | sed -E 's/^text="([^"]*)".*/\1/'; }
+ui_dump $CG_DIR/ui-0.xml; shot $SHOTS/copies-many-top.png
+cg_titles $CG_DIR/ui-0.xml > $CG_DIR/seen.txt
+CG_SWIPES=0
+for k in $(seq 1 15); do
+  timeout 20 adb shell input swipe 160 560 160 160 500; sleep 2
+  ui_dump $CG_DIR/ui-$k.xml
+  cg_titles $CG_DIR/ui-$k.xml >> $CG_DIR/seen.txt
+  CG_SWIPES=$k
+  # the end: the same cards on screen as before the swipe
+  [ -n "$(cg_titles $CG_DIR/ui-$k.xml)" ] && [ "$(cg_titles $CG_DIR/ui-$k.xml)" = "$(cg_titles $CG_DIR/ui-$((k-1)).xml)" ] && break
+done
+shot $SHOTS/copies-many-end.png
+CG_SEEN=$(sort -u $CG_DIR/seen.txt | grep -c .)
+CG_LAST=$(cg_titles $CG_DIR/ui-$CG_SWIPES.xml | tail -2 | tr '\n' '|')
+res "copiesgrid (info) cards=${CG_CARDS:-none} laidOut=${CG_LAID:-none} expected=${CG_EXP:-none} titles reached by swiping=$CG_SEEN swipes=$CG_SWIPES last on screen=[$CG_LAST]"
+OK=1
+[ -n "$CG_EXP" ] && [ "$CG_EXP" -gt 10 ] || { echo "copiesgrid: fewer than 11 copies listed (${CG_EXP:-none})"; OK=0; }
+[ -n "$CG_CARDS" ] && [ "$CG_CARDS" = "$CG_EXP" ] || { echo "copiesgrid: ${CG_CARDS:-no} card views for ${CG_EXP:-?} copies"; OK=0; }
+[ -n "$CG_LAID" ] && [ "$CG_LAID" = "$CG_EXP" ] || { echo "copiesgrid: ${CG_LAID:-no} cards laid out for ${CG_EXP:-?} copies"; OK=0; }
+[ -n "$CG_EXP" ] && [ "$CG_SEEN" = "$CG_EXP" ] || { echo "copiesgrid: $CG_SEEN distinct cards reached by swiping, ${CG_EXP:-?} copies"; OK=0; }
+timeout 20 adb shell input keyevent KEYCODE_BACK; sleep 2
+go_home; sleep 2
+verdict copiesgrid $OK
 
 # ---- clean install of the current host
 timeout 120 adb uninstall $HOST >/dev/null 2>&1 || true
