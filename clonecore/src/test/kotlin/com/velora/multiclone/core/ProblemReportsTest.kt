@@ -199,10 +199,10 @@ class ProblemReportsTest {
         val P = ProblemReports
         data class Row(val event: String, val detail: String, val subject: String)
         val t = listOf(
-            Row(P.Event.LAUNCH_FAILED, "copy launch returned false\napp=com.whatsapp slot=0", "copy-launch-failed: copy launch returned false"),
-            Row(P.Event.RESTORE_GAVE_UP, "engine restore gave up after 4 engine stops in 10 min", "engine-restore-gave-up: engine restore gave up after 4 engine stops in 10 min"),
-            Row(P.Event.PICKER_EMPTY, "", "picker-empty"),
-            Row(P.Event.RESTORE_FAILED, "mail ali@x.com failed", "engine-restore-failed: mail [email] failed"),
+            Row(ProblemReports.Event.LAUNCH_FAILED, "copy launch returned false\napp=com.whatsapp slot=0", "copy-launch-failed: copy launch returned false"),
+            Row(ProblemReports.Event.RESTORE_GAVE_UP, "engine restore gave up after 4 engine stops in 10 min", "engine-restore-gave-up: engine restore gave up after 4 engine stops in 10 min"),
+            Row(ProblemReports.Event.PICKER_EMPTY, "", "picker-empty"),
+            Row(ProblemReports.Event.RESTORE_FAILED, "mail ali@x.com failed", "engine-restore-failed: mail [email] failed"),
         )
         for (r in t) {
             val p = P.nonFatalPending(r.event, r.detail, "com.velora.multiclone", 7L, "", "0.2.20", 23)
