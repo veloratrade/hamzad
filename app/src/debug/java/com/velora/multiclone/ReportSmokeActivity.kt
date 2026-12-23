@@ -11,7 +11,8 @@ import android.widget.TextView
 /**
  * Debug builds only (0.2.15+): builds «گزارش خطا» exactly as the app does (ReportDialog.collect),
  * logs what its stop-cause sections hold ("MCSMOKE REPORT ...") and shows the report's top part
- * (header, «علت‌های توقف», «لاگ لحظه‌ی توقف موتور») for the emulator smoke's screenshot.
+ * (header, «علت‌های توقف», «لاگ لحظه‌ی توقف موتور») for the emulator smoke's screenshot; closes
+ * itself 8 s later.
  */
 class ReportSmokeActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -35,7 +36,11 @@ class ReportSmokeActivity : Activity() {
                 "header=${r.lineSequence().take(12).joinToString("|").replace('\n', ' ').take(600)}")
             exits.lines().filter { it.isNotBlank() }.take(8).forEach { Log.i("MCSMOKE", "REPORT_EXIT $it") }
             val head = r.substring(0, r.indexOf("== خطاهای ثبت‌شده ==").takeIf { it > 0 } ?: minOf(r.length, 8000))
-            runOnUiThread { tv.text = head.lines().take(70).joinToString("\n") { it.take(160) } }
+            runOnUiThread {
+                tv.text = head.lines().take(70).joinToString("\n") { it.take(160) }
+                // Never left on top of Hamzad's task (later phases open the main screen).
+                tv.postDelayed({ finish() }, 8_000)
+            }
         }.start()
     }
 

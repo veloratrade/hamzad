@@ -492,7 +492,9 @@ timeout 60 adb logcat -d -s MCSMOKE:I | tr -d '\r' > $OUT/enginerestore-report.t
 grep -oE "REPORT.*" $OUT/enginerestore-report.txt | cut -c1-400 | head -10 | tee -a $OUT/result.txt
 grep -qE "REPORT chars=.* blackSignaled=[1-9]" $OUT/enginerestore-report.txt || { echo "report: no «علت‌های توقف» line for the killed :black (reason 2)"; OK=0; }
 grep -qE "REPORT chars=.* deathLog=[1-9]" $OUT/enginerestore-report.txt || { echo "report: no «لاگ لحظه‌ی توقف موتور»"; OK=0; }
-go_home
+# the report screen must not stay on top of Hamzad's task (killfg reads the main screen next)
+timeout 20 adb shell input keyevent KEYCODE_BACK >/dev/null 2>&1; sleep 2
+go_home; sleep 3
 verdict enginerestore $OK
 
 # ---- killfg: kill the engine server while the main screen is in front, list right away
