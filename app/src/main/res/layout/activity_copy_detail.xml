@@ -172,6 +172,7 @@
                 android:focusable="true"
                 android:gravity="center"
                 android:text="@string/launch"
+                android:textColor="@color/hz_on_gold"
                 android:textSize="20sp" />
 
             <TextView

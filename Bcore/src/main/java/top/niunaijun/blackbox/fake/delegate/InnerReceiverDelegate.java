@@ -75,9 +75,11 @@ public class InnerReceiverDelegate extends IIntentReceiver.Stub {
         }
         IIntentReceiver iIntentReceiver = mIntentReceiver.get();
         String action = perIntent.getAction();
-        // 0.2.17: state broadcasts (SCREEN_OFF ...) are ordered; Android waits for every copy, and a
-        // busy copy was ended with a background ANR. Say "done" first, then run the receiver.
-        if (BroadcastPolicy.ackEarly(action, ordered) && finishEarly(intent, resultCode, data)) {
+        // 0.2.17: Android waits for SCREEN_ON/OFF (ordered before Android 14, unordered with a
+        // result receiver since) and the framework never reports it finished for a receiver
+        // behind this delegate: every copy was ended with a background ANR. Say "done" first,
+        // then run the receiver as a normal unordered delivery.
+        if (BroadcastPolicy.finishFirst(Build.VERSION.SDK_INT, action, ordered) && finishEarly(intent, resultCode, data)) {
             sAcked++;
             ordered = false;
         }

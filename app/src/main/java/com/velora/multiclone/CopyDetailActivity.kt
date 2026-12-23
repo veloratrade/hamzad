@@ -53,7 +53,7 @@ class CopyDetailActivity : AppCompatActivity() {
         // Shown at once from what the phone knows; the engine's copy (its name) follows.
         clone = Clone(pkg, slot, Engine.appLabel(this, pkg))
 
-        findViewById<View>(R.id.detail_glow).background = RadialGlowDrawable(Color.argb(200, 74, 52, 170))
+        findViewById<View>(R.id.detail_glow).background = RadialGlowDrawable(Color.argb(150, 170, 128, 48))
         name = findViewById(R.id.detail_name)
         google = findViewById(R.id.detail_google)
         notifications = findViewById(R.id.detail_notifications)

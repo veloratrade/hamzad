@@ -365,6 +365,9 @@ done
 # as ui-<name>.png; nothing in them is confirmed (BACK closes each)
 for G in error report stability delete rename color missing popup backup; do
   timeout 30 adb shell am start -n $HOST/.UiGallerySmokeActivity --es show $G >/dev/null 2>&1; sleep 7
+  # «گزارش خطا» reads logcat: Android 13+ first asks "Allow access to all device logs?" (system
+  # dialog, not Hamzad's); BACK declines it, then the report dialog itself is shown
+  [ $G = report ] && { shot $SHOTS/ui-report-system.png; timeout 20 adb shell input keyevent KEYCODE_BACK; sleep 6; }
   shot $SHOTS/ui-$G.png
   [ -s $SHOTS/ui-$G.png ] && NSHOT=$((NSHOT+1))
   timeout 20 adb shell input keyevent KEYCODE_BACK; sleep 2
@@ -513,7 +516,8 @@ verdict enginerestore $OK
 
 # ---- screentoggle (0.2.17, gate): the 0.2.15 phone lost four copies at once to background ANRs
 # on SCREEN_OFF (Android sends SCREEN_ON/OFF ordered and waits for every receiver; a busy copy did
-# not answer in time). The probe copy registers a SCREEN_ON/OFF receiver at run time (like Google
+# not answer in time; on Android 14+ Android sends them unordered with a result receiver and the
+# copy never reported them finished at all). The probe copy registers a SCREEN_ON/OFF receiver at run time (like Google
 # Play services' DeviceStateReceiver) and, for this phase only, blocks its main thread 12 s in it
 # (debug.mcsmoke.slowrcv). The screen is turned off and on 3 times with the copy (and its Google
 # Play services) running in the background. Gate: no ANR of any Hamzad process, the copy got the
@@ -551,7 +555,9 @@ ST_ANR=$(grep -hE "ANR in $HOST|am_anr.*$HOST" $OUT/screentoggle-logcat.txt $OUT
 ST_OFF=$(grep -c "SCREEN_RCV act=android.intent.action.SCREEN_OFF" $OUT/screentoggle-logcat.txt)
 ST_ACK=$(grep -c "MultiCloneRcv ACK_EARLY android.intent.action.SCREEN_OFF" $OUT/screentoggle-logcat.txt)
 ST_ORD=$(grep -c "SCREEN_RCV act=android.intent.action.SCREEN_OFF ordered=true" $OUT/screentoggle-logcat.txt)
-ST_N=$(grep -c ":p[0-9]* pid=" $OUT/screentoggle-procs-after.txt); ST_C=$(awk -F'adj=' '/:p[0-9]+ pid=/ && $2+0>=900' $OUT/screentoggle-procs-after.txt | grep -c .)
+# copy processes carry the app's own process name; the host's own are $HOST and $HOST:black
+ST_N=$(awk -v h=$HOST '$1!=h && $1!=h":black"' $OUT/screentoggle-procs-after.txt | grep -c .)
+ST_C=$(awk -v h=$HOST '$1!=h && $1!=h":black" {split($3,a,"="); if (a[2]+0>=900) print}' $OUT/screentoggle-procs-after.txt | grep -c .)
 res "screentoggle (info) copy processes after=$ST_N cached(adj>=900)=$ST_C; probe copy pid=${ST_PID:-?} adj before=${ST_ADJ:-?} after=${ST_ADJ2:-?}; SCREEN_OFF received=$ST_OFF (ordered=$ST_ORD) acked early=$ST_ACK; ANR lines=$ST_ANR"
 OK=1
 [ "$ST_ANR" = 0 ] || { echo "screentoggle: ANR of a Hamzad process:"; grep -hE "ANR in $HOST|am_anr.*$HOST" $OUT/screentoggle-logcat.txt $OUT/screentoggle-events.txt | head -8; OK=0; }

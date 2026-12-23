@@ -53,6 +53,20 @@ public final class BroadcastPolicy {
             "android.net.wifi.RSSI_CHANGED",
     };
 
+    /**
+     * Android 14+ (one broadcast queue per process) sends these UNORDERED but with a result
+     * receiver (PowerManager's Notifier: broadcastIntent(..., mGoToSleepBroadcastDone, ...,
+     * ordered=false)), so it still waits for every run-time receiver to report it finished
+     * (BroadcastRecord.isAssumedDelivered: !ordered && resultTo == null). A copy's receiver sits
+     * behind {@link InnerReceiverDelegate}, which is not LoadedApk's InnerReceiver, so the
+     * framework in the copy never reports it: every SCREEN_ON/OFF ended in a timeout ("bg anr")
+     * and Android killed the copy (0.2.15 phone, Android 17; emulator API 34-37, run 51340567666).
+     */
+    static final String[] RESULT_TO_UNORDERED_34 = {
+            "android.intent.action.SCREEN_ON",
+            "android.intent.action.SCREEN_OFF",
+    };
+
     /** Bursty state broadcasts merged for copies of Google Play services. */
     static final String[] COALESCE_FOR_GMS = {
             "android.net.conn.CONNECTIVITY_CHANGE",
@@ -74,6 +88,16 @@ public final class BroadcastPolicy {
     /** Tell Android the ordered broadcast is done before the app's receiver runs. */
     public static boolean ackEarly(String action, boolean ordered) {
         return ordered && in(ACK_EARLY, action);
+    }
+
+    /**
+     * The copy must report this broadcast finished itself, before the app's receiver runs:
+     * ordered state broadcasts ({@link #ackEarly}) on every version, and on Android 14+ the
+     * unordered ones Android still waits for ({@link #RESULT_TO_UNORDERED_34}).
+     */
+    public static boolean finishFirst(int sdk, String action, boolean ordered) {
+        if (ackEarly(action, ordered)) return true;
+        return sdk >= 34 && !ordered && in(RESULT_TO_UNORDERED_34, action);
     }
 
     /**

@@ -29,6 +29,27 @@ public class BroadcastPolicyTest {
     }
 
     @Test
+    public void finishFirstTable() {
+        // sdk, action, ordered -> the copy reports "finished" itself before the receiver runs
+        Object[][] rows = {
+                {34, "android.intent.action.SCREEN_OFF", false, true},  // modern queue: unordered + resultTo
+                {37, "android.intent.action.SCREEN_ON", false, true},   // Android 17 (owner's A26)
+                {33, "android.intent.action.SCREEN_OFF", false, false}, // legacy queue sends it ordered
+                {33, "android.intent.action.SCREEN_OFF", true, true},   // ... and then ackEarly applies
+                {34, "android.intent.action.SCREEN_OFF", true, true},
+                {34, "android.net.wifi.STATE_CHANGE", false, false},    // assumed delivered: never finish
+                {34, "android.intent.action.TIME_TICK", false, false},
+                {34, "com.example.MINE", false, false},
+                {34, "com.example.MINE", true, false},                  // app's ordered: framework finishes it
+                {36, null, false, false},
+        };
+        for (Object[] r : rows) {
+            assertEquals(java.util.Arrays.toString(r), r[3],
+                    BroadcastPolicy.finishFirst((Integer) r[0], (String) r[1], (Boolean) r[2]));
+        }
+    }
+
+    @Test
     public void coalesceTable() {
         // app package, action, sticky -> coalesce
         Object[][] rows = {
