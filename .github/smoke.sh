@@ -41,6 +41,15 @@
 #   copiesgrid: (0.2.16) 14 copies of the probe, «کلون‌های من»: every card laid out and reached by
 #              swiping to the end of the screen                                         (gate)
 #   clean    : uninstall, install the current host fresh, clone + launch                (gate)
+# 0.2.19 (legacy API 30-32 job only; the API 33-37 gate job sets none of these and runs as before):
+#   - no baseline: when no older host (0.1.1/0.2.0/0.2.1) could create a copy on API <= 32 (they
+#     crash there with the old provider StackOverflowError), upgrade and killbg have no old copy to
+#     keep and are reported SKIP with a log line, not FAIL. On API 33+ this stays a FAIL.
+#   - SMOKE_PHASE_TIMEOUT_S: once a phase has run this long, its remaining waits are skipped
+#     (sleep returns at once) so it ends with its normal verdict; logged as "<phase> TIMEOUT".
+#   - SMOKE_LOOP_GUARD=1: a launch that loops (hundreds of ProxyActivity starts, "Too many Binders
+#     sent to SYSTEM") ends its wait early; when the CURRENT host loops, the remaining phases are
+#     not run and the smoke ends FAIL with a per-phase summary of the loop (loop-summary.txt).
 #   upgrade/fresh/clean also gate that the copy sees the image's Google Play services
 #   (com.google.android.gms, same signing certificate as for the probe run as a normal app).
 #   GoogleApiAvailability == SUCCESS is proven on Google Play images by .github/gms-smoke.sh.
@@ -80,6 +89,62 @@ host_info() { timeout 60 adb shell dumpsys package $HOST | grep -E "targetSdk|ve
 CUR_VER=$(sed -n 's/.*versionName "\(.*\)".*/\1/p' app/build.gradle | head -1)
 
 res() { echo "$*" | tee -a $OUT/result.txt; }
+
+# ---- 0.2.19: phase timer, per-phase timeout and launch-loop guard (see the header)
+PHASE_TIMEOUT=${SMOKE_PHASE_TIMEOUT_S:-0}
+LOOP_GUARD=${SMOKE_LOOP_GUARD:-0}
+LOOP_STARTS=${SMOKE_LOOP_STARTS:-200}
+SMOKE_T0=$(date +%s); PHASE_T0=$SMOKE_T0; PHASE_NAME=start; PHASE_TIMED_OUT=0
+CUR_HOST=0; CUR_HOST_LOOP=""
+phase_expired() {
+  [ "$PHASE_TIMEOUT" -gt 0 ] 2>/dev/null || return 1
+  [ $(( $(date +%s) - PHASE_T0 )) -ge "$PHASE_TIMEOUT" ] || return 1
+  if [ $PHASE_TIMED_OUT = 0 ]; then
+    PHASE_TIMED_OUT=1
+    # to stderr + result.txt (a sleep inside $(...) must not add this line to what it captures)
+    echo "$PHASE_NAME TIMEOUT: per-phase limit ${PHASE_TIMEOUT}s reached, its remaining waits are skipped" | tee -a $OUT/result.txt >&2
+  fi
+  return 0
+}
+if [ "$PHASE_TIMEOUT" -gt 0 ] 2>/dev/null; then
+  # every wait in this script is a sleep: after the phase's limit they return at once, so the phase
+  # finishes quickly with its normal checks (adb calls stay bounded by their own `timeout`)
+  sleep() { phase_expired && return 0; command sleep "$@"; }
+fi
+# loop_summary : per phase, how often the engine's stub activity was started and how many of
+# Hamzad's processes Android killed for "Too many Binders sent to SYSTEM"
+loop_summary() {
+  {
+    echo "== launch-loop summary (API $SDK): phase, ProxyActivity starts, 'Too many Binders' kills"
+    for f in $OUT/*-logcat.txt; do
+      [ -f "$f" ] || continue
+      local n k; n=$(grep -cE "START u0 .*ProxyActivity" "$f"); k=$(grep -c "Too many Binders sent to SYSTEM" "$f")
+      [ "$n" -gt 5 ] || [ "$k" -gt 0 ] || continue
+      echo "  $(basename "$f" -logcat.txt): starts=$n binder-kills=$k"
+    done
+  } > $OUT/loop-summary.txt
+  cat $OUT/loop-summary.txt
+}
+# launch_loop : the copy's launch is looping right now (only with SMOKE_LOOP_GUARD=1)
+launch_loop() {
+  [ "$LOOP_GUARD" = 1 ] || return 1
+  local n; n=$(timeout 60 adb logcat -d -s ActivityTaskManager:I ActivityManager:I 2>/dev/null | grep -cE "START u0 .*ProxyActivity|Too many Binders sent to SYSTEM")
+  [ "${n:-0}" -ge "$LOOP_STARTS" ]
+}
+# phase <name> : starts a phase (header, timer); with the loop guard, after the current host's
+# copies were seen looping, the rest of the smoke is not run
+phase() {
+  echo "======== phase $*"
+  if [ -n "$CUR_HOST_LOOP" ]; then
+    res "LOOP: the current host's copy launch loops (first in phase $CUR_HOST_LOOP); phase '$*' and the rest not run"
+    loop_summary | tee -a $OUT/result.txt
+    res "(info) smoke ended early after $(( ($(date +%s) - SMOKE_T0) / 60 )) min"
+    echo "======== results (API $SDK)"; cat $OUT/result.txt
+    echo "SMOKE FAIL"
+    exit 1
+  fi
+  PHASE_NAME="$*"; PHASE_T0=$(date +%s); PHASE_TIMED_OUT=0
+}
 
 # install_host <apk> <expected versionName> : adb install -r (over the previous host), must succeed
 install_host() {
@@ -168,7 +233,7 @@ kill_black() {
 # frozen state"); the log after the unfreeze is appended to $tag-logcat.txt.
 freeze_test() {
   local tag=$1; FREEZE=skip
-  echo "======== phase $tag"
+  phase $tag
   go_home; sleep 3
   adb logcat -c
   local p; p=$(black_pid)
@@ -205,17 +270,24 @@ listed_old() { grep -qE "MCSMOKE.*LIST n=[0-9]+ .*$PKG@$OLD_SLOT" $OUT/$1-logcat
 # run_phase <name> [extra am args...] : main screen, then SmokeActivity (list, add if none, launch)
 run_phase() {
   local name=$1; shift
-  echo "======== phase $name"
+  phase $name
   adb logcat -c
   # Bound every adb call so a hang fails the phase instead of the whole job.
   timeout 60 adb shell am start -W -n $HOST/.MainActivity > $OUT/$name-main.txt 2>&1 || echo "(am start -W timed out or failed)" >> $OUT/$name-main.txt
   sleep 12
   ui_dump $OUT/$name-ui.xml
   timeout 30 adb shell am start -n $HOST/.SmokeActivity --es pkg $PKG "$@"
+  local looped=0
   for i in $(seq 1 36); do
     sleep 5
     if timeout 30 adb logcat -d -s MCSMOKE:I | grep -q "TARGET_STARTED"; then break; fi
+    if [ $((i % 3)) = 0 ] && launch_loop; then looped=1; break; fi
+    phase_expired && break
   done
+  if [ $looped = 1 ]; then
+    res "$name LOOP: the copy's launch loops (>= $LOOP_STARTS ProxyActivity starts / 'Too many Binders' kills), wait ended early"
+    [ $CUR_HOST = 1 ] && [ -z "$CUR_HOST_LOOP" ] && CUR_HOST_LOOP=$name
+  fi
   sleep 3
   timeout 30 adb shell screencap -p /sdcard/s.png && timeout 30 adb pull /sdcard/s.png $OUT/$name-screen.png >/dev/null
   # 0.2.10: the emulator's adb transport can drop for a moment (run 51012101812, API 35 killbg and
@@ -315,7 +387,18 @@ if [ $PHASE_OK = 1 ]; then
     r=$(probe_field v021 runs); [ -n "$r" ] && PREV_RUNS=$r
   fi
 fi
-if [ -z "${OLD_SLOT:-}" ]; then res "no older host made a copy on API $SDK: upgrade/kill tests have nothing to keep"; RESULT=1; fi
+NO_BASELINE=0
+if [ -z "${OLD_SLOT:-}" ]; then
+  if [ "$SDK" -le 32 ] 2>/dev/null; then
+    # 0.2.19: on Android 11-12L (legacy job, reported only) the older hosts themselves crash (the
+    # provider StackOverflowError fixed in 0.2.18), so there is no old copy to carry over: upgrade
+    # and killbg are SKIP for this reason only. On API 33+ (the gate) this stays a failure.
+    NO_BASELINE=1
+    res "no older host (0.1.1/0.2.0/0.2.1) could create a copy on API $SDK (StackOverflowError in their logs: $(cat $OUT/old-logcat.txt $OUT/v020-logcat.txt $OUT/v021-logcat.txt 2>/dev/null | grep -c 'StackOverflowError')): upgrade and killbg will be SKIP, not FAIL"
+  else
+    res "no older host made a copy on API $SDK: upgrade/kill tests have nothing to keep"; RESULT=1
+  fi
+fi
 echo "upgrade baseline copy: slot=${OLD_SLOT:-none} runs=${PREV_RUNS:-none}"
 res "v021 (info) launch $([ $PHASE_OK = 1 ] && echo PASS || echo FAIL) runs=$(probe_field v021 runs)"
 # before (0.2.1, the previous host): main screen with the copy listed; 0.2.1 has no detail screen
@@ -338,13 +421,19 @@ else res "v021freeze (info) SKIP: am freeze not available on API $SDK"; fi
 
 # ---- upgrade (current over 0.1.1 -> 0.2.0 -> 0.2.1)
 install_host apks/host.apk "$CUR_VER"
+CUR_HOST=1
 run_phase upgrade
-check_old_copy upgrade
-gms_seen upgrade; [ $GMS_OK = 1 ] || { echo "upgraded copy does not see Google Play services"; CHECK_OK=0; }
-verdict upgrade $CHECK_OK
+if [ $NO_BASELINE = 1 ]; then
+  gms_seen upgrade
+  res "upgrade SKIP: no older host could create a copy on API $SDK (nothing to upgrade); the current host launched a new copy: $([ $PHASE_OK = 1 ] && echo yes || echo no), sees Google Play services: $([ $GMS_OK = 1 ] && echo yes || echo no) (info)"
+else
+  check_old_copy upgrade
+  gms_seen upgrade; [ $GMS_OK = 1 ] || { echo "upgraded copy does not see Google Play services"; CHECK_OK=0; }
+  verdict upgrade $CHECK_OK
+fi
 
 # ---- screens (info): the current host's main screen with the copy, then its detail screen
-echo "======== phase screens"
+phase screens
 capture_main after
 adb logcat -c
 timeout 30 adb shell am start -n $HOST/.ScreenSmokeActivity --es pkg $PKG --ei slot "${OLD_SLOT:-0}" >/dev/null 2>&1
@@ -433,7 +522,7 @@ density_reset
 res "screens (info) after: main $( [ -s $SHOTS/after-main.png ] && echo captured || echo MISSING ), copy listed: $(ui_lists_copy $SHOTS/after-main-ui.xml && echo yes || echo no); detail $( [ -s $SHOTS/after-detail.png ] && echo captured || echo MISSING ), opened: $(grep -q 'id/detail_run' $SHOTS/after-detail-ui.xml && echo yes || echo no)"
 
 # ---- bgwait: background long enough to be cached/frozen, then reopen
-echo "======== phase bgwait"
+phase bgwait
 go_home; sleep 45
 adb logcat -c
 freeze_info bgwait
@@ -446,18 +535,22 @@ listed_old bgwait || { echo "engine list misses the old copy"; OK=0; }
 verdict bgwait $OK
 
 # ---- killbg: kill the engine server while the app is in the background, then reopen
-echo "======== phase killbg (prepare)"
+phase "killbg (prepare)"
 go_home; sleep 15
 KB=$(kill_black killbg); echo "$KB" | tee -a $OUT/result.txt
 KILLED=0; echo "$KB" | grep -q "killed :black" && KILLED=1
 sleep 5
 echo "black after kill (auto-restart by binding): $(black_pid)" | tee -a $OUT/result.txt
 run_phase killbg
-check_old_copy killbg
-OK=$CHECK_OK
-[ $KILLED = 1 ] || OK=0
-ui_lists_copy $OUT/killbg-ui.xml && echo "main screen lists the copy after the kill" || { echo "main screen does not list the copy after the kill"; OK=0; }
-verdict killbg $OK
+if [ $NO_BASELINE = 1 ]; then
+  res "killbg SKIP: no older host could create a copy on API $SDK (no old copy to keep); after the kill: :black killed=$KILLED, a copy launched=$([ $PHASE_OK = 1 ] && echo yes || echo no), main screen lists a copy=$(ui_lists_copy $OUT/killbg-ui.xml && echo yes || echo no) (info)"
+else
+  check_old_copy killbg
+  OK=$CHECK_OK
+  [ $KILLED = 1 ] || OK=0
+  ui_lists_copy $OUT/killbg-ui.xml && echo "main screen lists the copy after the kill" || { echo "main screen does not list the copy after the kill"; OK=0; }
+  verdict killbg $OK
+fi
 
 # ---- enginerestore (0.2.15, gate): a copy is running, ":black" is killed. The copy process ends
 # itself (it never runs against a server that does not know it); the new ":black" must start it
@@ -466,7 +559,7 @@ verdict killbg $OK
 # service while the copy runs, and «گزارش خطا» must name the engine's stop (علت‌های توقف, the
 # killed :black, reason 2 = signal) and carry the log of that moment. Screenshots (info):
 # 0215-notification.png (notification shade), 0215-report.png (report sections).
-echo "======== phase enginerestore"
+phase enginerestore
 timeout 20 adb shell pm grant $HOST android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
 ER_USER=$(timeout 30 adb shell ps -A -o USER,NAME 2>/dev/null | tr -d '\r' | awk -v h=$HOST '$2==h {print $1; exit}')
 copy_pids() { timeout 30 adb shell ps -A -o USER,PID,NAME 2>/dev/null | tr -d '\r' | awk -v u="$ER_USER" -v p=$PKG '$1==u && $3==p {print $2}' | sort -n | tr '\n' ' ' | sed 's/ $//'; }
@@ -526,7 +619,7 @@ verdict enginerestore $OK
 # broadcasts (as unordered: the copy answered Android first, "MultiCloneRcv ACK_EARLY"), the same
 # copy process is alive after, and Android does not rank it as cached (oom_score_adj < 900; the
 # engine holds a connection on it while «اجرای نسخه‌ها» runs).
-echo "======== phase screentoggle"
+phase screentoggle
 adb logcat -c; timeout 20 adb logcat -b events -c >/dev/null 2>&1 || true
 timeout 20 adb shell setprop debug.mcsmoke.slowrcv 12000
 timeout 30 adb shell am start -n $HOST/.SmokeActivity --es pkg $PKG >/dev/null 2>&1
@@ -571,7 +664,7 @@ go_home; sleep 3
 verdict screentoggle $OK
 
 # ---- killfg: kill the engine server while the main screen is in front, list right away
-echo "======== phase killfg"
+phase killfg
 timeout 60 adb shell am start -W -n $HOST/.MainActivity >/dev/null 2>&1; sleep 8
 adb logcat -c
 KF=$(kill_black killfg); echo "$KF" | tee -a $OUT/result.txt
@@ -611,7 +704,7 @@ verdict fresh $OK
 # phase's log. The other lookups and the guard's "re-entered" lines are reported (info): the
 # emulator does not take the Xiaomi detour by itself, so this proves the hook's answers and
 # that nothing recurses here, not the Xiaomi path itself.
-echo "======== phase provider"
+phase provider
 PV=$(grep -oE "MCSMOKE.*PROVRES .*" $OUT/fresh-logcat.txt | tail -1 | sed 's/^.*PROVRES/PROVRES/')
 PV_NONE=$(echo "$PV" | grep -oE " none=[^ ]*" | cut -d= -f2)
 PV_SOE=$(grep -c "StackOverflowError" $OUT/fresh-logcat.txt)
@@ -642,7 +735,7 @@ fr_step() { # fr_step <tag> <am args...> : FullRestoreSmokeActivity, waits for t
   grep -E "MCSMOKE|KeystoreNs" $OUT/$tag-logcat.txt | sed 's/^.*\(MCSMOKE\|KeystoreNs\) *: //' | cut -c1-600 | head -60 || true
   grep -A25 "FATAL EXCEPTION" $OUT/$tag-logcat.txt | head -60 || true
 }
-echo "======== phase fullrestore (info)"
+phase "fullrestore (info)"
 fr_step frprep --es step prepare
 FR_SLOT=$(grep -oE "FRSMOKE PREPARED slot=[0-9]+" $OUT/frprep-logcat.txt | grep -oE "[0-9]+$" | head -1)
 res "fullrestore (info) prepared slot=${FR_SLOT:-none} runs=$(probe_field frprep runs) ks=$(probe_field frprep ks) ksDec=$(probe_field frprep ksDec) ksx=$(probe_field frprep ksx) software-keys=$(grep -c 'in software' $OUT/frprep-logcat.txt)"
@@ -688,7 +781,7 @@ fi
 go_home; sleep 2
 
 # ---- undorestore (info): «برگرداندن» of the data a REPLACE restore moved to restore-safety.
-echo "======== phase undorestore (info)"
+phase "undorestore (info)"
 adb logcat -c
 timeout 30 adb shell am start -n $HOST/.UndoRestoreSmokeActivity --es pkg $PKG >/dev/null 2>&1
 for i in $(seq 1 48); do sleep 5; timeout 30 adb logcat -d -s MCSMOKE:I | grep -q "URSMOKE DONE" && break; done
@@ -715,7 +808,7 @@ names() { # names <tag> [am args...] : RenameSmokeActivity, waits for its NAMES 
 }
 # the ShortcutInfo block of our copy (its labels are printed on the lines after the id)
 shortcut_dump() { timeout 60 adb shell dumpsys shortcut 2>/dev/null | tr -d '\r' | grep -A14 "ShortcutInfo {id=clone:$PKG" > $OUT/$1-shortcut.txt; grep -iE "id=|label" $OUT/$1-shortcut.txt | cut -c1-300; }
-echo "======== phase rename"
+phase rename
 RN=MCWork
 OK=1
 names rename --ez shortcut true --es name $RN
@@ -746,7 +839,7 @@ verdict rename $OK
 # ---- io (0.2.10): what a copy saves to Download lands in the phone's real /sdcard/Download
 # (0.2.5/0.2.6: Hamzad's private folder; 0.2.8: EISDIR). Local download source: a file served by
 # python's http.server on the CI host, reached from the device at 127.0.0.1 via `adb reverse`.
-echo "======== phase io"
+phase io
 IO_PORT=18765
 IO_DIR=$OUT/io-src; mkdir -p $IO_DIR
 python3 -c "import sys; open(sys.argv[1],'w').write(''.join('hamzad io smoke line %05d\n' % i for i in range(800)))" $IO_DIR/mcsmoke-src.txt
@@ -806,7 +899,7 @@ verdict io $IO_OK
 # out against the number of copies listed. Then the screen is swiped to its end through adb (like
 # a finger), collecting the card titles seen on screen: every copy must be reachable. Screenshots
 # (info): copies-many-top.png, copies-many-end.png (scrolled to the end).
-echo "======== phase copiesgrid"
+phase copiesgrid
 go_home; sleep 2
 adb logcat -c
 timeout 30 adb shell am start -n $HOST/.CopiesSmokeActivity --es pkg $PKG --ei ensure 14 >/dev/null 2>&1
@@ -856,6 +949,7 @@ gms_seen clean; [ $GMS_OK = 1 ] || { echo "clean copy does not see Google Play s
 verdict clean $OK
 
 res "(info) adb commands run again after the emulator was unreachable: $(grep -c . $ADB_RETRY_LOG)"
+[ "$LOOP_GUARD" = 1 ] && loop_summary | tee -a $OUT/result.txt
 echo "======== results (API $SDK)"; cat $OUT/result.txt
 [ $RESULT = 0 ] && echo "SMOKE PASS" || echo "SMOKE FAIL"
 exit $RESULT

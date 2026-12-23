@@ -272,6 +272,15 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           ls -l /dev/kvm
       - name: Emulator API ${{ matrix.api }} + smoke
+        # 0.2.19: API 32 never started a copy (activity-launch loop, "Too many Binders sent to
+        # SYSTEM") and ran into the 60-min job timeout. Legacy only (the API 33-37 gate job sets
+        # none of this): each phase's waits end after 480 s (healthy legacy phases take <= 390 s),
+        # and when the current host's copy launch loops the rest is not run and the job fails
+        # with a loop summary. The step limit is a backstop (a healthy API 30/31 run takes ~32 min).
+        timeout-minutes: 45
+        env:
+          SMOKE_PHASE_TIMEOUT_S: '480'
+          SMOKE_LOOP_GUARD: '1'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
@@ -435,3 +444,17 @@ jobs:
           name: MultiClone-apk
           path: ${{ steps.apk.outputs.path }}
           retention-days: 30
+
+      # 0.2.19: end-to-end check of the crash-report path with the token the APK carries (create a
+      # "[ci-selftest] <versionName> <sha>" issue in veloratrade/hamzad-reports with the app's
+      # labels, find it, comment, close; .github/reports-selftest.sh). Runs AFTER the APK is
+      # uploaded and never holds it back (continue-on-error): a failure shows as an error
+      # annotation and in the job summary; the owner decides later whether to gate on it. Without
+      # the token (PRs, other refs) it prints SKIP.
+      - name: Crash-report self-test (reported, does not block the APK)
+        continue-on-error: true
+        env:
+          HAMZAD_REPORTS_TOKEN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.HAMZAD_REPORTS_TOKEN || '' }}
+        run: |
+          VER=$(sed -n 's/.*versionName "\(.*\)".*/\1/p' app/build.gradle | head -1)
+          bash .github/reports-selftest.sh "$VER" "$GITHUB_SHA"

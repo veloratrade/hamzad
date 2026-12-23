@@ -57,7 +57,8 @@ object CrashLog {
                 lastLogged = e
                 runCatching { record("uncaught", e, t.name) }
                 // 0.2.18: kept for the automatic crash report (sent later by the main process)
-                dataDir?.let { d -> runCatching { CrashReporter.save(d, e, t.name, processName(), read()) } }
+                // (0.2.19: only the end of the local log is read here, not the whole file)
+                dataDir?.let { d -> runCatching { CrashReporter.save(d, e, t.name, processName(), CrashReporter.logTail(file)) } }
             }
         } finally {
             inHandler.set(false)

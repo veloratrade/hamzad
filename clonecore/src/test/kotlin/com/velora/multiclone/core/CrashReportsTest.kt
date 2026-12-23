@@ -263,4 +263,66 @@ class CrashReportsTest {
         )
         for (r in table) assertEquals(r.name, r.drop, CrashReports.toDrop(r.list, now))
     }
+
+    // ---------------------------------------------------------------- 0.2.19
+
+    @Test fun titleMatchesTable() {
+        val sig = "0123456789ab"
+        data class Row(val name: String, val title: String, val pr: Boolean, val sig: String, val want: Boolean)
+        val table = listOf(
+            Row("app title", "[crash] StackOverflowError at A.b (sig $sig)", false, sig, true),
+            Row("ci self-test title", "[ci-selftest] 0.2.19 abcdef1 (sig $sig)", false, sig, true),
+            Row("other signature", "[crash] X (sig 0123456789ac)", false, sig, false),
+            Row("signature without the mark", "[crash] X $sig", false, sig, false),
+            Row("pull request", "[crash] X (sig $sig)", true, sig, false),
+            Row("prefix of a longer sig", "[crash] X (sig ${sig}cd)", false, sig, false),
+            Row("bad signature asked", "[crash] X (sig )", false, "", false),
+            Row("upper-case signature asked", "[crash] X (sig ABCDEF012345)", false, "ABCDEF012345", false),
+        )
+        for (r in table) assertEquals(r.name, r.want, CrashReports.titleMatches(r.title, r.pr, r.sig))
+    }
+
+    @Test fun labelsAndSearchTable() {
+        val sig = "0123456789ab"
+        assertEquals(listOf("crash", "sig-$sig"), CrashReports.labels(sig))
+        assertEquals("repo:veloratrade/hamzad-reports is:issue is:open in:title \"(sig $sig)\"", CrashReports.searchQuery(sig))
+        data class Row(val name: String, val code: Int, val retry: Boolean)
+        for (r in listOf(Row("validation (labels)", 422, true), Row("forbidden", 403, false),
+            Row("unauthorized", 401, false), Row("not found", 404, false), Row("server", 500, false)))
+            assertEquals(r.name, r.retry, CrashReports.retryWithoutLabels(r.code))
+        data class L(val name: String, val got: List<String>, val want: Boolean)
+        for (r in listOf(L("both", listOf("sig-$sig", "crash"), true), L("dropped", emptyList(), false),
+            L("only crash", listOf("crash"), false), L("extra ok", listOf("crash", "sig-$sig", "x"), true)))
+            assertEquals(r.name, r.want, CrashReports.labelsApplied(CrashReports.labels(sig), r.got))
+    }
+
+    @Test fun fileActionTable() {
+        val h = 60 * 60 * 1000L
+        data class Row(val name: String, val file: String, val size: Long, val age: Long, val want: CrashReports.FileAction)
+        val table = listOf(
+            Row("report", "0123456789ab.txt", 2_000, h, CrashReports.FileAction.READ),
+            Row("report at the cap", "0123456789ab.txt", CrashReports.MAX_FILE_BYTES, h, CrashReports.FileAction.READ),
+            Row("report over the cap", "0123456789ab.txt", CrashReports.MAX_FILE_BYTES + 1, h, CrashReports.FileAction.DELETE),
+            Row("empty report", "0123456789ab.txt", 0, h, CrashReports.FileAction.DELETE),
+            Row("not a signature", "notes.txt", 10, h, CrashReports.FileAction.DELETE),
+            Row("fresh temp (another process writing)", "0123456789ab.4242.tmp", 10, 1_000, CrashReports.FileAction.KEEP),
+            Row("stale temp", "0123456789ab.4242.tmp", 10, 2 * h, CrashReports.FileAction.DELETE),
+            Row("temp from the future (clock)", "0123456789ab.4242.tmp", 10, -5 * h, CrashReports.FileAction.DELETE),
+            Row("state", "sent.json", 100, h, CrashReports.FileAction.KEEP),
+        )
+        for (r in table) assertEquals(r.name, r.want, CrashReports.fileAction(r.file, r.size, r.age))
+    }
+
+    @Test fun logTailTable() {
+        data class Row(val name: String, val text: String, val fromStart: Boolean, val max: Int, val want: String)
+        val table = listOf(
+            Row("whole small file", "a\nb\n", true, 100, "a\nb\n"),
+            Row("cut first line dropped", "rtial line\nnext\nlast\n", false, 100, "next\nlast\n"),
+            Row("no newline in a cut read", "abcdef", false, 100, ""),
+            Row("over max: newest kept", "0123456789", true, 4, "6789"),
+            Row("persian", "خط اول\nخط دوم", false, 100, "خط دوم"),
+        )
+        for (r in table) assertEquals(r.name, r.want, CrashReports.logTail(r.text, r.fromStart, r.max))
+        assertTrue(CrashReports.LOG_TAIL_BYTES >= CrashReports.MAX_LOG_CHARS)
+    }
 }

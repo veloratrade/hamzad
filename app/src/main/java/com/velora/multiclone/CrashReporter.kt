@@ -38,6 +38,16 @@ import java.util.concurrent.TimeUnit
  *
  * Works the same from API 26 up (plain HttpURLConnection, org.json, WorkManager); nothing here
  * needs unrestricted battery.
+ *
+ * 0.2.19 review:
+ * - The crash handler ([save]) reads only the last [CrashReports.LOG_TAIL_BYTES] of the local log
+ *   (not the whole 200 KB file), writes through a per-process temp file, and never throws
+ *   (CrashLog's ThreadLocal guard stops a crash inside it from re-entering).
+ * - Redaction is applied before anything is written ([CrashReports.pending]); sizes are capped
+ *   (stack 16 000, log 8 000 chars, 10 files, a file over 64 KB is deleted unread).
+ * - Dedupe: by the signature label; when the token could not set labels (silently dropped, or a
+ *   422 on create, which is retried without labels) by the "(sig …)" mark in the title: the 100
+ *   most recently updated open issues, then GitHub issue search.
  */
 object CrashReporter {
     private const val TAG = "MultiCloneReport"
@@ -49,6 +59,19 @@ object CrashReporter {
 
     private fun dir(dataDir: String) = File(dataDir, DIR)
 
+    /** The end of the local crash log, read from its last bytes only (crash handler: cheap, never throws). */
+    fun logTail(f: File?): String = try {
+        if (f == null || !f.isFile) "" else java.io.RandomAccessFile(f, "r").use { r ->
+            val len = r.length()
+            val n = minOf(len, CrashReports.LOG_TAIL_BYTES).toInt()
+            val b = ByteArray(n)
+            r.seek(len - n); r.readFully(b)
+            CrashReports.logTail(String(b, Charsets.UTF_8), fromStart = n.toLong() == len)
+        }
+    } catch (_: Throwable) {
+        ""
+    }
+
     /** Saves one crash on the phone. Runs inside an uncaught-exception handler: never throws. */
     fun save(dataDir: String, e: Throwable, thread: String, process: String, crashLog: String) {
         try {
@@ -58,23 +81,30 @@ object CrashReporter {
                 BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, System.currentTimeMillis(),
             )
             val f = File(d, p.sig + ".txt")
-            val old = if (f.isFile) CrashReports.decode(f.readText()) else null
+            val old = if (f.isFile && f.length() <= CrashReports.MAX_FILE_BYTES) CrashReports.decode(f.readText()) else null
             if (old == null) {
                 val count = d.listFiles { x -> x.name.endsWith(".txt") }?.size ?: 0
                 if (count >= CrashReports.MAX_PENDING) return
             }
             val next = if (old != null) CrashReports.again(old, p.time) else p
-            val tmp = File(d, p.sig + ".tmp")
+            // per process: two processes of the app can crash with the same signature at once
+            val tmp = File(d, p.sig + "." + android.os.Process.myPid() + ".tmp")
             tmp.writeText(CrashReports.encode(next))
-            if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+            if (!tmp.renameTo(f)) { f.delete(); if (!tmp.renameTo(f)) tmp.delete() }
         } catch (_: Throwable) {
         }
     }
 
-    private fun pendingFiles(d: File): List<Pair<File, CrashReports.Pending>> =
-        d.listFiles { x -> x.name.endsWith(".txt") }.orEmpty().mapNotNull { f ->
-            val p = runCatching { CrashReports.decode(f.readText()) }.getOrNull()
-            if (p == null) { f.delete(); null } else f to p
+    private fun pendingFiles(d: File, now: Long): List<Pair<File, CrashReports.Pending>> =
+        d.listFiles().orEmpty().mapNotNull { f ->
+            when (CrashReports.fileAction(f.name, f.length(), now - f.lastModified())) {
+                CrashReports.FileAction.DELETE -> { f.delete(); null }
+                CrashReports.FileAction.KEEP -> null
+                CrashReports.FileAction.READ -> {
+                    val p = runCatching { CrashReports.decode(f.readText()) }.getOrNull()
+                    if (p == null) { f.delete(); null } else f to p
+                }
+            }
         }
 
     /** Main process start: send what is waiting, once a network is there. */
@@ -158,17 +188,48 @@ object CrashReporter {
 
     private fun utc(ms: Long) = synchronized(ISO) { ISO.format(Date(ms)) }.replace('T', ' ').removeSuffix("Z")
 
-    /** The open issue for [sig]: by its label, else by the mark in its title. */
+    private fun firstTitleMatch(a: JSONArray?, sig: String): JSONObject? {
+        if (a == null) return null
+        for (i in 0 until a.length()) {
+            val o = a.getJSONObject(i)
+            if (CrashReports.titleMatches(o.optString("title"), o.has("pull_request"), sig)) return o
+        }
+        return null
+    }
+
+    /**
+     * The open issue for [sig]: by its label; else (labels not set by the token) by the mark in
+     * its title among the 100 most recently updated open issues; else by issue search (a search
+     * that fails is ignored: its index can lag, the local once-a-day rule still holds).
+     */
     private fun findOpen(sig: String): JSONObject? {
         val byLabel = JSONArray(http("GET", CrashReports.ISSUES_URL + "?state=open&per_page=5&labels=" + CrashReports.sigLabel(sig), null))
         if (byLabel.length() > 0) return byLabel.getJSONObject(0)
         val recent = JSONArray(http("GET", CrashReports.ISSUES_URL + "?state=open&per_page=100&sort=updated", null))
-        val mark = CrashReports.titleMark(sig)
-        for (i in 0 until recent.length()) {
-            val o = recent.getJSONObject(i)
-            if (o.optString("title").contains(mark) && !o.has("pull_request")) return o
+        firstTitleMatch(recent, sig)?.let { return it }
+        val found = try {
+            val q = java.net.URLEncoder.encode(CrashReports.searchQuery(sig), "UTF-8")
+            JSONObject(http("GET", "https://api.github.com/search/issues?per_page=5&q=$q", null)).optJSONArray("items")
+        } catch (e: HttpError) {
+            if (e.code == 401) throw e
+            null
         }
-        return null
+        return firstTitleMatch(found, sig)
+    }
+
+    private fun create(p: CrashReports.Pending, device: CrashReports.Device) {
+        val body = JSONObject()
+            .put("title", CrashReports.title(p))
+            .put("body", CrashReports.issueBody(device, p, utc(p.time)))
+            .put("labels", JSONArray(CrashReports.labels(p.sig)))
+        try {
+            http("POST", CrashReports.ISSUES_URL, body)
+        } catch (e: HttpError) {
+            if (!CrashReports.retryWithoutLabels(e.code)) throw e
+            // labels refused: the issue is still found by the signature mark in its title
+            body.remove("labels")
+            http("POST", CrashReports.ISSUES_URL, body)
+        }
     }
 
     /** Sends the waiting reports. true = done for now, false = try again later (network). */
@@ -176,7 +237,7 @@ object CrashReporter {
         if (!enabled) return true
         val d = dir(context.applicationInfo.dataDir)
         val now = System.currentTimeMillis()
-        val files = pendingFiles(d)
+        val files = pendingFiles(d, now)
         val drop = CrashReports.toDrop(files.map { it.second }, now)
         val state = readState(d)
         val device = device()
@@ -189,11 +250,7 @@ object CrashReporter {
                 if (action == CrashReports.Action.SKIP) { f.delete(); continue }
                 try {
                     if (action == CrashReports.Action.CREATE) {
-                        val body = JSONObject()
-                            .put("title", CrashReports.title(p))
-                            .put("body", CrashReports.issueBody(device, p, utc(p.time)))
-                            .put("labels", JSONArray().put(CrashReports.LABEL).put(CrashReports.sigLabel(p.sig)))
-                        http("POST", CrashReports.ISSUES_URL, body)
+                        create(p, device)
                     } else {
                         val n = issue!!.getInt("number")
                         http("POST", CrashReports.ISSUES_URL + "/" + n + "/comments",
