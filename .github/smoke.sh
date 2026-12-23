@@ -454,16 +454,29 @@ for S in drawer copies stats cleanup settings security notifications about pick;
 done
 # 0.2.17 (info): dialogs, the settings menu and «پشتیبان‌گیری» (owner: restyle of the old look)
 # as ui-<name>.png; nothing in them is confirmed (BACK closes each)
-for G in error report stability delete rename color missing popup backup; do
+for G in error report report_send stability delete rename color missing popup backup; do
   timeout 30 adb shell am start -n $HOST/.UiGallerySmokeActivity --es show $G >/dev/null 2>&1; sleep 7
   # «گزارش خطا» reads logcat: Android 13+ first asks "Allow access to all device logs?" (system
   # dialog, not Hamzad's); BACK declines it, then the report dialog itself is shown
   [ $G = report ] && { shot $SHOTS/ui-report-system.png; timeout 20 adb shell input keyevent KEYCODE_BACK; sleep 6; }
+  # 0.2.20: the log-access prompt may or may not come again; BACK only while Hamzad's dialog is not shown
+  if [ $G = report_send ]; then
+    ui_dump $SHOTS/ui-report_send-pre-ui.xml
+    grep -q "id/report_send\"" $SHOTS/ui-report_send-pre-ui.xml || { timeout 20 adb shell input keyevent KEYCODE_BACK; sleep 6; }
+  fi
+  case $G in report|report_send) ui_dump $SHOTS/ui-$G-ui.xml
+    res "$G (info) send-button=$(grep -q 'id/report_send"' $SHOTS/ui-$G-ui.xml && echo yes || echo no) enabled=$(grep -oE 'resource-id="[^"]*:id/report_send"[^>]*enabled="(true|false)"' $SHOTS/ui-$G-ui.xml | grep -oE 'enabled="[a-z]+"' | head -1)" ;;
+  esac
   shot $SHOTS/ui-$G.png
   [ -s $SHOTS/ui-$G.png ] && NSHOT=$((NSHOT+1))
   timeout 20 adb shell input keyevent KEYCODE_BACK; sleep 2
   timeout 20 adb shell input keyevent KEYCODE_BACK; sleep 2
 done
+# 0.2.20 (info): the picker's loading state, held by the debug extra (what shows while the engine restarts)
+timeout 30 adb shell am start -n $HOST/.ScreenSmokeActivity --es screen pickloading >/dev/null 2>&1; sleep 7
+ui_dump $SHOTS/pick-loading-ui.xml; shot $SHOTS/pick-loading.png
+res "pick-loading (info) text=$(grep -q 'در حال بارگذاری برنامه‌ها' $SHOTS/pick-loading-ui.xml && echo yes || echo no) empty-state=$(grep -q 'id/empty_title' $SHOTS/pick-loading-ui.xml && grep -q 'برنامه‌ای پیدا نشد' $SHOTS/pick-loading-ui.xml && echo yes || echo no)"
+timeout 20 adb shell input keyevent KEYCODE_BACK; sleep 2
 # 0.2.13 (info): the app picker scrolls — first visible app labels before / after a swipe
 timeout 30 adb shell am start -n $HOST/.ScreenSmokeActivity --es screen pick >/dev/null 2>&1; sleep 9
 ui_dump $SHOTS/pick-top-ui.xml; shot $SHOTS/pick-top.png

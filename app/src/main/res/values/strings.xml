@@ -53,6 +53,15 @@
     <string name="report_copy">کپی</string>
     <string name="report_share">ارسال</string>
     <string name="report_copied">گزارش کپی شد.</string>
+    <!-- 0.2.20 «ارسال گزارش» (ManualReporter) -->
+    <string name="report_send_manual">ارسال گزارش</string>
+    <string name="report_send_off">ارسال گزارش در این نسخه فعال نیست</string>
+    <string name="report_send_preparing">در حال آماده‌سازی گزارش…</string>
+    <string name="report_send_queued">گزارش در صف ارسال است</string>
+    <string name="report_send_queued_note">در صف ارسال؛ با وصل شدن اینترنت فرستاده می‌شود.</string>
+    <string name="report_send_done">گزارش ارسال شد</string>
+    <string name="report_send_failed">ارسال گزارش انجام نشد</string>
+    <string name="report_send_limit">امروز %1$s گزارش فرستاده‌اید؛ فردا دوباره می‌توانید.</string>
     <string name="google_services">سرویس‌های گوگل در نسخه‌ها</string>
     <string name="google_services_on">سرویس‌های گوگل در نسخه‌ها روشن شد؛ از اجرای بعدی هر نسخه اعمال می‌شود.</string>
     <string name="google_services_off">سرویس‌های گوگل در نسخه‌ها خاموش شد؛ از اجرای بعدی هر نسخه برداشته می‌شود.</string>
@@ -223,6 +232,7 @@ https://github.com/Black00Z/Blacks-BlackBox
     <string name="pick_section_favorites">مورد علاقه</string>
     <string name="pick_section_apps">برنامه‌ها</string>
     <string name="pick_section_system">برنامه‌های سیستمی</string>
+    <string name="pick_loading_apps">در حال بارگذاری برنامه‌ها…</string>
     <string name="pick_loading">در حال خواندن برنامه‌های گوشی…</string>
     <string name="pick_no_apps">برنامه‌ای برای ساختن نسخه پیدا نشد.</string>
     <string name="pick_no_results">برنامه‌ای با «%1$s» پیدا نشد.</string>

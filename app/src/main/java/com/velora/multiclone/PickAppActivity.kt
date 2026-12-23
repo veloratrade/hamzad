@@ -57,6 +57,8 @@ class PickAppActivity : AppCompatActivity() {
         data class Header(val section: AppPicker.Section, val count: Int) : PickItem()
         data class AppItem(val app: AppPicker.App) : PickItem()
         data class Skeleton(val n: Int) : PickItem()
+        /** 0.2.20: «در حال بارگذاری برنامه‌ها…» line above the skeleton rows. */
+        object Loading : PickItem()
     }
 
     companion object {
@@ -67,6 +69,8 @@ class PickAppActivity : AppCompatActivity() {
         private const val TYPE_TILE = 2
         private const val TYPE_SKELETON = 3
         private const val PAYLOAD_FAV = "fav"
+        /** Debug builds only: keep the loading state for the smoke's screenshot (ScreenSmokeActivity pickloading). */
+        const val EXTRA_SMOKE_HOLD_LOADING = "smoke_hold_loading"
     }
 
     private val adapter = AppAdapter()
@@ -74,6 +78,10 @@ class PickAppActivity : AppCompatActivity() {
     private var rowsByPkg: Map<String, AppRow> = emptyMap()
     private var copies: Map<String, Int> = emptyMap()
     private var loadingApps = true
+    // 0.2.20: the engine may still be restarting (e.g. right after an update); see AppPicker.state
+    private var engine = AppPicker.EngineWait.WAITING
+    private var loadAttempt = 0
+    private var engineAttempt = 0
     private var chip = AppPicker.Chip.ALL
     private var mode = AppPicker.LayoutMode.LIST
     private lateinit var list: RecyclerView
@@ -126,6 +134,10 @@ class PickAppActivity : AppCompatActivity() {
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun afterTextChanged(s: Editable?) { applyFilter() }
         })
+        if (BuildConfig.DEBUG && intent.getBooleanExtra(EXTRA_SMOKE_HOLD_LOADING, false)) {
+            applyFilter()
+            return
+        }
         loadApps()
         loadCopies()
     }
@@ -225,6 +237,13 @@ class PickAppActivity : AppCompatActivity() {
             }.getOrDefault(emptyList())
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
+                // 0.2.20: nothing found (or the read failed) -> stay on «در حال بارگذاری…» and read again
+                loadAttempt++
+                val retry = AppPicker.retryDelayMs(loadAttempt, rows.size)
+                if (retry != null) {
+                    list.postDelayed({ if (!isFinishing && !isDestroyed) loadApps() }, retry)
+                    return@runOnUiThread
+                }
                 all = rows
                 rowsByPkg = rows.associateBy { it.pkg }
                 loadingApps = false
@@ -241,6 +260,17 @@ class PickAppActivity : AppCompatActivity() {
         Engine.read({ Engine.listClones(applicationContext).map { it.packageName } }) { result ->
             if (isFinishing || isDestroyed) return@read
             copies = AppPicker.copiesByPackage(result.getOrDefault(emptyList()))
+            // 0.2.20: the engine's first answer; if no apps were found while it was restarting, read them again
+            engineAttempt++
+            engine = AppPicker.engineAfter(engineAttempt, result.isSuccess)
+            when {
+                engine == AppPicker.EngineWait.WAITING -> list.postDelayed({ if (!isFinishing && !isDestroyed) loadCopies() }, 1500)
+                engine == AppPicker.EngineWait.READY && AppPicker.reloadOnEngineReady(all.size, loadingApps) -> {
+                    loadAttempt = 0
+                    loadApps()
+                    return@read
+                }
+            }
             applyFilter()
         }
     }
@@ -254,9 +284,9 @@ class PickAppActivity : AppCompatActivity() {
         val favs = FavoriteStore.all(this)
         val apps = all.map { AppPicker.App(it.pkg, it.label, it.isSystem, it.isGame, copies[it.pkg] ?: 0, it.pkg in favs, it.kind) }
         val items = AppPicker.build(apps, query, chip)
-        val state = AppPicker.state(loadingApps, apps, items)
+        val state = AppPicker.state(loadingApps, engine, apps, items)
         val shown: List<PickItem> = when (state) {
-            AppPicker.State.LOADING -> (0 until 8).map { PickItem.Skeleton(it) }
+            AppPicker.State.LOADING -> listOf<PickItem>(PickItem.Loading) + (0 until 8).map { PickItem.Skeleton(it) }
             AppPicker.State.LIST -> items.map {
                 when (it) {
                     is AppPicker.Item.Header -> PickItem.Header(it.section, it.count)
@@ -407,7 +437,7 @@ class PickAppActivity : AppCompatActivity() {
         }
 
         override fun getItemViewType(position: Int) = when (getItem(position)) {
-            is PickItem.Header -> TYPE_HEADER
+            is PickItem.Header, PickItem.Loading -> TYPE_HEADER
             is PickItem.Skeleton -> TYPE_SKELETON
             is PickItem.AppItem -> if (mode == AppPicker.LayoutMode.GRID) TYPE_TILE else TYPE_ROW
         }
@@ -439,6 +469,12 @@ class PickAppActivity : AppCompatActivity() {
                     h.icon.visibility = if (fav) View.VISIBLE else View.GONE
                     h.title.setText(if (fav) R.string.pick_section_favorites else R.string.pick_section_all)
                     h.count.text = PersianDigits.toPersian(item.count)
+                }
+                PickItem.Loading -> {
+                    val h = holder as HeaderHolder
+                    h.icon.visibility = View.GONE
+                    h.title.setText(R.string.pick_loading_apps)
+                    h.count.text = ""
                 }
                 is PickItem.Skeleton -> Unit
                 is PickItem.AppItem -> bindApp(holder as AppHolder, item.app)
@@ -503,6 +539,7 @@ class PickAppActivity : AppCompatActivity() {
             a is PickItem.Header && b is PickItem.Header -> a.section == b.section
             a is PickItem.AppItem && b is PickItem.AppItem -> a.app.pkg == b.app.pkg
             a is PickItem.Skeleton && b is PickItem.Skeleton -> a.n == b.n
+            a === PickItem.Loading && b === PickItem.Loading -> true
             else -> false
         }
 

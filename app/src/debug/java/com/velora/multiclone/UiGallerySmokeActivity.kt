@@ -13,7 +13,7 @@ import com.velora.multiclone.core.Clone
  * Debug builds only (0.2.17): opens one dialog / menu / screen of the app for the UI screenshots
  * (owner request: every place in the old look restyled; before/after shots).
  * `am start -n com.velora.multiclone/.UiGallerySmokeActivity --es show <name>` with <name> one of
- * error, report, stability, delete, rename, color, missing, popup, backup. Shows it with the real
+ * error, report, report_send (0.2.20), stability, delete, rename, color, missing, popup, backup. Shows it with the real
  * code path (nothing is confirmed: the smoke only takes a screenshot and presses BACK) and logs
  * "UI_SHOWN <name>" (tag MCSMOKE). Theme.Hamzad, like the main screen the dialogs open from.
  */
@@ -32,6 +32,8 @@ class UiGallerySmokeActivity : AppCompatActivity() {
         when (show) {
             "error" -> ReportDialog.showError(this, getString(R.string.engine_init_title), getString(R.string.launch_failed))
             "report" -> ReportDialog.open(this)
+            // 0.2.20: «ارسال گزارش» drawn as in a build with the reports token (nothing is sent)
+            "report_send" -> ReportDialog.open(this, previewSend = true)
             "popup" -> SettingsMenu.show(this, anchor)
             "backup" -> { startActivity(Intent(this, com.velora.multiclone.backup.BackupActivity::class.java)); finish() }
             else -> {

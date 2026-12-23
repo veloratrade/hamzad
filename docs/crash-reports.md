@@ -37,6 +37,23 @@ labels were applied (warning if not: dedupe then runs on the title mark), finds 
 comments, and closes it. Failure is an error annotation plus the job summary; the step is
 `continue-on-error`, so it never holds back the APK. Signature `000000000000` is reserved for it.
 
+## Manual reports «ارسال گزارش» (0.2.20)
+Owner approved: a gold «ارسال گزارش» button on the «گزارش خطا» screen (under its message; copy /
+share unchanged). It files the current diagnostic report as one issue in the same repository with
+label `manual` (title `[manual] Hamzad <version> – <maker> <model>, Android <n> (<time> UTC)`).
+- Body (`ManualReports.body`, clonecore, table tests in `ManualReportsTest`): device, Android/API,
+  OS skin, Hamzad version, then the report. Logcat is limited to Hamzad's own tags and the system's
+  process/package lines (`ManualReports.KEEP_TAGS`; a copy's own log lines are dropped and counted),
+  then the whole text goes through `CrashReports.redact`. Package names stay.
+- Size: report part at most 56 000 chars, body 60 000 (GitHub's limit is 65 536). The head
+  sections (device, «علت‌های توقف», «پردازش‌های نسخه‌ها», «آخرین کرش بومی», engine death log) are
+  kept; the log part is trimmed from its oldest lines, so the lines nearest the tap stay.
+- Made and redacted at the tap, kept in Hamzad's private files, sent by WorkManager (network
+  constraint, exponential backoff). The button is disabled while one is queued («در صف ارسال»);
+  a toast says «گزارش در صف ارسال است», then «گزارش ارسال شد» if the screen is still open.
+- At most 3 a day per phone (rolling 24 h, counted when queued).
+- Builds without the token (debug, PR) show the button disabled with «ارسال گزارش در این نسخه فعال نیست».
+
 ## Before public release
 Add one line about automatic diagnostic reports to the privacy policy. Rotate the token each
 release.

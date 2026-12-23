@@ -176,6 +176,45 @@ class AppPickerTest {
         for ((input, want) in t) assertEquals(want, AppPicker.state(input.first, input.second, input.third))
     }
 
+    @Test fun loadingWhileEngineStartsTable() {
+        val some = AppPicker.build(apps, "")
+        val none = emptyList<App>()
+        val noItems = emptyList<Item>()
+        val W = AppPicker.EngineWait.WAITING; val R = AppPicker.EngineWait.READY; val X = AppPicker.EngineWait.GAVE_UP
+        data class Row(val loading: Boolean, val engine: AppPicker.EngineWait, val apps: List<App>, val items: List<Item>, val want: State)
+        val t = listOf(
+            Row(true, W, none, noItems, State.LOADING),
+            Row(true, R, none, noItems, State.LOADING),
+            Row(true, X, apps, some, State.LOADING),
+            // the update case: nothing read yet, engine restarting -> loading, never «no apps»
+            Row(false, W, none, noItems, State.LOADING),
+            Row(false, R, none, noItems, State.NO_APPS),
+            Row(false, X, none, noItems, State.NO_APPS),
+            // apps read: shown even while the engine starts
+            Row(false, W, apps, some, State.LIST),
+            Row(false, W, apps, noItems, State.NO_RESULTS),
+            Row(false, R, apps, some, State.LIST),
+        )
+        for (r in t) assertEquals(r.toString(), r.want, AppPicker.state(r.loading, r.engine, r.apps, r.items))
+    }
+
+    @Test fun retryTable() {
+        // attempt, apps found, expected delay
+        val t = listOf(
+            Triple(1, 0, 1000L), Triple(2, 0, 2000L), Triple(3, 0, 4000L), Triple(4, 0, null),
+            Triple(1, 5, null), Triple(3, 1, null), Triple(0, 0, null),
+        )
+        for ((attempt, found, want) in t) assertEquals("$attempt/$found", want, AppPicker.retryDelayMs(attempt, found))
+        val reload = listOf(Triple(0, false, true), Triple(0, true, false), Triple(3, false, false), Triple(3, true, false))
+        for ((found, loading, want) in reload) assertEquals("$found/$loading", want, AppPicker.reloadOnEngineReady(found, loading))
+        val engine = listOf(
+            Triple(1, true, AppPicker.EngineWait.READY), Triple(3, true, AppPicker.EngineWait.READY),
+            Triple(1, false, AppPicker.EngineWait.WAITING), Triple(2, false, AppPicker.EngineWait.WAITING),
+            Triple(3, false, AppPicker.EngineWait.GAVE_UP),
+        )
+        for ((attempt, ok, want) in engine) assertEquals("$attempt/$ok", want, AppPicker.engineAfter(attempt, ok))
+    }
+
     @Test fun copiesByPackage() {
         assertEquals(mapOf("a.b" to 2, "c.d" to 1), AppPicker.copiesByPackage(listOf("a.b", "c.d", "a.b")))
         assertTrue(AppPicker.copiesByPackage(emptyList()).isEmpty())

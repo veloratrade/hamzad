@@ -159,7 +159,8 @@ object CrashReporter {
 
     class HttpError(val code: Int) : IOException("HTTP $code")
 
-    private fun http(method: String, url: String, body: JSONObject?): String {
+    /** 0.2.20: also used by ManualReporter (same token, same repo). */
+    internal fun http(method: String, url: String, body: JSONObject?): String {
         val c = URL(url).openConnection() as HttpURLConnection
         try {
             c.requestMethod = method
@@ -186,7 +187,7 @@ object CrashReporter {
 
     private fun parseTime(s: String?): Long? = runCatching { synchronized(ISO) { ISO.parse(s!!)!!.time } }.getOrNull()
 
-    private fun utc(ms: Long) = synchronized(ISO) { ISO.format(Date(ms)) }.replace('T', ' ').removeSuffix("Z")
+    internal fun utc(ms: Long) = synchronized(ISO) { ISO.format(Date(ms)) }.replace('T', ' ').removeSuffix("Z")
 
     private fun firstTitleMatch(a: JSONArray?, sig: String): JSONObject? {
         if (a == null) return null
