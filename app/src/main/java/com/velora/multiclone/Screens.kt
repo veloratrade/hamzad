@@ -41,6 +41,12 @@ class CopiesActivity : HzScreen() {
     override val titleRes = R.string.copies_title
     private val adapter by lazy { CloneCardAdapter(this, changed = { content.removeAllViews(); build() }) }
 
+    // 0.2.16: the grid below is a wrap_content RecyclerView, as on the home screen; under the
+    // default ScrollView it stopped after one screen of cards (~10 with more copies listed).
+    // NestedScrollView, like the home screen, lets it lay out every card.
+    override fun scrollContainer(): android.widget.FrameLayout =
+        androidx.core.widget.NestedScrollView(this).apply { isFillViewport = true; overScrollMode = View.OVER_SCROLL_NEVER }
+
     override fun build() {
         loadCopies { clones ->
             note(getString(R.string.copies_count, PersianDigits.toPersian(clones.size)))

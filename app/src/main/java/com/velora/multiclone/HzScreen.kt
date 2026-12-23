@@ -42,7 +42,7 @@ abstract class HzScreen : AppCompatActivity() {
         root.addView(View(this).apply { setBackgroundColor(Color.argb(150, 0, 0, 0)) }, FrameLayout.LayoutParams(-1, -1))
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(header(), LinearLayout.LayoutParams(-1, dp(64)))
-        val scroll = ScrollView(this).apply { isFillViewport = true; overScrollMode = View.OVER_SCROLL_NEVER }
+        val scroll = scrollContainer()
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(4), dp(14), dp(28)) }
         scroll.addView(content, ViewGroup.LayoutParams(-1, -2))
         col.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -69,6 +69,16 @@ abstract class HzScreen : AppCompatActivity() {
     }
 
     abstract fun build()
+
+    /**
+     * The container that scrolls [content]. A framework ScrollView measures its child with
+     * UNSPECIFIED *and the viewport height as a size hint* (API 23+); a wrap_content
+     * RecyclerView under it takes the hint as its height and lays out only one screen of items.
+     * Screens that hold such a list override this with a NestedScrollView (hint 0, every item
+     * laid out), as the home grid does (0.2.16, [CopiesActivity]).
+     */
+    protected open fun scrollContainer(): FrameLayout =
+        ScrollView(this).apply { isFillViewport = true; overScrollMode = View.OVER_SCROLL_NEVER }
 
     private fun header(): View {
         val h = FrameLayout(this).apply { layoutDirection = View.LAYOUT_DIRECTION_LTR }
