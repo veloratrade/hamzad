@@ -44,4 +44,13 @@
     <color name="hz_active">#FF3FD96B</color>
     <color name="hz_gold_divider">#55E2B65A</color>
     <color name="hz_home_bg">#FF000000</color>
+    <!-- 0.2.14 picker + copy sheet -->
+    <color name="hz_gold_hairline">#4DD9B566</color>
+    <color name="hz_gold_dim">#80D9B566</color>
+    <color name="hz_text_secondary">#A6FFFFFF</color>
+    <color name="hz_text_tertiary">#73FFFFFF</color>
+    <color name="hz_sheet_bg">#FF14110C</color>
+    <color name="hz_icon_box">#1FF6DC8E</color>
+    <color name="hz_skeleton">#FF1E1A13</color>
+    <color name="hz_skeleton_hi">#FF3A3122</color>
 </resources>

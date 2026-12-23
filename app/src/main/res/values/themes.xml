@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <!-- Vazirmatn everywhere (0.2.4): the theme font plus every Material 3 text appearance. -->
     <style name="Base.Theme.MultiClone" parent="Theme.Material3.DayNight">
         <item name="fontFamily">@font/vazirmatn</item>
@@ -263,5 +263,163 @@
     <style name="Theme.Hamzad.Gold">
         <item name="android:windowBackground">@android:color/black</item>
         <item name="android:navigationBarColor">@android:color/black</item>
+    </style>
+
+    <!-- 0.2.14 «انتخاب برنامه»: edge-to-edge black and gold, no action bar (own header). -->
+    <style name="Theme.Hamzad.Picker" parent="Theme.Hamzad">
+        <item name="colorPrimary">@color/hz_gold</item>
+        <item name="colorOnPrimary">@color/hz_on_gold</item>
+        <item name="colorSecondary">@color/hz_gold</item>
+        <item name="colorSurface">#FF0B0A08</item>
+        <item name="colorControlHighlight">#33D9B566</item>
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:enforceNavigationBarContrast" tools:targetApi="29">false</item>
+    </style>
+
+    <!-- Type scale of the 0.2.14 screens (8dp grid; Vazirmatn 700 / 500 / 400). -->
+    <style name="HzType" parent="">
+        <item name="android:fontFamily">@font/vazirmatn</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:textColor">@color/hz_text</item>
+    </style>
+    <style name="HzType.Headline">
+        <item name="android:fontFamily">@font/vazirmatn_bold</item>
+        <item name="android:textSize">24sp</item>
+        <item name="android:lineSpacingExtra">4sp</item>
+    </style>
+    <style name="HzType.Title">
+        <item name="android:fontFamily">@font/vazirmatn_bold</item>
+        <item name="android:textSize">20sp</item>
+    </style>
+    <style name="HzType.Item">
+        <item name="android:fontFamily">@font/vazirmatn_medium</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:lineSpacingExtra">2sp</item>
+    </style>
+    <style name="HzType.Body">
+        <item name="android:textSize">14sp</item>
+        <item name="android:lineSpacingExtra">4sp</item>
+        <item name="android:textColor">@color/hz_text_secondary</item>
+    </style>
+    <style name="HzType.Caption">
+        <item name="android:textSize">12sp</item>
+        <item name="android:textColor">@color/hz_text_secondary</item>
+    </style>
+    <style name="HzType.Section">
+        <item name="android:fontFamily">@font/vazirmatn_bold</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/hz_gold</item>
+    </style>
+    <style name="HzType.Badge">
+        <item name="android:fontFamily">@font/vazirmatn_medium</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:textColor">@color/hz_gold_light</item>
+    </style>
+    <style name="HzType.Chip">
+        <item name="android:fontFamily">@font/vazirmatn_medium</item>
+        <item name="fontFamily">@font/vazirmatn_medium</item>
+        <item name="android:textSize">14sp</item>
+    </style>
+
+    <style name="HzChip" parent="Widget.Material3.Chip.Filter">
+        <item name="chipBackgroundColor">@color/hz_chip_bg</item>
+        <item name="chipStrokeColor">@color/hz_chip_stroke</item>
+        <item name="chipStrokeWidth">1dp</item>
+        <item name="chipCornerRadius">20dp</item>
+        <item name="chipMinHeight">40dp</item>
+        <item name="chipStartPadding">8dp</item>
+        <item name="chipEndPadding">8dp</item>
+        <item name="checkedIconVisible">false</item>
+        <item name="chipIconVisible">false</item>
+        <item name="android:textColor">@color/hz_chip_text</item>
+        <item name="android:textAppearance">@style/HzType.Chip</item>
+        <item name="rippleColor">#40F6DC8E</item>
+    </style>
+
+    <style name="HzSearch" parent="Widget.Material3.TextInputLayout.OutlinedBox">
+        <item name="boxStrokeColor">@color/hz_search_stroke</item>
+        <item name="boxStrokeWidth">1dp</item>
+        <item name="boxStrokeWidthFocused">1dp</item>
+        <item name="boxBackgroundColor">#0FF6DC8E</item>
+        <item name="boxCornerRadiusTopStart">28dp</item>
+        <item name="boxCornerRadiusTopEnd">28dp</item>
+        <item name="boxCornerRadiusBottomStart">28dp</item>
+        <item name="boxCornerRadiusBottomEnd">28dp</item>
+        <item name="hintEnabled">false</item>
+        <item name="startIconTint">@color/hz_gold</item>
+        <item name="endIconTint">@color/hz_gold_light</item>
+    </style>
+
+    <!-- 0.2.14 copy sheet (⋮ of a home card): edge-to-edge modal bottom sheet. -->
+    <style name="HzSheetDialog" parent="Theme.Material3.Dark.BottomSheetDialog">
+        <item name="fontFamily">@font/vazirmatn</item>
+        <item name="android:fontFamily">@font/vazirmatn</item>
+        <item name="colorPrimary">@color/hz_gold</item>
+        <item name="colorOnPrimary">@color/hz_on_gold</item>
+        <item name="colorControlHighlight">#33D9B566</item>
+        <item name="bottomSheetStyle">@style/HzSheet</item>
+        <item name="enableEdgeToEdge">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:backgroundDimAmount">0.62</item>
+    </style>
+    <style name="HzSheet" parent="Widget.Material3.BottomSheet.Modal">
+        <item name="backgroundTint">@android:color/transparent</item>
+        <item name="android:elevation">0dp</item>
+        <!-- CloneSheet applies the navigation-bar inset itself, so its glass reaches the screen edge -->
+        <item name="paddingBottomSystemWindowInsets">false</item>
+        <item name="paddingLeftSystemWindowInsets">false</item>
+        <item name="paddingRightSystemWindowInsets">false</item>
+    </style>
+    <style name="HzSheetButton" parent="Widget.Material3.Button">
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">56dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="cornerRadius">28dp</item>
+        <item name="android:fontFamily">@font/vazirmatn_bold</item>
+        <item name="android:textSize">16sp</item>
+        <item name="iconGravity">textStart</item>
+        <item name="iconSize">20dp</item>
+        <item name="iconPadding">8dp</item>
+    </style>
+    <style name="HzSheetButton.Gold">
+        <item name="backgroundTint">@color/hz_gold</item>
+        <item name="android:textColor">@color/hz_on_gold</item>
+        <item name="iconTint">@color/hz_on_gold</item>
+        <item name="rippleColor">#33000000</item>
+    </style>
+    <style name="HzSheetButton.Outline" parent="Widget.Material3.Button.OutlinedButton">
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">56dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="cornerRadius">28dp</item>
+        <item name="android:fontFamily">@font/vazirmatn_bold</item>
+        <item name="android:textSize">16sp</item>
+        <item name="iconGravity">textStart</item>
+        <item name="iconSize">20dp</item>
+        <item name="iconPadding">8dp</item>
+        <item name="strokeColor">@color/hz_gold_dim</item>
+        <item name="strokeWidth">1dp</item>
+        <item name="android:textColor">@color/hz_gold_light</item>
+        <item name="iconTint">@color/hz_gold_light</item>
+        <item name="rippleColor">#33D9B566</item>
+    </style>
+    <style name="HzSheetButton.Danger" parent="HzSheetButton.Outline">
+        <item name="strokeColor">#99E5484D</item>
+        <item name="android:textColor">@color/hz_danger</item>
+        <item name="iconTint">@color/hz_danger</item>
+        <item name="rippleColor">#33E5484D</item>
+    </style>
+    <style name="HzRoundIcon12" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">12dp</item>
+    </style>
+    <style name="HzRoundIcon16" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">16dp</item>
     </style>
 </resources>

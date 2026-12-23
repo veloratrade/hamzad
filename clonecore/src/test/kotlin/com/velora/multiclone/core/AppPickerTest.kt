@@ -41,12 +41,13 @@ class AppPickerTest {
 
     private val apps = listOf(
         App("com.android.chrome", "Chrome", system = true),
-        App("org.telegram.messenger", "تلگرام", copies = 2),
-        App("com.whatsapp", "WhatsApp", favorite = true, copies = 1),
+        App("org.telegram.messenger", "تلگرام", copies = 2, kind = AppPicker.Kind.MESSENGER),
+        App("com.whatsapp", "WhatsApp", favorite = true, copies = 1, kind = AppPicker.Kind.MESSENGER),
         App("com.android.settings", "تنظیمات", system = true, favorite = true),
         App("ir.divar", "دیوار"),
         App("com.android.camera2", "دوربین", system = true),
         App("com.king.candy", "Candy Crush", game = true),
+        App("com.instagram.android", "اینستاگرام", kind = AppPicker.Kind.SOCIAL),
         App("ir.divar", "دیوار"),   // duplicate package -> listed once
     )
 
@@ -58,30 +59,109 @@ class AppPickerTest {
     }
 
     @Test fun buildTable() {
-        val t: List<Pair<String, List<String>>> = listOf(
-            "" to listOf(
+        // query, chip, expected rows
+        val t: List<Triple<String, AppPicker.Chip, List<String>>> = listOf(
+            Triple("", AppPicker.Chip.ALL, listOf(
                 "#FAVORITES:2", "com.android.settings", "com.whatsapp",
-                "#APPS:3", "org.telegram.messenger", "ir.divar", "com.king.candy",
-                "#SYSTEM:2", "com.android.camera2", "com.android.chrome",
-            ),
-            "تل" to listOf("#APPS:1", "org.telegram.messenger"),
-            "WHATS" to listOf("#FAVORITES:1", "com.whatsapp"),
-            "android" to listOf("#FAVORITES:1", "com.android.settings", "#SYSTEM:2", "com.android.camera2", "com.android.chrome"),
-            "تنظيمات" to listOf("#FAVORITES:1", "com.android.settings"),   // Arabic ي typed
-            "zzz" to emptyList<String>(),
+                // phone apps by name, then system apps by name
+                "#ALL:6", "com.instagram.android", "org.telegram.messenger", "ir.divar", "com.king.candy",
+                "com.android.camera2", "com.android.chrome",
+            )),
+            Triple("تل", AppPicker.Chip.ALL, listOf("#ALL:1", "org.telegram.messenger")),
+            Triple("WHATS", AppPicker.Chip.ALL, listOf("#FAVORITES:1", "com.whatsapp")),
+            // the package is not shown any more but still found
+            Triple("android", AppPicker.Chip.ALL, listOf("#FAVORITES:1", "com.android.settings", "#ALL:3", "com.instagram.android", "com.android.camera2", "com.android.chrome")),
+            Triple("تنظيمات", AppPicker.Chip.ALL, listOf("#FAVORITES:1", "com.android.settings")),   // Arabic ي typed
+            Triple("zzz", AppPicker.Chip.ALL, emptyList()),
+            Triple("", AppPicker.Chip.MESSENGER, listOf("#FAVORITES:1", "com.whatsapp", "#ALL:1", "org.telegram.messenger")),
+            Triple("", AppPicker.Chip.SOCIAL, listOf("#ALL:1", "com.instagram.android")),
+            Triple("", AppPicker.Chip.SYSTEM, listOf("#FAVORITES:1", "com.android.settings", "#ALL:2", "com.android.camera2", "com.android.chrome")),
+            Triple("chr", AppPicker.Chip.SYSTEM, listOf("#ALL:1", "com.android.chrome")),
+            Triple("chr", AppPicker.Chip.MESSENGER, emptyList()),
         )
-        for ((q, want) in t) assertEquals("query=[$q]", want, rows(AppPicker.build(apps, q)))
+        for ((q, chip, want) in t) assertEquals("query=[$q] chip=$chip", want, rows(AppPicker.build(apps, q, chip)))
     }
 
     @Test fun sectionTable() {
         val t = listOf(
-            App("a.b", "x") to Section.APPS,
-            App("a.b", "x", system = true) to Section.SYSTEM,
+            App("a.b", "x") to Section.ALL,
+            App("a.b", "x", system = true) to Section.ALL,
             App("a.b", "x", favorite = true) to Section.FAVORITES,
             App("a.b", "x", system = true, favorite = true) to Section.FAVORITES,
-            App("a.b", "x", game = true, copies = 3) to Section.APPS,
+            App("a.b", "x", game = true, copies = 3) to Section.ALL,
         )
         for ((app, want) in t) assertEquals(app.toString(), want, AppPicker.sectionOf(app))
+    }
+
+    @Test fun categoryTable() {
+        val social = AppPicker.ANDROID_CATEGORY_SOCIAL
+        val t = listOf(
+            // package, ApplicationInfo.category, expected kind
+            Triple("org.telegram.messenger", -1, AppPicker.Kind.MESSENGER),
+            Triple("org.telegram.messenger", social, AppPicker.Kind.MESSENGER),   // messenger wins over "social"
+            Triple("com.whatsapp.w4b", -1, AppPicker.Kind.MESSENGER),
+            Triple("ir.nasim", -1, AppPicker.Kind.MESSENGER),                     // Bale
+            Triple("ir.eitaa.messenger", 7, AppPicker.Kind.MESSENGER),
+            Triple("com.whatsappx", -1, AppPicker.Kind.UNKNOWN),                  // prefix must end at a dot
+            Triple("com.instagram.android", -1, AppPicker.Kind.SOCIAL),
+            Triple("com.example.forum", social, AppPicker.Kind.SOCIAL),           // Android's own category
+            Triple("com.example.maps", 6, AppPicker.Kind.UNKNOWN),
+            Triple("ir.divar", -1, AppPicker.Kind.UNKNOWN),
+        )
+        for ((pkg, cat, want) in t) assertEquals("$pkg/$cat", want, AppPicker.categoryOf(pkg, cat))
+    }
+
+    @Test fun chipTable() {
+        val m = App("a.m", "m", kind = AppPicker.Kind.MESSENGER)
+        val s = App("a.s", "s", kind = AppPicker.Kind.SOCIAL)
+        val u = App("a.u", "u")
+        val sys = App("a.y", "y", system = true)
+        val sysM = App("a.z", "z", system = true, kind = AppPicker.Kind.MESSENGER)
+        val t = listOf(
+            // app, chip, listed?
+            Triple(u, AppPicker.Chip.ALL, true),
+            Triple(u, AppPicker.Chip.MESSENGER, false),   // unknown kind: only under «همه»
+            Triple(u, AppPicker.Chip.SOCIAL, false),
+            Triple(u, AppPicker.Chip.SYSTEM, false),
+            Triple(m, AppPicker.Chip.MESSENGER, true),
+            Triple(m, AppPicker.Chip.SOCIAL, false),
+            Triple(s, AppPicker.Chip.SOCIAL, true),
+            Triple(s, AppPicker.Chip.MESSENGER, false),
+            Triple(sys, AppPicker.Chip.SYSTEM, true),
+            Triple(sys, AppPicker.Chip.ALL, true),
+            Triple(sysM, AppPicker.Chip.SYSTEM, true),
+            Triple(sysM, AppPicker.Chip.MESSENGER, true),
+        )
+        for ((app, chip, want) in t) assertEquals("${app.pkg}/$chip", want, AppPicker.matchesChip(app, chip))
+    }
+
+    @Test fun statusTable() {
+        val t = listOf(0 to AppPicker.Status.READY, 1 to AppPicker.Status.HAS_COPY, 5 to AppPicker.Status.HAS_COPY)
+        for ((n, want) in t) assertEquals("copies=$n", want, AppPicker.status(App("a.b", "x", copies = n)))
+    }
+
+    @Test fun layoutTable() {
+        val L = AppPicker.LayoutMode.LIST; val G = AppPicker.LayoutMode.GRID
+        // width dp, font scale, grid columns
+        val cols = listOf(
+            Triple(320, 1f, 3), Triple(360, 1f, 3), Triple(399, 1f, 3), Triple(411, 1f, 4),
+            Triple(600, 1f, 4), Triple(411, 1.15f, 4), Triple(411, 1.3f, 3), Triple(411, 2f, 3),
+        )
+        for ((w, f, want) in cols) {
+            assertEquals("w=$w f=$f", want, AppPicker.gridColumns(w, f))
+            assertEquals(want, AppPicker.columnsFor(G, w, f))
+            assertEquals(1, AppPicker.columnsFor(L, w, f))
+        }
+        val header = Item.Header(Section.ALL, 3)
+        val row = Item.Row(App("a.b", "x"), Section.ALL)
+        val spans = listOf(
+            Triple(header, L, 1), Triple(row, L, 1), Triple(header, G, 4), Triple(row, G, 1),
+        )
+        for ((item, mode, want) in spans) assertEquals("$item/$mode", want, AppPicker.spanOf(item, mode, if (mode == G) 4 else 1))
+        val saved = listOf(null to L, "" to L, "list" to L, "grid" to G, " GRID " to G, "tiles" to L)
+        for ((s, want) in saved) assertEquals("[$s]", want, AppPicker.decodeLayout(s))
+        for (m in AppPicker.LayoutMode.values()) assertEquals(m, AppPicker.decodeLayout(AppPicker.encodeLayout(m)))
+        assertEquals(G, AppPicker.toggle(L)); assertEquals(L, AppPicker.toggle(G))
     }
 
     @Test fun stateTable() {
