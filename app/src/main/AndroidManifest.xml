@@ -5,6 +5,11 @@
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
     <uses-permission android:name="com.android.launcher.permission.INSTALL_SHORTCUT" />
+    <!-- 0.2.15 «اجرای نسخه‌ها»: foreground service while copies run (EngineKeepService). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <application
         android:name=".MultiCloneApp"
@@ -76,6 +81,23 @@
 
         <!-- Runs in the engine's ":black" process. The main and copy processes bind it so Android
              keeps ":black" as important as they are (and restarts it if killed); see EngineLink. -->
+        <!-- 0.2.15 «اجرای بدون توقف»: notification permission + battery question, then runs the copy. -->
+        <activity
+            android:name=".StabilityActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.MultiClone.Transparent" />
+
+        <!-- 0.2.15 «اجرای نسخه‌ها»: main process, foreground while copies run (see EngineKeepService). -->
+        <service
+            android:name=".EngineKeepService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps the user's app copies (virtualized apps the user started) running in the background until none runs." />
+        </service>
+
         <service
             android:name=".KeepAliveService"
             android:exported="false"

@@ -223,7 +223,11 @@ object Engine {
         // it is there before the copy's first activity starts.
         CloneLook.ensure(listOf(clone))
         syncGoogleServices(context, clone.slot)
-        return core().launchApk(clone.packageName, clone.slot)
+        val ok = core().launchApk(clone.packageName, clone.slot)
+        // 0.2.15 «اجرای نسخه‌ها»: keeps Hamzad, its engine and the running copies important to
+        // Android while copies run (EngineKeepService); ends by itself when none runs.
+        if (ok) EngineKeepService.start(context)
+        return ok
     }
 
     /**

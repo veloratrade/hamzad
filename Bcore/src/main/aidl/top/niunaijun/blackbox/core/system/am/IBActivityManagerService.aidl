@@ -63,4 +63,7 @@ interface IBActivityManagerService {
 
     // 0.2.6 round 2: appId of the copy process with that Linux pid, -1 if none (HostIdentity).
     int getAppIdForPid(int pid);
+
+    // 0.2.15: a stub process assigned to nothing asks to run this copy's process (SlotAdoption).
+    boolean adoptSlot(String packageName, String processName, int userId);
 }

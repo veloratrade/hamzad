@@ -268,4 +268,13 @@ https://github.com/Black00Z/Blacks-BlackBox
     <string name="sheet_stopped">«%1$s» متوقف شد.</string>
     <string name="sheet_stop_failed">توقف «%1$s» انجام نشد.</string>
     <string name="sheet_star_add">افزودن به مورد علاقه</string>
+    <!-- 0.2.15 «اجرای نسخه‌ها» / «اجرای بدون توقف» -->
+    <string name="keep_channel">اجرای نسخه‌ها</string>
+    <string name="keep_channel_desc">تا وقتی نسخه‌ای در حال اجراست، همزاد آن را در پس‌زمینه فعال نگه می‌دارد.</string>
+    <string name="keep_title">نسخه‌ها در حال اجرا هستند</string>
+    <string name="keep_text">همزاد نسخه‌های باز را در پس‌زمینه فعال نگه می‌دارد.</string>
+    <string name="stability_title">اجرای بدون توقف</string>
+    <string name="stability_message">برای این‌که اندروید نسخه‌ها را در پس‌زمینه بی‌صدا نبندد، همزاد یک اعلان «اجرای نسخه‌ها» نشان می‌دهد و باید از محدودیت باتری معاف باشد. در صفحه‌های بعد «اجازه» را بزنید. این سؤال فقط یک بار پرسیده می‌شود.</string>
+    <string name="stability_allow">اجازه می‌دهم</string>
+    <string name="stability_later">بعداً</string>
 </resources>

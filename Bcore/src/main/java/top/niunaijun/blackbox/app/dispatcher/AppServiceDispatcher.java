@@ -222,7 +222,7 @@ public class AppServiceDispatcher {
         if (record != null && record.getService() != null) {
             return record.getService();
         }
-        Service service = BlackBoxCore.currentActivityThread().createService(serviceInfo, token);
+        Service service = BlackBoxCore.currentActivityThread().createService(serviceInfo, token, proxyServiceRecord.mUserId);
         if (service == null)
             return null;
         record = new ServiceRecord();

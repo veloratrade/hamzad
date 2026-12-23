@@ -50,6 +50,9 @@ object EngineLink {
     @Volatile var lastRecovery: String? = null
         private set
 
+    private const val RECONNECT_MS = 5_000L
+    private val reconnect by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
+
     private val probe = Executors.newCachedThreadPool { r -> Thread(r, "multiclone-probe").apply { isDaemon = true } }
 
     private val connection = object : ServiceConnection {
@@ -58,7 +61,17 @@ object EngineLink {
             Log.i(TAG, "engine server connected (${kind})")
         }
 
-        override fun onServiceDisconnected(name: ComponentName?) = serverGone("disconnected")
+        override fun onServiceDisconnected(name: ComponentName?) {
+            val at = SystemClock.elapsedRealtime()
+            serverGone("disconnected")
+            // 0.2.15: Android normally restarts ":black" for this binding at once; when it is not
+            // back after a few seconds (restart delayed or dropped), bind again.
+            if (kind == Kind.MAIN) {
+                reconnect.postDelayed({
+                    if (connectedAt < at) rebind("not back ${RECONNECT_MS / 1000}s after disconnect")
+                }, RECONNECT_MS)
+            }
+        }
 
         override fun onBindingDied(name: ComponentName?) {
             serverGone("binding died")
@@ -80,6 +93,11 @@ object EngineLink {
                 // The restarted server has no record of this process; a second process of the same
                 // copy would then be started over the same data. End this one instead.
                 CrashLog.note("copy process ${CrashLog.processName()} ended: engine server $why")
+                // 0.2.15: the reason shows in Android's exit history («علت‌های توقف»).
+                if (Build.VERSION.SDK_INT >= 30) runCatching {
+                    (MultiCloneApp.appContext.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager)
+                        .setProcessStateSummary("engine-gone:$why".toByteArray())
+                }
                 Process.killProcess(Process.myPid())
             }
             Kind.MAIN -> runCatching { BlackBoxCore.get().resetServiceConnections() }

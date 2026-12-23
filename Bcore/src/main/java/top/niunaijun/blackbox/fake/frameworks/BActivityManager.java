@@ -85,6 +85,16 @@ public class BActivityManager extends BlackManager<IBActivityManagerService> {
         }
     }
 
+    /** 0.2.15: see BProcessManagerService.adoptSlot. False when refused or the server did not answer. */
+    public boolean adoptSlot(String packageName, String processName, int userId) {
+        try {
+            IBActivityManagerService service = getService();
+            return service != null && service.adoptSlot(packageName, processName, userId);
+        } catch (Throwable e) {
+            return false;
+        }
+    }
+
     public void startActivity(Intent intent, int userId) {
         int retryCount = 0;
         final int maxRetries = 3;

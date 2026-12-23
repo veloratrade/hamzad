@@ -31,7 +31,14 @@ object ReportDialog {
             "اندروید" to "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
             "سرویس‌های گوگل در نسخه‌ها" to if (Settings.googleServices(context)) "روشن" else "خاموش",
         )
-        return ErrorReport.build(header, MultiCloneApp.initErrorText, CrashLog.read(), logcat)
+        header["اجرای نسخه‌ها (اعلان)"] = if (EngineKeepService.running) "فعال" else "غیرفعال"
+        header["محدودیت باتری"] = if (StabilityPrompt.ignoringBattery(context)) "بدون محدودیت" else "بهینه‌سازی روشن"
+        header["اجازه‌ی اعلان"] = if (StabilityPrompt.notificationsAllowed(context)) "دارد" else "ندارد"
+        // 0.2.15 «علت‌های توقف» (Android's exit history) and «لاگ لحظه‌ی توقف موتور».
+        val exits = runCatching { ExitHistory.reportText(context) }.getOrElse { "خوانده نشد: ${it.message}" }
+        val death = EngineRestore.lastDeathLog(context) ?: ""
+        return ErrorReport.build(header, MultiCloneApp.initErrorText, CrashLog.read(), logcat,
+            exits = exits, engineDeathLog = death)
     }
 
     /** Shows [message] (Persian) with «گزارش خطا» copy/share buttons. */

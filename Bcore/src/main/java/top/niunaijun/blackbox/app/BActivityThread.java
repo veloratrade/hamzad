@@ -235,7 +235,27 @@ public class BActivityThread extends IBActivityThread.Stub {
     }
 
     public Service createService(ServiceInfo serviceInfo, IBinder token) {
+        return createService(serviceInfo, token, -1);
+    }
+
+    /**
+     * 0.2.15: a stub process Android started again by itself (a service of it was still bound by
+     * other copies after its process died) belongs to nothing in the engine. It asks the engine to
+     * be given to the copy whose service arrived (SlotAdoption) instead of refusing every service
+     * while the engine starts that copy in yet another slot (phone log 0.2.14: STALE_SLOT loop).
+     */
+    private void adoptIfUnassigned(ServiceInfo serviceInfo, int userId) {
+        if (getAppConfig() != null || serviceInfo == null || userId < 0 || serviceInfo.packageName == null) return;
+        String proc = serviceInfo.processName != null ? serviceInfo.processName : serviceInfo.packageName;
+        boolean ok = BlackBoxCore.getBActivityManager().adoptSlot(serviceInfo.packageName, proc, userId);
+        Slog.w(TAG, "MultiCloneProc SLOT_ADOPT service " + serviceInfo.packageName + "/" + serviceInfo.name
+                + " (" + proc + ") user=" + userId + " pid=" + android.os.Process.myPid() + " assigned=" + ok
+                + " now=" + (getAppConfig() == null ? "nothing" : getAppConfig().packageName));
+    }
+
+    public Service createService(ServiceInfo serviceInfo, IBinder token, int userId) {
         if (!BActivityThread.currentActivityThread().isInit()) {
+            adoptIfUnassigned(serviceInfo, userId);
             if (!slotAssignedTo(serviceInfo)) return null;
             BActivityThread.currentActivityThread().bindApplication(serviceInfo.packageName, serviceInfo.processName);
         }

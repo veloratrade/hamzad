@@ -22,6 +22,11 @@ import com.velora.multiclone.core.ErrorReport
  */
 object CloneActions {
     fun launch(activity: Activity, clone: Clone) {
+        // 0.2.15: one-time «اجرای بدون توقف» question on the user's first «اجرا» (StabilityPrompt).
+        StabilityPrompt.beforeLaunch(activity, clone) { launchNow(activity, clone) }
+    }
+
+    private fun launchNow(activity: Activity, clone: Clone) {
         Toast.makeText(activity, activity.getString(R.string.launching, clone.displayName), Toast.LENGTH_SHORT).show()
         Engine.run({ Engine.launch(activity.applicationContext, clone) }) { result ->
             if (activity.isFinishing || activity.isDestroyed) return@run
