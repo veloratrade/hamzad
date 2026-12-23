@@ -237,6 +237,72 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+  smoke-legacy:
+    # 0.2.18 (owner 2026-12-23): Android 11-12L (API 30-32), same smoke.sh, REPORTED only: the
+    # release job does not need this job (its gate stays the API 33-37 `smoke` job above).
+    # The owner's Xiaomi (Redmi Note 8 Pro) runs MIUI 12.5 on Android 11 (API 30).
+    name: Emulator smoke API ${{ matrix.api }} (reported, not a gate)
+    needs: smoke-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        api: ['30', '31', '32']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: apks-x86_64
+          path: apks
+      - name: Free disk space for the emulator
+        # Run 50846897212: API 33 and 37 never booted, "Not enough space to create userdata
+        # partition" (4.0 / 7.1 GB free, 7.4 GB needed). Drop toolchains this job does not use.
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /usr/share/swift \
+            /opt/hostedtoolcache/CodeQL /usr/local/lib/android/sdk/ndk /usr/local/share/powershell \
+            /usr/local/julia* /opt/az || true
+          sudo docker image prune -af >/dev/null 2>&1 || true
+          df -h / | tail -1
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+      - name: Emulator API ${{ matrix.api }} + smoke
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          force-avd-creation: false
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          disable-animations: true
+          script: bash .github/smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-api${{ matrix.api }}
+          path: smoke-out
+          retention-days: 14
+      # UI screenshots: main screen (with the copy) and copy detail, before (0.2.1 host) and after
+      # (this build), side by side with design/mockups (0.2.8: hamzad-home-v2.png), plus every
+      # screen reachable from the new home. Information only: this
+      # step never decides the smoke result.
+      - name: Screenshots side by side with the mockups
+        if: always()
+        run: bash .github/screens.sh ${{ matrix.api }} || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens-api${{ matrix.api }}
+          path: screens-out
+          if-no-files-found: warn
+          retention-days: 30
+
   gms-smoke:
     # A copy must see Google Play services like a normal app on the phone (0.2.2: apps in
     # copies said "Get Google Play services"). Google Play images: GMS + Play Store, the same
@@ -340,7 +406,13 @@ jobs:
           MC_KEY_PASSWORD: ${{ secrets.MC_KEY_PASSWORD }}
           # Optional override of the OAuth Web client ID (default: hamzadWebClientId in gradle.properties).
           HAMZAD_WEB_CLIENT_ID: ${{ secrets.HAMZAD_WEB_CLIENT_ID }}
-        run: ./gradlew --no-daemon --stacktrace :app:assembleRelease
+          # 0.2.18 automatic crash reports (Issues read/write on veloratrade/hamzad-reports only).
+          # Only the release build of a push to main gets it; PR / other builds build with an empty
+          # token, which turns sending off (app/build.gradle -> BuildConfig.HAMZAD_REPORTS_TOKEN).
+          HAMZAD_REPORTS_TOKEN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.HAMZAD_REPORTS_TOKEN || '' }}
+        run: |
+          if [ -n "$HAMZAD_REPORTS_TOKEN" ]; then echo "crash reports: on (token set)"; else echo "crash reports: off (no token for this build)"; fi
+          ./gradlew --no-daemon --stacktrace :app:assembleRelease
 
       - name: Verify signature
         id: apk
