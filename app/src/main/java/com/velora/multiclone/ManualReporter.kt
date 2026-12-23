@@ -29,24 +29,20 @@ import java.util.concurrent.TimeUnit
  * - The issue text is made and redacted when the user taps, written to Hamzad's private files,
  *   and sent by WorkManager ([SendWorker]) once a network is there (exponential backoff; works on
  *   «بهینه», no battery exemption).
- * - At most [ManualReports.MAX_PER_DAY] a day per phone (counted when queued); one at a time.
+ * - One at a time; no daily limit of its own (0.2.20). It counts toward the per-phone abuse cap
+ *   of new issues ([CrashReports.MAX_NEW_PER_DAY]); when that is used up it waits and retries.
  * - Only builds with the reports token (signed release from main) can send; debug and PR builds
  *   show «ارسال گزارش در این نسخه فعال نیست».
  */
 object ManualReporter {
     private const val TAG = "MultiCloneReport"
     private const val WORK = "hamzad-manual-report"
-    private const val PREFS = "manual_reports"
-    private const val KEY_TIMES = "queued_at"
     const val KEY_SENT = "sent"
 
     /** The report is built without ErrorReport's 120 000-char cap; ManualReports.fit caps it. */
     const val FULL_MAX_CHARS = 1_000_000
 
     private fun file(context: Context) = File(context.filesDir, "manual-report/pending.json")
-
-    private fun times(context: Context): List<Long> =
-        ManualReports.decodeTimes(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_TIMES, null))
 
     /** A manual report is waiting to be sent (call off the UI thread). */
     fun queuedNow(context: Context): Boolean = runCatching {
@@ -56,18 +52,17 @@ object ManualReporter {
 
     /** What the button shows now (call off the UI thread). */
     fun state(context: Context): ManualReports.Button =
-        ManualReports.buttonState(CrashReporter.enabled, CrashReporter.enabled && queuedNow(context), times(context), System.currentTimeMillis())
+        ManualReports.buttonState(CrashReporter.enabled, CrashReporter.enabled && queuedNow(context))
 
     /**
      * Makes the issue from [report] (the full «گزارش خطا» text) and queues it. null when this
-     * build cannot send or the day's limit is used. Call off the UI thread.
+     * build cannot send or one is already queued. Call off the UI thread.
      */
     @Synchronized
     fun queue(context: Context, report: String): UUID? {
         val app = context.applicationContext
         val now = System.currentTimeMillis()
-        val sent = times(app)
-        if (ManualReports.buttonState(CrashReporter.enabled, queuedNow(app), sent, now) != ManualReports.Button.READY) return null
+        if (ManualReports.buttonState(CrashReporter.enabled, queuedNow(app)) != ManualReports.Button.READY) return null
         val device = CrashReporter.device()
         val time = CrashReporter.utc(now)
         val o = JSONObject()
@@ -76,8 +71,6 @@ object ManualReporter {
         val f = file(app)
         f.parentFile?.mkdirs()
         f.writeText(o.toString())
-        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(KEY_TIMES, ManualReports.encodeTimes(sent + now, now)).apply()
         val req = OneTimeWorkRequestBuilder<SendWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
@@ -92,6 +85,8 @@ object ManualReporter {
         if (!f.isFile) return false
         if (!CrashReporter.enabled) { f.delete(); return false }
         val o = runCatching { JSONObject(f.readText()) }.getOrNull() ?: run { f.delete(); return false }
+        // the per-phone abuse cap (shared with the automatic reports): over it, wait and retry
+        if (!CrashReporter.reserveNewIssue(context)) throw IOException("daily cap of new issues reached")
         val body = JSONObject().put("title", o.optString("title")).put("body", o.optString("body"))
             .put("labels", JSONArray(ManualReports.labels()))
         try {

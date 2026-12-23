@@ -17,7 +17,6 @@ import com.google.android.material.button.MaterialButton
 import com.velora.multiclone.core.CopyProcesses
 import com.velora.multiclone.core.ErrorReport
 import com.velora.multiclone.core.ManualReports
-import com.velora.multiclone.core.PersianDigits
 import java.util.concurrent.TimeUnit
 
 /** «گزارش خطا»: collects the local crash log + this app's own logcat; copy or share it. */
@@ -131,8 +130,6 @@ object ReportDialog {
         when (shown) {
             ManualReports.Button.OFF_IN_BUILD -> show(false, app.getString(R.string.report_send_off))
             ManualReports.Button.QUEUED -> show(false, app.getString(R.string.report_send_queued_note))
-            ManualReports.Button.DAILY_LIMIT ->
-                show(false, app.getString(R.string.report_send_limit, PersianDigits.toPersian(ManualReports.MAX_PER_DAY)))
             ManualReports.Button.READY -> show(true, null)
         }
         var stopWatching: (() -> Unit)? = null
@@ -152,8 +149,6 @@ object ReportDialog {
                         Toast.makeText(app, R.string.report_send_failed, Toast.LENGTH_SHORT).show()
                         when (again) {
                             ManualReports.Button.READY -> show(true, null)
-                            ManualReports.Button.DAILY_LIMIT ->
-                                show(false, app.getString(R.string.report_send_limit, PersianDigits.toPersian(ManualReports.MAX_PER_DAY)))
                             ManualReports.Button.QUEUED -> show(false, app.getString(R.string.report_send_queued_note))
                             ManualReports.Button.OFF_IN_BUILD -> show(false, app.getString(R.string.report_send_off))
                         }

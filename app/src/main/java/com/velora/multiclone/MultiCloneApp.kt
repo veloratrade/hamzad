@@ -58,8 +58,15 @@ class MultiCloneApp : Application() {
             registerActivityLifecycleCallbacks(AppLock.Tracker)
             // 0.2.10: installs scheduled with the old daily request move to the 12-hour one.
             step("backup schedule") { com.velora.multiclone.backup.BackupWorker.sync(this) }
-            // 0.2.18: automatic crash reports saved by any process are sent when there is a network
-            step("crash reports") { CrashReporter.schedule(this) }
+            // 0.2.18: automatic crash reports saved by any process are sent when there is a network.
+            // 0.2.20: first Android's exit history (ANR, native crash, kills) is read, off the main thread.
+            step("crash reports") {
+                val app = this
+                Thread({
+                    runCatching { ExitReports.scan(app) }.onFailure { CrashLog.record("exit reports", it) }
+                    runCatching { CrashReporter.schedule(app) }
+                }, "multiclone-reports").start()
+            }
         }
     }
 

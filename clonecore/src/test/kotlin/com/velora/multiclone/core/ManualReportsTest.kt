@@ -8,8 +8,6 @@ import org.junit.Test
 
 /** 0.2.20 «ارسال گزارش»: pure parts, one table per rule. */
 class ManualReportsTest {
-    private val day = CrashReports.DAY_MS
-    private val now = 1_800_000_000_000L
 
     private val device = CrashReports.Device("samsung", "SM-A266B", "17", 37, "One UI 9.0")
 
@@ -138,46 +136,14 @@ class ManualReportsTest {
         assertTrue(ManualReports.body(device, "0.2.20", 23, "t", huge).length <= ManualReports.MAX_BODY_CHARS)
     }
 
-    @Test fun rateLimitTable() {
-        data class Row(val name: String, val queued: List<Long>, val may: Boolean, val left: Int)
-        val t = listOf(
-            Row("none", emptyList(), true, 3),
-            Row("two today", listOf(now - 1000, now - 2000), true, 1),
-            Row("three today", listOf(now - 1000, now - 2000, now - 3000), false, 0),
-            Row("three, one older than a day", listOf(now - 1000, now - 2000, now - day - 1), true, 1),
-            Row("clock moved back: future counts", listOf(now + 3600_000, now - 1, now - 2), false, 0),
-            Row("far future ignored", listOf(now + 2 * day, now - 1, now - 2), true, 1),
-        )
-        for (r in t) {
-            assertEquals(r.name, r.may, ManualReports.mayQueue(r.queued, now))
-            assertEquals(r.name, r.left, ManualReports.left(r.queued, now))
-        }
-    }
-
     @Test fun buttonTable() {
-        val full = listOf(now - 1, now - 2, now - 3)
-        // token, queued now, queue times, expected
+        // token, queued now, expected (0.2.20: no daily limit of its own)
         val t = listOf(
-            Triple(Pair(false, false), emptyList<Long>(), Button.OFF_IN_BUILD),
-            Triple(Pair(false, true), full, Button.OFF_IN_BUILD),
-            Triple(Pair(true, true), emptyList<Long>(), Button.QUEUED),
-            Triple(Pair(true, true), full, Button.QUEUED),
-            Triple(Pair(true, false), full, Button.DAILY_LIMIT),
-            Triple(Pair(true, false), listOf(now - 1), Button.READY),
-            Triple(Pair(true, false), emptyList<Long>(), Button.READY),
+            Triple(false, false, Button.OFF_IN_BUILD),
+            Triple(false, true, Button.OFF_IN_BUILD),
+            Triple(true, true, Button.QUEUED),
+            Triple(true, false, Button.READY),
         )
-        for ((flags, queued, want) in t) {
-            assertEquals("$flags $queued", want, ManualReports.buttonState(flags.first, flags.second, queued, now))
-        }
-    }
-
-    @Test fun timesCodec() {
-        val t = listOf(
-            null to emptyList<Long>(),
-            "" to emptyList(),
-            "1,2,x, 3 " to listOf(1L, 2L, 3L),
-        )
-        for ((s, want) in t) assertEquals("[$s]", want, ManualReports.decodeTimes(s))
-        assertEquals("${now - 5}", ManualReports.encodeTimes(listOf(now - 5, now - day - 5), now))
+        for ((token, queued, want) in t) assertEquals("$token $queued", want, ManualReports.buttonState(token, queued))
     }
 }

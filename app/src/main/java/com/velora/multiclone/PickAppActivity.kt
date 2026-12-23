@@ -82,6 +82,7 @@ class PickAppActivity : AppCompatActivity() {
     private var engine = AppPicker.EngineWait.WAITING
     private var loadAttempt = 0
     private var engineAttempt = 0
+    private var emptyReported = false
     private var chip = AppPicker.Chip.ALL
     private var mode = AppPicker.LayoutMode.LIST
     private lateinit var list: RecyclerView
@@ -298,7 +299,15 @@ class PickAppActivity : AppCompatActivity() {
         adapter.submitList(shown) { if (scrollTop) list.scrollToPosition(0) }
         when (state) {
             AppPicker.State.LOADING, AppPicker.State.LIST -> hideEmpty()
-            AppPicker.State.NO_APPS -> showEmpty(R.drawable.hz_ill_apps, getString(R.string.pick_no_apps_title), getString(R.string.pick_no_apps))
+            AppPicker.State.NO_APPS -> {
+                // 0.2.20: empty although the engine answered: reported automatically (non-fatal), once
+                if (engine == AppPicker.EngineWait.READY && !emptyReported) {
+                    emptyReported = true
+                    NonFatal.report(this, com.velora.multiclone.core.ProblemReports.Event.PICKER_EMPTY,
+                        "app picker empty after the engine answered\nreads=$loadAttempt engineReads=$engineAttempt sdk=${android.os.Build.VERSION.SDK_INT}")
+                }
+                showEmpty(R.drawable.hz_ill_apps, getString(R.string.pick_no_apps_title), getString(R.string.pick_no_apps))
+            }
             AppPicker.State.NO_RESULTS -> if (query.isBlank()) {
                 showEmpty(R.drawable.hz_ill_apps, getString(R.string.pick_empty_chip_title), getString(R.string.pick_empty_chip))
             } else {

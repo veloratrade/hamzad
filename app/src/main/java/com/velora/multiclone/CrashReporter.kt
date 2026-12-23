@@ -7,11 +7,14 @@ import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
+import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import com.velora.multiclone.core.CrashReports
+import com.velora.multiclone.core.ProblemReports
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -30,9 +33,12 @@ import java.util.concurrent.TimeUnit
  * - Every process (Hamzad's screens, the engine ":black", each copy's process) saves an uncaught
  *   crash as one small file per signature in Hamzad's own files dir ([save], called from CrashLog).
  * - Hamzad's main process schedules [SendWorker] at start ([schedule]); WorkManager runs it when a
- *   network is there. It files each crash as an issue in veloratrade/hamzad-reports, or comments
- *   on the open issue with the same signature at most once a day, at most
- *   [CrashReports.MAX_PER_DAY] posts a day from one phone.
+ *   network is there. It files each report as an issue in veloratrade/hamzad-reports, or comments
+ *   on the open issue with the same signature (0.2.20: at most once an hour per signature; the
+ *   remembered signature → issue map avoids GitHub's list/search lag), within the per-phone abuse
+ *   cap ([CrashReports.MAX_NEW_PER_DAY] new issues, [CrashReports.MAX_COMMENTS_PER_DAY] comments a
+ *   day). 0.2.20: also ANR / native crash / kill exits ([ExitReports]) and non-fatal problems
+ *   ([NonFatal]); an hourly job reads the exit history and sends what waits.
  * - Sending is on only in the release build from main (BuildConfig.HAMZAD_REPORTS_TOKEN, set by
  *   CI); debug and PR builds have no token and send nothing.
  *
@@ -72,14 +78,40 @@ object CrashReporter {
         ""
     }
 
+    private const val JAVA_PIDS = "java-pids"
+
     /** Saves one crash on the phone. Runs inside an uncaught-exception handler: never throws. */
     fun save(dataDir: String, e: Throwable, thread: String, process: String, crashLog: String) {
         try {
-            val d = dir(dataDir); d.mkdirs()
+            val pid = android.os.Process.myPid()
             val p = CrashReports.pending(
                 CrashLog.stack(e), crashLog, process, thread,
-                BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, System.currentTimeMillis(),
+                BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, System.currentTimeMillis(), pid,
             )
+            write(dataDir, p)
+            // 0.2.20: this pid's exit record (REASON_CRASH) is then not reported a second time
+            val pids = File(dir(dataDir), JAVA_PIDS)
+            pids.writeText(ProblemReports.addPid(if (pids.isFile && pids.length() < 4096) pids.readText() else null, pid))
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** Pids whose Java crash was saved (newest 50). */
+    fun javaCrashPids(dataDir: String): Set<Int> = runCatching {
+        ProblemReports.pidsOf(File(dir(dataDir), JAVA_PIDS).takeIf { it.isFile }?.readText()).toSet()
+    }.getOrDefault(emptySet())
+
+    /**
+     * 0.2.20: saves any pending report (exit, non-fatal) like a crash: one file per signature, a
+     * repeat only counts. Any process; never throws.
+     */
+    fun saveReport(dataDir: String, p: CrashReports.Pending) {
+        try { write(dataDir, p) } catch (_: Throwable) {}
+    }
+
+    private fun write(dataDir: String, p: CrashReports.Pending) {
+        run {
+            val d = dir(dataDir); d.mkdirs()
             val f = File(d, p.sig + ".txt")
             val old = if (f.isFile && f.length() <= CrashReports.MAX_FILE_BYTES) CrashReports.decode(f.readText()) else null
             if (old == null) {
@@ -91,7 +123,6 @@ object CrashReporter {
             val tmp = File(d, p.sig + "." + android.os.Process.myPid() + ".tmp")
             tmp.writeText(CrashReports.encode(next))
             if (!tmp.renameTo(f)) { f.delete(); if (!tmp.renameTo(f)) tmp.delete() }
-        } catch (_: Throwable) {
         }
     }
 
@@ -107,16 +138,29 @@ object CrashReporter {
             }
         }
 
-    /** Main process start: send what is waiting, once a network is there. */
+    private const val PERIODIC = "hamzad-problem-reports"
+
+    /**
+     * Main process start: send what is waiting, once a network is there. 0.2.20: also keeps an
+     * hourly job (network constraint) that reads Android's exit history ([ExitReports]) and sends
+     * what waits (a report held by the hourly per-signature rule or the daily cap goes then).
+     */
     fun schedule(context: Context) {
         if (!enabled) return
-        val d = dir(context.applicationInfo.dataDir)
+        val app = context.applicationContext
+        runCatching {
+            val periodic = PeriodicWorkRequestBuilder<SendWorker>(1, TimeUnit.HOURS)
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .build()
+            WorkManager.getInstance(app).enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.KEEP, periodic)
+        }
+        val d = dir(app.applicationInfo.dataDir)
         if (d.listFiles { x -> x.name.endsWith(".txt") }.isNullOrEmpty()) return
         val req = OneTimeWorkRequestBuilder<SendWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.MINUTES)
             .build()
-        WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(WORK, ExistingWorkPolicy.KEEP, req)
+        WorkManager.getInstance(app).enqueueUniqueWork(WORK, ExistingWorkPolicy.KEEP, req)
     }
 
     // ------------------------------------------------------------ device
@@ -138,23 +182,52 @@ object CrashReporter {
 
     // ------------------------------------------------------------ sending
 
-    private class State(val sent: MutableList<Long>, val lastBySig: MutableMap<String, Long>)
+    /**
+     * Sent state: this phone's new issues and comments in the last day (abuse cap), the last post
+     * per signature (hourly rule) and the remembered signature → issue number map (0.2.20).
+     */
+    private class State(
+        val issues: MutableList<Long>, val comments: MutableList<Long>,
+        val lastBySig: MutableMap<String, Long>, var known: Map<String, CrashReports.Known>,
+    )
 
     private fun readState(d: File): State = runCatching {
         val o = JSONObject(File(d, STATE).readText())
-        val a = o.optJSONArray("sent") ?: JSONArray()
-        val sent = MutableList(a.length()) { a.getLong(it) }
+        fun longs(name: String): MutableList<Long> {
+            val a = o.optJSONArray(name) ?: JSONArray()
+            return MutableList(a.length()) { a.getLong(it) }
+        }
         val m = o.optJSONObject("last") ?: JSONObject()
-        State(sent, m.keys().asSequence().associateWith { m.getLong(it) }.toMutableMap())
-    }.getOrElse { State(mutableListOf(), mutableMapOf()) }
+        // before 0.2.20 one "sent" list held issues and comments: counted as issues
+        State(longs("issues").also { it += longs("sent") }, longs("comments"),
+            m.keys().asSequence().associateWith { m.getLong(it) }.toMutableMap(),
+            CrashReports.decodeIssueMap(o.optString("known")))
+    }.getOrElse { State(mutableListOf(), mutableListOf(), mutableMapOf(), emptyMap()) }
 
     private fun writeState(d: File, s: State, now: Long) {
         val o = JSONObject()
-        o.put("sent", JSONArray(CrashReports.recent(s.sent, now)))
+        o.put("issues", JSONArray(CrashReports.recent(s.issues, now)))
+        o.put("comments", JSONArray(CrashReports.recent(s.comments, now)))
         val last = JSONObject()
         for ((k, v) in s.lastBySig) if (now - v < 7 * CrashReports.DAY_MS) last.put(k, v)
         o.put("last", last)
-        runCatching { File(d, STATE).writeText(o.toString()) }
+        o.put("known", CrashReports.encodeIssueMap(s.known))
+        runCatching { d.mkdirs(); File(d, STATE).writeText(o.toString()) }
+    }
+
+    /**
+     * 0.2.20: one new issue of the per-phone cap for a manual report («ارسال گزارش»). false =
+     * the day's [CrashReports.MAX_NEW_PER_DAY] are used (the manual report waits).
+     */
+    @Synchronized
+    fun reserveNewIssue(context: Context): Boolean {
+        val d = dir(context.applicationInfo.dataDir)
+        val now = System.currentTimeMillis()
+        val state = readState(d)
+        if (!CrashReports.mayPost(state.issues, now, CrashReports.MAX_NEW_PER_DAY)) return false
+        state.issues.add(now)
+        writeState(d, state, now)
+        return true
     }
 
     class HttpError(val code: Int) : IOException("HTTP $code")
@@ -199,9 +272,10 @@ object CrashReporter {
     }
 
     /**
-     * The open issue for [sig]: by its label; else (labels not set by the token) by the mark in
-     * its title among the 100 most recently updated open issues; else by issue search (a search
-     * that fails is ignored: its index can lag, the local once-a-day rule still holds).
+     * The open issue for [sig]: by its label (the label-filtered list); else (labels not set by
+     * the token) by the mark in its title among the 100 most recently updated open issues; else
+     * by issue search (a search that fails is ignored: its index can lag; the remembered issue map
+     * and the hourly rule still hold).
      */
     private fun findOpen(sig: String): JSONObject? {
         val byLabel = JSONArray(http("GET", CrashReports.ISSUES_URL + "?state=open&per_page=5&labels=" + CrashReports.sigLabel(sig), null))
@@ -218,12 +292,22 @@ object CrashReporter {
         return firstTitleMatch(found, sig)
     }
 
-    private fun create(p: CrashReports.Pending, device: CrashReports.Device) {
+    /** The remembered issue [number] if it is still an open issue (a direct GET does not lag), else null. */
+    private fun openByNumber(number: Int): JSONObject? = try {
+        val o = JSONObject(http("GET", CrashReports.ISSUES_URL + "/" + number, null))
+        o.takeIf { it.optString("state") == "open" && !it.has("pull_request") }
+    } catch (e: HttpError) {
+        if (e.code == 401 || e.code == 403) throw e
+        null // 404 / 410: gone
+    }
+
+    /** Creates the issue; returns its number (0 if the answer had none). */
+    private fun create(p: CrashReports.Pending, device: CrashReports.Device): Int {
         val body = JSONObject()
             .put("title", CrashReports.title(p))
             .put("body", CrashReports.issueBody(device, p, utc(p.time)))
-            .put("labels", JSONArray(CrashReports.labels(p.sig)))
-        try {
+            .put("labels", JSONArray(CrashReports.labels(p.kind, p.sig)))
+        val out = try {
             http("POST", CrashReports.ISSUES_URL, body)
         } catch (e: HttpError) {
             if (!CrashReports.retryWithoutLabels(e.code)) throw e
@@ -231,9 +315,16 @@ object CrashReporter {
             body.remove("labels")
             http("POST", CrashReports.ISSUES_URL, body)
         }
+        return runCatching { JSONObject(out).optInt("number") }.getOrDefault(0)
     }
 
-    /** Sends the waiting reports. true = done for now, false = try again later (network). */
+    /**
+     * Sends the waiting reports. true = done for now, false = try again later (network).
+     * A report that may not go now (posted for its signature within the hour, or the day's cap
+     * reached) stays on the phone; repeats only raise its count; the hourly job sends it later as
+     * one post with that count.
+     */
+    @Synchronized
     fun sendAll(context: Context): Boolean {
         if (!enabled) return true
         val d = dir(context.applicationInfo.dataDir)
@@ -245,26 +336,41 @@ object CrashReporter {
         try {
             for ((f, p) in files.sortedBy { it.second.time }) {
                 if (p.sig in drop) { f.delete(); continue }
-                if (!CrashReports.mayPost(state.sent, now)) break // the day's quota is used; the rest waits
-                val issue = findOpen(p.sig)
+                val canCreate = CrashReports.mayPost(state.issues, now, CrashReports.MAX_NEW_PER_DAY)
+                val canComment = CrashReports.mayPost(state.comments, now, CrashReports.MAX_COMMENTS_PER_DAY)
+                if (!canCreate && !canComment) break // the day's cap is used; everything waits
+                val route = CrashReports.route(state.known, p.sig, state.lastBySig[p.sig], now)
+                if (route == CrashReports.Route.WAIT) continue
+                var issue: JSONObject? = null
+                if (route == CrashReports.Route.KNOWN_ISSUE) {
+                    issue = openByNumber(CrashReports.knownIssue(state.known, p.sig, now)!!)
+                    if (issue == null) state.known = CrashReports.forget(state.known, p.sig)
+                }
+                if (issue == null) issue = findOpen(p.sig)
                 val action = CrashReports.decide(issue != null, parseTime(issue?.optString("updated_at")), state.lastBySig[p.sig], now)
-                if (action == CrashReports.Action.SKIP) { f.delete(); continue }
+                if (action == CrashReports.Action.SKIP) continue
+                if (action == CrashReports.Action.CREATE && !canCreate) continue
+                if (action == CrashReports.Action.COMMENT && !canComment) continue
+                var number = 0
                 try {
                     if (action == CrashReports.Action.CREATE) {
-                        create(p, device)
+                        number = create(p, device)
+                        state.issues.add(now)
                     } else {
-                        val n = issue!!.getInt("number")
-                        http("POST", CrashReports.ISSUES_URL + "/" + n + "/comments",
+                        number = issue!!.getInt("number")
+                        http("POST", CrashReports.ISSUES_URL + "/" + number + "/comments",
                             JSONObject().put("body", CrashReports.commentBody(device, p, utc(p.time))))
+                        state.comments.add(now)
                     }
                 } catch (e: HttpError) {
                     if (e.code == 401 || e.code == 403 || e.code == 404) throw e
                     Log.w(TAG, "report ${p.sig} refused: ${e.code}") // malformed: dropped
                     f.delete(); continue
                 }
-                state.sent.add(now); state.lastBySig[p.sig] = now
+                state.lastBySig[p.sig] = now
+                if (number > 0) state.known = CrashReports.remember(state.known, p.sig, number, now)
                 f.delete()
-                Log.i(TAG, "report ${p.sig} sent: $action")
+                Log.i(TAG, "report ${p.kind} ${p.sig} sent: $action #$number")
             }
         } catch (e: HttpError) {
             // token revoked/rotated or the repo is unreachable for it: keep the files (bounded),
@@ -274,6 +380,9 @@ object CrashReporter {
         } catch (e: IOException) {
             Log.w(TAG, "reports not sent (network): ${e.javaClass.simpleName}")
             return false
+        } catch (e: org.json.JSONException) {
+            Log.w(TAG, "reports: unexpected answer: ${e.message}")
+            return true
         } finally {
             writeState(d, state, now)
         }
@@ -282,6 +391,8 @@ object CrashReporter {
 
     class SendWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
         override fun doWork(): Result = try {
+            // 0.2.20: Android's exit history first (ANR, native crash, kills), then send
+            runCatching { ExitReports.scan(applicationContext) }.onFailure { Log.w(TAG, "exit scan failed", it) }
             if (sendAll(applicationContext)) Result.success()
             else if (runAttemptCount < 5) Result.retry() else Result.success()
         } catch (t: Throwable) {

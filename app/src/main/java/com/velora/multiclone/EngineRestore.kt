@@ -6,6 +6,7 @@ import android.content.Context
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
+import com.velora.multiclone.core.ProblemReports
 import com.velora.multiclone.core.CopyProcesses
 import com.velora.multiclone.core.EngineRecovery
 import com.velora.multiclone.core.NativeCrash
@@ -81,6 +82,10 @@ object EngineRestore {
         if (!d.restore) {
             Log.w(TAG, "MultiCloneRestore GIVEUP deaths=${d.deathsInWindow} in 10 min")
             CrashLog.note("موتور همزاد در ۱۰ دقیقه ${d.deathsInWindow} بار متوقف شد؛ نسخه‌ها خودکار باز نشدند (با «اجرا» باز می‌شوند). علت آخر: $why")
+            // 0.2.20: reported automatically (non-fatal)
+            NonFatal.report(context, ProblemReports.Event.RESTORE_GAVE_UP,
+                "engine restore gave up after ${d.deathsInWindow} engine stops in 10 min\nlast engine exit: $why\ncopies to restore: " +
+                    copies.joinToString { "${it.packageName}@${it.userId}" })
             return
         }
         Log.i(TAG, "MultiCloneRestore START engine exit: $why, copies=${copies.joinToString { "${it.packageName}@${it.userId}" }} in ${d.delayMs}ms")
@@ -98,6 +103,11 @@ object EngineRestore {
             done += "${c.packageName}@${c.userId}=$state"
         }
         CrashLog.note("موتور همزاد پس از توقف ($why) دوباره راه افتاد؛ نسخه‌ها: ${done.joinToString(", ")}")
+        val failed = done.filter { it.endsWith("=FAILED") }
+        if (failed.isNotEmpty()) {
+            NonFatal.report(context, ProblemReports.Event.RESTORE_FAILED,
+                "engine restore failed for ${failed.size} of ${done.size} copies\nlast engine exit: $why\n" + done.joinToString("\n"))
+        }
     }
 
     /** Rewrites running.txt, procs.txt and the provider connections from the engine's live processes. */

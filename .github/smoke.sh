@@ -951,6 +951,13 @@ timeout 20 adb shell input keyevent KEYCODE_BACK; sleep 2
 go_home; sleep 2
 verdict copiesgrid $OK
 
+# 0.2.20 (info): automatic problem reports waiting on the phone (debug builds save them but never
+# send: no token). The host was restarted many times above, so its exit history was read.
+timeout 60 adb shell am start -W -n $HOST/.MainActivity >/dev/null 2>&1; sleep 8; go_home; sleep 2
+timeout 30 adb shell run-as $HOST sh -c 'for f in files/crash-reports/*.txt; do [ -f "$f" ] && sed -n "s/^kind=//p;s/^subject=//p;s/^count=//p" "$f" | tr "\n" "|"; echo; done' > $OUT/problem-reports.txt 2>&1 || true
+res "problem-reports (info) pending=$(grep -c . $OUT/problem-reports.txt) kinds=$(cut -d'|' -f2 $OUT/problem-reports.txt | sort | uniq -c | tr -s ' ' | tr '\n' ';')"
+head -20 $OUT/problem-reports.txt | sed 's/^/  report: /'
+
 # ---- clean install of the current host
 timeout 120 adb uninstall $HOST >/dev/null 2>&1 || true
 install_host apks/host.apk "$CUR_VER"

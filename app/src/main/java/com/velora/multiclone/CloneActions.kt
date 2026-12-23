@@ -34,6 +34,11 @@ object CloneActions {
             if (error == null && result.getOrNull() == true) Shortcuts.onLaunched(activity, clone)
             if (error != null || result.getOrNull() != true) {
                 EventStore.add(activity, AppEvent.Kind.ERROR, activity.getString(R.string.event_launch_failed, clone.displayName))
+                // 0.2.20: reported automatically (non-fatal); first line = the signature
+                NonFatal.report(activity, com.velora.multiclone.core.ProblemReports.Event.LAUNCH_FAILED,
+                    (if (error != null) "copy launch threw ${error.javaClass.name}" else "copy launch returned false") +
+                        "\napp=${clone.packageName} slot=${clone.slot} sdk=${android.os.Build.VERSION.SDK_INT}" +
+                        (error?.let { "\n" + CrashLog.stack(it) } ?: ""))
             }
             if (error != null) {
                 ReportDialog.showError(

@@ -15,14 +15,11 @@ package com.velora.multiclone.core
  *    them («خطاهای ثبت‌شده» + logcat) is trimmed: its oldest lines go first, so the lines nearest
  *    the moment of sending stay. A head that alone is too long is clipped in the middle.
  *  - [title] / [body]: the issue text.
- *  - [buttonState] / [mayQueue]: at most [MAX_PER_DAY] manual reports per device per rolling day,
- *    counted when queued; one at a time.
+ *  - [buttonState]: one at a time; no daily limit of its own (owner, 0.2.20). Only the
+ *    per-phone abuse cap for new issues ([CrashReports.MAX_NEW_PER_DAY]) applies; the report waits.
  */
 object ManualReports {
     const val LABEL = "manual"
-
-    /** Manual reports per device per rolling [CrashReports.DAY_MS]. */
-    const val MAX_PER_DAY = 3
 
     /** GitHub caps an issue body at 65 536 chars; the report part stays well below it. */
     const val MAX_REPORT_CHARS = 56_000
@@ -152,37 +149,20 @@ object ManualReports {
     /** The labels a manual report issue gets. */
     fun labels() = listOf(LABEL)
 
-    // ---------------------------------------------------------------- rate limit / button
+    // ---------------------------------------------------------------- button
 
-    /** Reports queued in the rolling day around [now]. */
-    fun recent(queued: List<Long>, now: Long): List<Long> = CrashReports.recent(queued, now)
-
-    fun mayQueue(queued: List<Long>, now: Long): Boolean = recent(queued, now).size < MAX_PER_DAY
-
-    /** How many more may be sent today. */
-    fun left(queued: List<Long>, now: Long): Int = (MAX_PER_DAY - recent(queued, now).size).coerceAtLeast(0)
-
-    /** What the «ارسال گزارش» button shows. */
+    /** What the «ارسال گزارش» button shows. 0.2.20: no daily limit of its own (only the per-phone abuse cap, CrashReports.MAX_NEW_PER_DAY, which makes a report wait). */
     enum class Button {
         /** Build without the reports token (debug / PR): «ارسال گزارش در این نسخه فعال نیست». */
         OFF_IN_BUILD,
         /** A report is waiting to be sent: button disabled, «در صف ارسال». */
         QUEUED,
-        /** The day's [MAX_PER_DAY] are used: button disabled. */
-        DAILY_LIMIT,
         READY,
     }
 
-    fun buttonState(tokenPresent: Boolean, queuedNow: Boolean, queued: List<Long>, now: Long): Button = when {
+    fun buttonState(tokenPresent: Boolean, queuedNow: Boolean): Button = when {
         !tokenPresent -> Button.OFF_IN_BUILD
         queuedNow -> Button.QUEUED
-        !mayQueue(queued, now) -> Button.DAILY_LIMIT
         else -> Button.READY
     }
-
-    /** Saved queue times ("t1,t2,…"); bad entries dropped. */
-    fun decodeTimes(s: String?): List<Long> = s.orEmpty().split(',').mapNotNull { it.trim().toLongOrNull() }
-
-    /** Queue times to keep: the rolling day only. */
-    fun encodeTimes(queued: List<Long>, now: Long): String = recent(queued, now).joinToString(",")
 }
