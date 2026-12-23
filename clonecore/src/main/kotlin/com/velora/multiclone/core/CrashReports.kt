@@ -39,6 +39,71 @@ object CrashReports {
     fun sigLabel(sig: String) = "sig-$sig"
     fun titleMark(sig: String) = "(sig $sig)"
 
+    /** The labels a new report issue gets (the CI self-test in the release job uses the same). */
+    fun labels(sig: String) = listOf(LABEL, sigLabel(sig))
+
+    /**
+     * 0.2.19 dedupe without labels: if the reports token cannot set labels (GitHub drops them
+     * silently for a token without push rights, or answers 422), an issue is still found by the
+     * signature mark in its title. true for an issue (not a pull request) whose title holds the
+     * exact mark "(sig <sig>)".
+     */
+    fun titleMatches(title: String, isPullRequest: Boolean, sig: String): Boolean =
+        !isPullRequest && SIG_RE.matches(sig) && title.contains(titleMark(sig))
+
+    /** GitHub issue search for the open issue whose title holds the signature mark. */
+    fun searchQuery(sig: String): String =
+        "repo:$REPO is:issue is:open in:title \"${titleMark(sig)}\""
+
+    /** An issue create refused with this HTTP code is tried once more without labels. */
+    fun retryWithoutLabels(code: Int): Boolean = code == 422
+
+    /** The issue a create made has every label the app asked for (else dedupe runs on titles). */
+    fun labelsApplied(asked: List<String>, got: List<String>): Boolean = got.containsAll(asked)
+
+    private val SIG_RE = Regex("[0-9a-f]{12}")
+
+    // ---------------------------------------------------------------- on-phone limits (0.2.19)
+
+    /** A pending file larger than this is not read (damaged or not ours) and is deleted. */
+    const val MAX_FILE_BYTES = 64 * 1024L
+
+    /** How much of the local crash log's end a crash handler reads (bytes; UTF-8 ≤ 3 per char here). */
+    const val LOG_TAIL_BYTES = MAX_LOG_CHARS * 3L
+
+    /** Pending-file names this reporter reads, and its own temporary files. */
+    fun isPendingName(name: String) = name.endsWith(".txt") && SIG_RE.matches(name.removeSuffix(".txt"))
+    fun isTmpName(name: String) = name.endsWith(".tmp")
+
+    /** What to do with one file in the reports folder at send time. */
+    enum class FileAction { READ, DELETE, KEEP }
+
+    /**
+     * [sizeBytes] and [ageMs] of a file named [name] in the reports folder: a pending report is
+     * read unless it is too big; a temporary file left by a process that died while writing is
+     * deleted after an hour; anything else is kept (state file).
+     */
+    fun fileAction(name: String, sizeBytes: Long, ageMs: Long): FileAction = when {
+        isPendingName(name) -> if (sizeBytes in 1..MAX_FILE_BYTES) FileAction.READ else FileAction.DELETE
+        isTmpName(name) -> if (ageMs > 60L * 60 * 1000 || ageMs < 0) FileAction.DELETE else FileAction.KEEP
+        name.endsWith(".txt") -> FileAction.DELETE
+        else -> FileAction.KEEP
+    }
+
+    /**
+     * The end of the local crash log as read from its last [LOG_TAIL_BYTES] bytes: the first,
+     * possibly cut line is dropped when the read did not start at the file's beginning, then at
+     * most [max] chars are kept.
+     */
+    fun logTail(text: String, fromStart: Boolean, max: Int = MAX_LOG_CHARS): String {
+        var t = text
+        if (!fromStart) {
+            val nl = t.indexOf('\n')
+            t = if (nl >= 0) t.substring(nl + 1) else ""
+        }
+        return newestTail(t, max)
+    }
+
     // ---------------------------------------------------------------- signature
 
     private val FRAME = Regex("""^\s*at\s+([^\s(]+)""")
