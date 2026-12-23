@@ -72,6 +72,9 @@ public class ProbeActivity extends Activity {
         } catch (Throwable t) {
             sb.append(" licensing=ERR");
         }
+        // 0.2.18: provider lookups for authorities the copy does not have (Xiaomi recursion);
+        // logged before TARGET_STARTED so the phase that waits for TARGET_STARTED has it.
+        Log.i(TAG, ProviderProbe.run(this));
         Log.i(TAG, sb.toString());
         // 0.2.17: screen on/off receiver (slow on request) for the screentoggle smoke phase
         ScreenProbe.register(this);

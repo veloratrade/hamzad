@@ -12,14 +12,15 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Local-only crash log (never uploaded). Every process of this app writes here: the main UI,
- * the engine's ":black" server and each copy's ":pN" process, so a copy's own crash stack
- * ends up in «گزارش خطا» too.
+ * Local crash log. Every process of this app writes here: the main UI, the engine's ":black" server and each copy's ":pN" process, so a copy's own crash stack
+ * ends up in «گزارش خطا» too. 0.2.18: an uncaught crash is also saved for the automatic crash
+ * report (CrashReporter; only the release build from main sends it; CrashReports says what it holds).
  */
 object CrashLog {
     private const val TAG = "MultiCloneCrash"
     private const val MAX_FILE_CHARS = 200_000
     @Volatile private var file: File? = null
+    @Volatile private var dataDir: String? = null
     @Volatile private var lastLogged: Throwable? = null
     private val handler = Thread.UncaughtExceptionHandler { t, e -> onCrash(t, e) }
     @Volatile private var chained: Thread.UncaughtExceptionHandler? = null
@@ -27,6 +28,7 @@ object CrashLog {
     /** Call as early as possible, with the host's own base context. */
     fun init(base: Context) {
         runCatching {
+            dataDir = base.applicationInfo.dataDir
             val dir = File(base.applicationInfo.dataDir, "files/logs")
             dir.mkdirs()
             file = File(dir, "crash.log")
@@ -54,6 +56,8 @@ object CrashLog {
             if (lastLogged !== e) {
                 lastLogged = e
                 runCatching { record("uncaught", e, t.name) }
+                // 0.2.18: kept for the automatic crash report (sent later by the main process)
+                dataDir?.let { d -> runCatching { CrashReporter.save(d, e, t.name, processName(), read()) } }
             }
         } finally {
             inHandler.set(false)

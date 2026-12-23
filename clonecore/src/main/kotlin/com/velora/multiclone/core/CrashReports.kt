@@ -1,0 +1,333 @@
+package com.velora.multiclone.core
+
+import java.security.MessageDigest
+
+/**
+ * 0.2.18: automatic crash reports (owner decision: sent without asking each time). A crash of
+ * Hamzad or of a copy is saved on the phone; on a later launch, when there is a network, it is
+ * filed as an issue in the private repository veloratrade/hamzad-reports.
+ *
+ * A report holds ONLY: device manufacturer and model, Android version, the OS skin's version
+ * (HyperOS/MIUI, One UI, ...), Hamzad's version, the stack trace and the local crash log, all
+ * passed through [redact]. No account names, no personal data, nothing from inside a copy's data.
+ *
+ * Pure logic only (no Android types): signature, redaction, OS-skin parsing, rate limit,
+ * create/comment/skip decision, issue text and the pending-file format. Table tests in
+ * CrashReportsTest.
+ */
+object CrashReports {
+    const val REPO = "veloratrade/hamzad-reports"
+    const val ISSUES_URL = "https://api.github.com/repos/$REPO/issues"
+
+    /** At most this many issues + comments per device per [DAY_MS] (rolling). */
+    const val MAX_PER_DAY = 5
+    const val DAY_MS = 24L * 60 * 60 * 1000
+
+    /** Frames of the root cause that make the signature. */
+    const val SIG_FRAMES = 5
+
+    /** Crashes waiting on the phone at most (one file per signature). */
+    const val MAX_PENDING = 10
+
+    /** A pending report older than this is dropped unsent. */
+    const val MAX_PENDING_AGE_MS = 30L * DAY_MS
+
+    const val MAX_STACK_CHARS = 16_000
+    const val MAX_LOG_CHARS = 8_000
+
+    const val LABEL = "crash"
+    fun sigLabel(sig: String) = "sig-$sig"
+    fun titleMark(sig: String) = "(sig $sig)"
+
+    // ---------------------------------------------------------------- signature
+
+    private val FRAME = Regex("""^\s*at\s+([^\s(]+)""")
+    private val HEAD = Regex("""^(?:Caused by:\s*)?([A-Za-z_$][\w$]*(?:\.[\w$]+)+)(?::|\s*$)""")
+    private val LAMBDA_NO = Regex("""(Lambda|lambda)\$?\d+""")
+    private val SYNTH_NO = Regex("\\$\\\$ExternalSynthetic\\w*?(\\d+)")
+
+    /** The exception class and the frames of the root cause (the last "Caused by:" block). */
+    fun rootCause(stack: String): Pair<String, List<String>> {
+        val lines = stack.lines()
+        var start = -1
+        for (i in lines.indices) {
+            val l = lines[i].trim()
+            if (l.startsWith("Caused by:")) start = i
+        }
+        if (start < 0) start = lines.indexOfFirst { HEAD.containsMatchIn(it.trim()) && !it.trim().startsWith("at ") }
+        if (start < 0) return "" to lines.mapNotNull { FRAME.find(it)?.groupValues?.get(1) }
+        val cls = HEAD.find(lines[start].trim())?.groupValues?.get(1).orEmpty()
+        val frames = ArrayList<String>()
+        for (i in start + 1 until lines.size) {
+            val l = lines[i].trim()
+            if (l.startsWith("Caused by:") || l.startsWith("Suppressed:")) break
+            FRAME.find(l)?.let { frames.add(it.groupValues[1]) }
+        }
+        return cls to frames
+    }
+
+    /** One frame without its line number and generated-class numbers (stable across builds). */
+    fun normalizeFrame(frame: String): String =
+        frame.replace(SYNTH_NO) { it.value.dropLast(it.groupValues[1].length) }
+            .replace(LAMBDA_NO) { it.groupValues[1] }
+
+    /**
+     * 12 hex chars: SHA-256 of the root cause's exception class and its top [SIG_FRAMES] frames
+     * (no messages, no line numbers). The same crash on any phone and any later build gives the
+     * same signature.
+     */
+    fun signature(stack: String): String {
+        val (cls, frames) = rootCause(stack)
+        val key = (listOf(cls) + frames.take(SIG_FRAMES).map(::normalizeFrame)).joinToString("\n")
+        val d = MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8))
+        return d.take(6).joinToString("") { "%02x".format(it) }
+    }
+
+    // ---------------------------------------------------------------- redaction
+
+    private val EMAIL = Regex("""[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}""")
+    private val URL = Regex("""\b(https?|content|file)://([^\s/?#"'<>]*)[^\s"'<>]*""")
+    private val IPV4 = Regex("""\b(?:\d{1,3}\.){3}\d{1,3}\b""")
+    private val PLUS_NUMBER = Regex("""\+\d{7,}""")
+    private val LONG_NUMBER = Regex("""(?<![\w.])\d{9,}(?![\w])""")
+    private val FA_NUMBER = Regex("""[۰-۹٠-٩]{6,}""")
+    private val LONG_HEX = Regex("""\b[0-9a-fA-F]{16,}\b""")
+    private val ACCOUNT = Regex("""(Account\s*\{\s*name=)[^,}]*""")
+    private val NAME_KV = Regex("""\b(accountName|account_name|authAccount|userName|username|user|email|phone|password|token)=([^\s,;&}]+)""", RegexOption.IGNORE_CASE)
+    private val SHARED = Regex("""(/(?:storage/emulated/\d+|sdcard|storage/[0-9A-F]{4}-[0-9A-F]{4}))/[^\s:'")\]]+""")
+
+    /**
+     * Removes what could identify a person from a stack trace or log line: e-mail addresses
+     * (account names), Account{name=...}, key=value pairs of accounts/users/tokens, URL paths and
+     * queries (host kept), IP addresses, long digit runs (phone numbers, IMEI, ids, Latin and
+     * Persian digits), long hex ids, and file names in shared storage (folder root kept).
+     */
+    fun redact(text: String): String {
+        var s = text
+        s = ACCOUNT.replace(s) { it.groupValues[1] + "[account]" }
+        s = EMAIL.replace(s, "[email]")
+        s = URL.replace(s) { "${it.groupValues[1]}://${it.groupValues[2]}/[…]" }
+        s = NAME_KV.replace(s) { it.groupValues[1] + "=[redacted]" }
+        s = SHARED.replace(s) { it.groupValues[1] + "/[file]" }
+        s = IPV4.replace(s, "[ip]")
+        s = PLUS_NUMBER.replace(s, "[number]")
+        s = LONG_NUMBER.replace(s, "[number]")
+        s = FA_NUMBER.replace(s, "[number]")
+        s = LONG_HEX.replace(s, "[hex]")
+        return s
+    }
+
+    /** [text] cut to [max] chars: its head and its tail, marked in the middle. */
+    fun clip(text: String, max: Int): String {
+        if (text.length <= max) return text
+        val mark = "\n…(cut)…\n"
+        val head = (max - mark.length) * 2 / 3
+        val tail = max - mark.length - head
+        return text.substring(0, head) + mark + text.substring(text.length - tail)
+    }
+
+    // ---------------------------------------------------------------- OS skin
+
+    /**
+     * The OS skin and its version from system properties (as `getprop` prints them), or "" when
+     * the phone shows none (stock Android, emulators). Manufacturer decides between names that
+     * share a property (ColorOS / realme UI / OxygenOS).
+     */
+    fun osSkin(props: Map<String, String>, manufacturer: String): String {
+        fun p(k: String) = clean(props[k])
+        val m = manufacturer.trim().lowercase()
+        // Xiaomi / Redmi / POCO: HyperOS (2023+) replaced MIUI
+        val hyper = p("ro.mi.os.version.incremental").ifEmpty { p("ro.mi.os.version.name") }
+        if (hyper.isNotEmpty()) return "HyperOS $hyper"
+        val miui = p("ro.miui.ui.version.name")
+        if (miui.isNotEmpty()) {
+            val inc = p("ro.build.version.incremental")
+            return if (inc.startsWith("V")) "MIUI $miui ($inc)" else "MIUI $miui"
+        }
+        // Samsung: ro.build.version.oneui = 60100 -> 6.1, 50101 -> 5.1.1
+        val oneUi = p("ro.build.version.oneui").toIntOrNull()
+        if (oneUi != null && oneUi > 0) {
+            val major = oneUi / 10000; val minor = (oneUi / 100) % 100; val patch = oneUi % 100
+            return "One UI $major.$minor" + if (patch > 0) ".$patch" else ""
+        }
+        // Huawei / Honor
+        val harmony = p("hw_sc.build.platform.version")
+        if (harmony.isNotEmpty()) return "HarmonyOS $harmony"
+        val magic = p("ro.build.version.magic")
+        if (magic.isNotEmpty()) return magic.replace("MagicUI_", "MagicUI ").replace("MagicOS_", "MagicOS ")
+        val emui = p("ro.build.version.emui")
+        if (emui.isNotEmpty()) return emui.replace("EmotionUI_", "EMUI ").replace("MagicUI_", "MagicUI ")
+        // Oppo / realme / OnePlus
+        val realme = p("ro.build.version.realmeui")
+        if (realme.isNotEmpty()) return "realme UI ${realme.removePrefix("V")}"
+        val oplus = p("ro.build.version.oplusrom").ifEmpty { p("ro.build.version.opporom") }
+        if (oplus.isNotEmpty()) {
+            val name = when {
+                m.contains("realme") -> "realme UI"
+                m.contains("oneplus") -> "OxygenOS"
+                else -> "ColorOS"
+            }
+            return "$name ${oplus.removePrefix("V")}"
+        }
+        // Tecno / Infinix / itel (Transsion): HiOS, XOS, itel OS
+        val tranType = p("ro.tranos.type").lowercase()
+        val tranVer = p("ro.tranos.version")
+        if (tranType.isNotEmpty() || tranVer.isNotEmpty()) {
+            val name = when (tranType) {
+                "hios" -> "HiOS"; "xos" -> "XOS"; "itel" -> "itel OS"; "" -> "Transsion OS"
+                else -> tranType.uppercase()
+            }
+            return listOf(name, tranVer).filter { it.isNotEmpty() }.joinToString(" ")
+        }
+        // vivo / iQOO
+        val vivo = p("ro.vivo.os.build.display.id")
+        if (vivo.isNotEmpty()) return vivo.replace('_', ' ')
+        val vivoName = p("ro.vivo.os.name"); val vivoVer = p("ro.vivo.os.version")
+        if (vivoName.isNotEmpty()) return listOf(vivoName, vivoVer).filter { it.isNotEmpty() }.joinToString(" ")
+        return ""
+    }
+
+    /** The system properties [osSkin] reads. */
+    val SKIN_PROPS = listOf(
+        "ro.mi.os.version.incremental", "ro.mi.os.version.name", "ro.miui.ui.version.name",
+        "ro.build.version.incremental", "ro.build.version.oneui", "hw_sc.build.platform.version",
+        "ro.build.version.magic", "ro.build.version.emui", "ro.build.version.realmeui",
+        "ro.build.version.oplusrom", "ro.build.version.opporom", "ro.tranos.type", "ro.tranos.version",
+        "ro.vivo.os.build.display.id", "ro.vivo.os.name", "ro.vivo.os.version",
+    )
+
+    private fun clean(v: String?): String =
+        v.orEmpty().trim().filter { it in ' '..'~' }.take(60)
+
+    // ---------------------------------------------------------------- rate limit / decision
+
+    /** Sends in the window around [now] (a time far in the future after a clock change counts too). */
+    fun recent(sent: List<Long>, now: Long, windowMs: Long = DAY_MS): List<Long> =
+        sent.filter { it > now - windowMs && it < now + windowMs }
+
+    /** May one more issue or comment be sent now? */
+    fun mayPost(sent: List<Long>, now: Long, max: Int = MAX_PER_DAY, windowMs: Long = DAY_MS): Boolean =
+        recent(sent, now, windowMs).size < max
+
+    enum class Action { CREATE, COMMENT, SKIP }
+
+    /**
+     * What to do with a pending report. [openIssue]: an open issue with the same signature exists;
+     * [issueUpdatedAt]: its last change (any device), [lastPostedHere]: this phone's last issue or
+     * comment for the signature. A comment at most once a day per signature, else skipped.
+     */
+    fun decide(openIssue: Boolean, issueUpdatedAt: Long?, lastPostedHere: Long?, now: Long): Action {
+        if (!openIssue) return Action.CREATE
+        val last = listOfNotNull(issueUpdatedAt, lastPostedHere).maxOrNull() ?: return Action.COMMENT
+        return if (now - last >= DAY_MS || last > now + DAY_MS) Action.COMMENT else Action.SKIP
+    }
+
+    // ---------------------------------------------------------------- issue text
+
+    data class Device(
+        val manufacturer: String,
+        val model: String,
+        val androidRelease: String,
+        val sdk: Int,
+        val skin: String,
+    )
+
+    fun title(report: Pending): String {
+        val (cls, frames) = rootCause(report.stack)
+        val ex = cls.substringAfterLast('.').ifEmpty { "Crash" }
+        val at = frames.firstOrNull()?.let { normalizeFrame(it).split('.').takeLast(2).joinToString(".") }
+        val t = "[crash] $ex" + (at?.let { " at $it" } ?: "") + " " + titleMark(report.sig)
+        return if (t.length <= 200) t else t.take(200 - titleMark(report.sig).length - 2) + "… " + titleMark(report.sig)
+    }
+
+    private fun deviceLines(d: Device, r: Pending): String = buildString {
+        append("- Device: ").append(clean(d.manufacturer)).append(' ').append(clean(d.model)).append('\n')
+        append("- Android: ").append(clean(d.androidRelease)).append(" (API ").append(d.sdk).append(")\n")
+        append("- OS skin: ").append(d.skin.ifEmpty { "-" }).append('\n')
+        append("- Hamzad: ").append(clean(r.appVersion)).append(" (").append(r.versionCode).append(")\n")
+        append("- Process: ").append(clean(r.process)).append("  thread: ").append(clean(r.thread)).append('\n')
+        append("- Crashes on this phone since the last report: ").append(r.count).append('\n')
+    }
+
+    fun issueBody(d: Device, r: Pending, timeUtc: String): String = buildString {
+        append("<!-- hamzad-crash sig=").append(r.sig).append(" -->\n")
+        append("Automatic crash report, signature `").append(r.sig).append("`\n\n")
+        append(deviceLines(d, r))
+        append("- Time (UTC): ").append(timeUtc).append("\n\n")
+        append("### Stack trace\n```\n").append(redact(clip(r.stack, MAX_STACK_CHARS)).trimEnd()).append("\n```\n")
+        if (r.log.isNotBlank()) {
+            append("\n### Crash log (newest)\n```\n").append(redact(clip(r.log, MAX_LOG_CHARS)).trimEnd()).append("\n```\n")
+        }
+    }
+
+    fun commentBody(d: Device, r: Pending, timeUtc: String): String = buildString {
+        append("Again (signature `").append(r.sig).append("`)\n\n")
+        append(deviceLines(d, r))
+        append("- Time (UTC): ").append(timeUtc).append("\n\n")
+        val top = r.stack.lines().take(30).joinToString("\n")
+        append("```\n").append(redact(clip(top, 4000)).trimEnd()).append("\n```\n")
+    }
+
+    // ---------------------------------------------------------------- pending file
+
+    /** A crash saved on the phone, waiting to be sent (already redacted when saved). */
+    data class Pending(
+        val sig: String,
+        val time: Long,
+        val process: String,
+        val thread: String,
+        val appVersion: String,
+        val versionCode: Int,
+        val count: Int,
+        val stack: String,
+        val log: String,
+    )
+
+    private const val SEP = "\n\u0000--8<--\n"
+
+    /** The pending report for a crash now: redacted, clipped, signed. */
+    fun pending(
+        stack: String, log: String, process: String, thread: String,
+        appVersion: String, versionCode: Int, time: Long,
+    ): Pending {
+        val st = redact(clip(stack, MAX_STACK_CHARS))
+        return Pending(signature(st), time, redact(process), redact(thread), appVersion, versionCode, 1, st,
+            redact(newestTail(log, MAX_LOG_CHARS)))
+    }
+
+    /** The same signature crashed again before it was sent: count it, keep the first stack. */
+    fun again(old: Pending, time: Long): Pending = old.copy(count = old.count + 1, time = maxOf(old.time, time))
+
+    fun encode(p: Pending): String = buildString {
+        append("v=1\n")
+        append("sig=").append(p.sig).append('\n')
+        append("time=").append(p.time).append('\n')
+        append("process=").append(oneLine(p.process)).append('\n')
+        append("thread=").append(oneLine(p.thread)).append('\n')
+        append("app=").append(oneLine(p.appVersion)).append('\n')
+        append("code=").append(p.versionCode).append('\n')
+        append("count=").append(p.count)
+        append(SEP).append(p.stack).append(SEP).append(p.log)
+    }
+
+    fun decode(text: String): Pending? = runCatching {
+        val parts = text.split(SEP)
+        if (parts.size != 3) return null
+        val kv = parts[0].lines().mapNotNull { l -> l.indexOf('=').takeIf { it > 0 }?.let { l.substring(0, it) to l.substring(it + 1) } }.toMap()
+        if (kv["v"] != "1") return null
+        val sig = kv["sig"]?.takeIf { Regex("[0-9a-f]{12}").matches(it) } ?: return null
+        Pending(sig, kv["time"]!!.toLong(), kv["process"].orEmpty(), kv["thread"].orEmpty(), kv["app"].orEmpty(),
+            kv["code"]?.toIntOrNull() ?: 0, kv["count"]?.toIntOrNull() ?: 1, parts[1], parts[2])
+    }.getOrNull()
+
+    private fun oneLine(s: String) = s.replace('\n', ' ').replace('\r', ' ').replace("\u0000", "")
+
+    private fun newestTail(text: String, max: Int) = if (text.length <= max) text else text.substring(text.length - max)
+
+    /** Which pending files to drop: over the age limit, then the oldest beyond [MAX_PENDING]. */
+    fun toDrop(pending: List<Pending>, now: Long): Set<String> {
+        val old = pending.filter { now - it.time > MAX_PENDING_AGE_MS }.map { it.sig }.toSet()
+        val rest = pending.filter { it.sig !in old }.sortedByDescending { it.time }
+        return old + rest.drop(MAX_PENDING).map { it.sig }
+    }
+}

@@ -21,6 +21,8 @@
 #              asked while frozen: must still list (recovery restarts :black)          (gate*)
 #              (*SKIP where am freeze is missing). Same test on 0.2.1 as v021freeze (info).
 #   fresh    : on the upgraded host, add a new copy and launch it (own empty data)      (gate)
+#   provider : (0.2.18) inside that fresh copy, provider lookups for authorities the copy does not
+#              have answer without recursion (Xiaomi StackOverflowError); unknown -> null   (gate)
 #   rename   : rename the old copy, shortcut relabelled, name kept over a host restart and
 #              reinstall and shown on the main screen, empty name restores the default    (gate)
 #   fullrestore: «بازگردانی کامل حساب» on a new copy, keys made in software, backup -> restore as
@@ -598,6 +600,28 @@ grep -qE "MCSMOKE.*ADD created=\[[0-9]" $OUT/fresh-logcat.txt || { echo "no copy
 [ "$(probe_field fresh runs)" = 1 ] || { echo "new copy does not have its own data (runs=$(probe_field fresh runs), expected 1)"; OK=0; }
 gms_seen fresh; [ $GMS_OK = 1 ] || { echo "fresh copy does not see Google Play services"; OK=0; }
 verdict fresh $OK
+
+# ---- provider (0.2.18, gate): on a Xiaomi phone a copy did not open: 0.2.17's
+# resolveContentProvider hook, for an authority the copy does not have, asked Hamzad's own
+# PackageManager, which inside a copy came back into the same hook (StackOverflowError). The
+# probe (ProviderProbe) looks up, from inside the fresh copy, an authority nobody has, "settings",
+# "media" (Hamzad's media provider) and the Google Services Framework provider, and logs PROVRES
+# before TARGET_STARTED. Gate: the fresh copy launched (phase fresh), the PROVRES line is there,
+# the unknown authority answers null (no exception) and no StackOverflowError anywhere in the
+# phase's log. The other lookups and the guard's "re-entered" lines are reported (info): the
+# emulator does not take the Xiaomi detour by itself, so this proves the hook's answers and
+# that nothing recurses here, not the Xiaomi path itself.
+echo "======== phase provider"
+PV=$(grep -oE "MCSMOKE.*PROVRES .*" $OUT/fresh-logcat.txt | tail -1 | sed 's/^.*PROVRES/PROVRES/')
+PV_NONE=$(echo "$PV" | grep -oE " none=[^ ]*" | cut -d= -f2)
+PV_SOE=$(grep -c "StackOverflowError" $OUT/fresh-logcat.txt)
+PV_RE=$(grep -c "MultiClonePm.*resolveContentProvider re-entered" $OUT/fresh-logcat.txt)
+res "provider (info) ${PV:-no PROVRES line}; guard re-entries=$PV_RE; StackOverflowError lines=$PV_SOE"
+OK=$PHASE_OK
+[ -n "$PV" ] || { echo "provider: the fresh copy logged no PROVRES line"; OK=0; }
+[ "$PV_NONE" = null ] || { echo "provider: unknown authority answered ${PV_NONE:-nothing} (expected null)"; OK=0; }
+[ "$PV_SOE" = 0 ] || { echo "provider: StackOverflowError in the log:"; grep -B2 -A12 "StackOverflowError" $OUT/fresh-logcat.txt | head -30; OK=0; }
+verdict provider $OK
 
 # ---- fullrestore (info, 0.2.9): «بازگردانی کامل حساب». A new copy with the option on makes its
 # keys (AES-GCM session key like Hark's, HMAC, EC, RSA) in Hamzad's software keystore and stores

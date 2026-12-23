@@ -58,6 +58,8 @@ class MultiCloneApp : Application() {
             registerActivityLifecycleCallbacks(AppLock.Tracker)
             // 0.2.10: installs scheduled with the old daily request move to the 12-hour one.
             step("backup schedule") { com.velora.multiclone.backup.BackupWorker.sync(this) }
+            // 0.2.18: automatic crash reports saved by any process are sent when there is a network
+            step("crash reports") { CrashReporter.schedule(this) }
         }
     }
 

@@ -36,6 +36,7 @@ import top.niunaijun.blackbox.fake.service.base.PkgMethodProxy;
 import top.niunaijun.blackbox.fake.service.base.ValueMethodProxy;
 import top.niunaijun.blackbox.media.BlackBoxMediaContract;
 import top.niunaijun.blackbox.utils.MethodParameterUtils;
+import top.niunaijun.blackbox.utils.ProviderResolveGuard;
 import top.niunaijun.blackbox.utils.Reflector;
 import top.niunaijun.blackbox.utils.Slog;
 import top.niunaijun.blackbox.utils.compat.BuildCompat;
@@ -736,15 +737,44 @@ public class IPackageManagerProxy extends BinderInvocationStub {
         }
     }
 
+    /**
+     * 0.2.18 (Xiaomi: a copy would not open, StackOverflowError in this hook): every lookup the
+     * engine cannot answer goes to the real binder ({@code method.invoke(who, args)}), never through
+     * {@code BlackBoxCore.getPackageManager()}, whose PackageManager inside a copy process talks to
+     * this same hooked IPackageManager and came back here without end. A nested call on the same
+     * thread (anything else on the phone sending the call back here) goes straight to the real
+     * binder ({@link ProviderResolveGuard}).
+     */
     @ProxyMethod("resolveContentProvider")
     public static class ResolveContentProvider extends MethodHook {
+        private static final java.util.concurrent.atomic.AtomicInteger sNestedLogged = new java.util.concurrent.atomic.AtomicInteger();
+
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            int depth = ProviderResolveGuard.enter();
+            try {
+                if (ProviderResolveGuard.route(depth) == ProviderResolveGuard.Route.REAL_ONLY) {
+                    if (sNestedLogged.getAndIncrement() < 5) {
+                        Log.w("MultiClonePm", "resolveContentProvider re-entered (depth " + depth + ", "
+                                + (args != null && args.length > 0 ? args[0] : null) + "): real binder");
+                    }
+                    return method.invoke(who, args);
+                }
+                return resolve(who, method, args);
+            } finally {
+                ProviderResolveGuard.exit();
+            }
+        }
+
+        private static Object resolve(Object who, Method method, Object[] args) throws Throwable {
             String authority = (String) args[0];
             int flags = MethodParameterUtils.toInt(args[1]);
             if (BlackBoxMediaContract.PUBLIC_AUTHORITY.equals(authority)) {
-                ProviderInfo providerInfo = BlackBoxCore.getPackageManager()
-                        .resolveContentProvider(BlackBoxCore.getHostPkg() + ".blackbox.MediaProvider", flags);
+                // The copy's "media" is Hamzad's own media provider. Asked from the real binder
+                // with the host authority (before: through Hamzad's PackageManager, which inside a
+                // copy came back into this hook).
+                ProviderInfo providerInfo = (ProviderInfo) method.invoke(who, ProviderResolveGuard.withAuthority(
+                        args, BlackBoxCore.getHostPkg() + ".blackbox.MediaProvider"));
                 if (providerInfo != null) {
                     providerInfo = new ProviderInfo(providerInfo);
                     providerInfo.authority = BlackBoxMediaContract.PUBLIC_AUTHORITY;
@@ -752,14 +782,14 @@ public class IPackageManagerProxy extends BinderInvocationStub {
                 }
             }
             ProviderInfo providerInfo = BlackBoxCore.getBPackageManager().resolveContentProvider(authority, flags, BActivityThread.getUserId());
-            if (providerInfo == null) {
-                providerInfo = BlackBoxCore.getPackageManager().resolveContentProvider(authority, flags);
-                if (providerInfo != null && AppSystemEnv.isOpenPackage(providerInfo.packageName)) {
-                    return providerInfo;
-                }
-                return method.invoke(who, args);
+            if (providerInfo != null) {
+                return providerInfo;
             }
-            return providerInfo;
+            // Not in the copy: the phone's own answer. Before 0.2.18 a provider of an open/system
+            // package (AppSystemEnv.isOpenPackage) was returned from the PackageManager lookup and
+            // anything else from a second call of this real binder: both are the real binder's
+            // answer, so that is what is returned, from one call.
+            return (ProviderInfo) method.invoke(who, args);
         }
     }
 
