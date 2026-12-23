@@ -92,7 +92,7 @@ public class BActivityManagerService extends IBActivityManagerService.Stub imple
 
     // a provider connection from the engine to the stub provider of a copy process: keeps that
     // process out of the cached (frozen) state while the engine calls into it.
-    static android.content.ContentProviderClient pinProcess(ProcessRecord record) {
+    public static android.content.ContentProviderClient pinProcess(ProcessRecord record) {
         try {
             String authority = record.getProviderAuthority();
             if (authority == null) {
@@ -392,6 +392,11 @@ public class BActivityManagerService extends IBActivityManagerService.Stub imple
     @Override
     public void restartProcess(String packageName, String processName, int userId) throws RemoteException {
         BProcessManagerService.get().restartAppProcess(packageName, processName, userId);
+    }
+
+    @Override
+    public boolean adoptSlot(String packageName, String processName, int userId) throws RemoteException {
+        return BProcessManagerService.get().adoptSlot(packageName, processName, userId, Binder.getCallingPid());
     }
 
     @Override

@@ -10,6 +10,9 @@
 #              server, then reopen: copies listed on screen + via the engine             (gate)
 #   killbg   : app in the background, the engine server process (":black") is killed, app is
 #              reopened: copy listed on screen, launches, data intact                    (gate)
+#   enginerestore: (0.2.15) a copy runs, ":black" is killed: the new ":black" restores the copy
+#              headless, exactly one copy process, keep-alive foreground service on, report
+#              names the stop                                                          (gate)
 #   killfg   : main screen in front, ":black" killed, list asked right away              (gate)
 #   freeze   : ":black" frozen with `am freeze --sticky <pid>` (where the platform has it), list
 #              asked while frozen: must still list (recovery restarts :black)          (gate*)
@@ -436,6 +439,63 @@ OK=$CHECK_OK
 [ $KILLED = 1 ] || OK=0
 ui_lists_copy $OUT/killbg-ui.xml && echo "main screen lists the copy after the kill" || { echo "main screen does not list the copy after the kill"; OK=0; }
 verdict killbg $OK
+
+# ---- enginerestore (0.2.15, gate): a copy is running, ":black" is killed. The copy process ends
+# itself (it never runs against a server that does not know it); the new ":black" must start it
+# again without a screen ("MultiCloneRestore RESTORED"), and exactly one process of the copy may
+# exist afterwards (also 15 s later). «اجرای نسخه‌ها» (EngineKeepService) must be a foreground
+# service while the copy runs, and «گزارش خطا» must name the engine's stop (علت‌های توقف, the
+# killed :black, reason 2 = signal) and carry the log of that moment. Screenshots (info):
+# 0215-notification.png (notification shade), 0215-report.png (report sections).
+echo "======== phase enginerestore"
+timeout 20 adb shell pm grant $HOST android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
+ER_USER=$(timeout 30 adb shell ps -A -o USER,NAME 2>/dev/null | tr -d '\r' | awk -v h=$HOST '$2==h {print $1; exit}')
+copy_pids() { timeout 30 adb shell ps -A -o USER,PID,NAME 2>/dev/null | tr -d '\r' | awk -v u="$ER_USER" -v p=$PKG '$1==u && $3==p {print $2}' | sort -n | tr '\n' ' ' | sed 's/ $//'; }
+adb logcat -c
+timeout 30 adb shell am start -n $HOST/.SmokeActivity --es pkg $PKG >/dev/null 2>&1
+for i in $(seq 1 36); do sleep 5; timeout 30 adb logcat -d -s MCSMOKE:I | grep -q "TARGET_STARTED" && break; done
+sleep 4; go_home; sleep 6
+ER_BEFORE=$(copy_pids)
+timeout 60 adb shell dumpsys activity services $HOST/.EngineKeepService 2>/dev/null | tr -d '\r' > $OUT/enginerestore-fgs.txt
+ER_FGS=0; grep -q "isForeground=true" $OUT/enginerestore-fgs.txt && ER_FGS=1
+grep -E "ServiceRecord|isForeground|foregroundId|types=" $OUT/enginerestore-fgs.txt | head -6
+timeout 20 adb shell cmd statusbar expand-notifications >/dev/null 2>&1; sleep 3
+shot $OUT/0215-notification.png
+timeout 20 adb shell cmd statusbar collapse >/dev/null 2>&1; sleep 2
+echo "enginerestore: user=${ER_USER:-?} copy pids before=[${ER_BEFORE}] keep-alive foreground=$ER_FGS" | tee -a $OUT/result.txt
+adb logcat -c
+ERK=$(kill_black enginerestore); echo "$ERK" | tee -a $OUT/result.txt
+OK=1; echo "$ERK" | grep -q "killed :black" || OK=0
+for i in $(seq 1 30); do
+  sleep 3
+  timeout 30 adb logcat -d -s MultiCloneRestore:I | grep -qE "MultiCloneRestore (RESTORED|ALREADY|FAILED) pkg=$PKG|MultiCloneRestore (SKIP|GIVEUP)" && break
+done
+sleep 5
+ER_AFTER=$(copy_pids)
+sleep 15
+ER_LATER=$(copy_pids)
+timeout 90 adb logcat -d -v threadtime > $OUT/enginerestore-logcat.txt
+grep -hE "MultiCloneRestore|MultiCloneLink|MultiCloneProc (DUPLICATE|SLOT_ADOPT|BIND pkg=$PKG)|copy process .* ended" $OUT/enginerestore-logcat.txt | sed 's/^.*\(MultiClone[A-Za-z]*\)/\1/' | head -20
+echo "enginerestore: :black now $(black_pid); copy pids after=[${ER_AFTER}] 15s later=[${ER_LATER}]" | tee -a $OUT/result.txt
+grep -qE "MultiCloneRestore RESTORED pkg=$PKG" $OUT/enginerestore-logcat.txt || { echo "the copy was not restored"; OK=0; }
+[ -n "$ER_BEFORE" ] || { echo "no copy process before the kill"; OK=0; }
+[ "$(echo $ER_AFTER | wc -w)" = 1 ] || { echo "expected exactly one copy process after the restore, got [${ER_AFTER}]"; OK=0; }
+[ "$(echo $ER_LATER | wc -w)" = 1 ] || { echo "expected exactly one copy process 15 s later, got [${ER_LATER}]"; OK=0; }
+for p in $ER_BEFORE; do echo " $ER_AFTER " | grep -q " $p " && { echo "old copy pid $p still alive (did not end with its server)"; OK=0; }; done
+[ $ER_FGS = 1 ] || { echo "«اجرای نسخه‌ها» was not a foreground service while the copy ran"; OK=0; }
+adb logcat -c
+timeout 30 adb shell am start -n $HOST/.ReportSmokeActivity >/dev/null 2>&1
+for i in $(seq 1 20); do sleep 2; timeout 30 adb logcat -d -s MCSMOKE:I | grep -q "REPORT chars=" && break; done
+sleep 3
+shot $OUT/0215-report.png
+timeout 60 adb logcat -d -s MCSMOKE:I | tr -d '\r' > $OUT/enginerestore-report.txt
+grep -oE "REPORT.*" $OUT/enginerestore-report.txt | cut -c1-400 | head -10 | tee -a $OUT/result.txt
+grep -qE "REPORT chars=.* blackSignaled=[1-9]" $OUT/enginerestore-report.txt || { echo "report: no «علت‌های توقف» line for the killed :black (reason 2)"; OK=0; }
+grep -qE "REPORT chars=.* deathLog=[1-9]" $OUT/enginerestore-report.txt || { echo "report: no «لاگ لحظه‌ی توقف موتور»"; OK=0; }
+# the report screen must not stay on top of Hamzad's task (killfg reads the main screen next)
+timeout 20 adb shell input keyevent KEYCODE_BACK >/dev/null 2>&1; sleep 2
+go_home; sleep 3
+verdict enginerestore $OK
 
 # ---- killfg: kill the engine server while the main screen is in front, list right away
 echo "======== phase killfg"

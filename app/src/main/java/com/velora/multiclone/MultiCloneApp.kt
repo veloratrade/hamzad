@@ -47,6 +47,11 @@ class MultiCloneApp : Application() {
     override fun onCreate() {
         super.onCreate()
         step("doCreate", fatalForEngine = true) { BlackBoxCore.get().doCreate() }
+        // 0.2.15: the engine server keeps the running-copies list and restores the copies after
+        // it was restarted (EngineRestore).
+        if (EngineLink.kind == EngineLink.Kind.SERVER && initError == null) {
+            step("engineRestore") { EngineRestore.onServerCreate(this) }
+        }
         // «قفل همزاد» (0.2.8): knows when Hamzad's own screens went to the background.
         // Main process only (copies run in other processes of this app).
         if (android.os.Build.VERSION.SDK_INT < 28 || getProcessName() == packageName) {

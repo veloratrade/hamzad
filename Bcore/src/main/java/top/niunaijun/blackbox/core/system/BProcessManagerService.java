@@ -112,6 +112,18 @@ public class BProcessManagerService implements ISystemService {
             if (bpid == -1) {
                 throw new RuntimeException("No processes available");
             }
+            // 0.2.15: one copy = one process. Android recreating a copy's activity in its old slot
+            // while the engine already runs that copy elsewhere (e.g. restored after the engine
+            // restarted) ends the other process instead of leaving two on the same data.
+            ProcessRecord same = bProcess.get(processKey);
+            if (same != null && SlotAdoption.endOther(true, same.bpid, bpid, isAlive(same))) {
+                Slog.w(TAG, "MultiCloneProc DUPLICATE pkg=" + packageName + " proc=" + processName + " user=" + userId
+                        + " running in p" + same.bpid + ", starting in p" + bpid + ": ending p" + same.bpid);
+                bProcess.remove(processKey);
+                mPidsSelfLocked.remove(same);
+                removeProc(same);
+                same.kill();
+            }
             // 0.2.5: one stub slot (bpid) = one process record; an explicit slot (restart path)
             // drops any other record still holding it.
             for (ProcessRecord other : new ArrayList<>(mPidsSelfLocked)) {
@@ -152,7 +164,95 @@ public class BProcessManagerService implements ISystemService {
                         top.niunaijun.blackbox.utils.ProcessGuard.now());
             }
         }
+        if (app != null) notifyChanged();
         return app;
+    }
+
+    // ---- 0.2.15: engine restart recovery (used inside the engine server process only)
+
+    /** Called (any thread) after a copy process started or ended; the host keeps the running list. */
+    public static volatile Runnable sChangeListener;
+
+    private static void notifyChanged() {
+        Runnable r = sChangeListener;
+        if (r == null) return;
+        try {
+            r.run();
+        } catch (Throwable t) {
+            Slog.w(TAG, "change listener failed: " + t);
+        }
+    }
+
+    private static boolean isAlive(ProcessRecord r) {
+        if (r.bActivityThread == null) return true; // still starting
+        try {
+            return r.bActivityThread.asBinder().isBinderAlive();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** The engine's live process records (copy of the list). */
+    public List<ProcessRecord> liveRecords() {
+        List<ProcessRecord> out = new ArrayList<>();
+        for (ProcessRecord r : mPidsSelfLocked) {
+            if (isAlive(r)) out.add(r);
+        }
+        return out;
+    }
+
+    /**
+     * Starts the main process of a copy without any screen (after the engine restarted).
+     * Returns its pid, 0 when it already runs, -1 when it could not be started.
+     */
+    public int restoreProcess(String packageName, int userId) {
+        ProcessRecord existing = findProcessRecord(packageName, packageName, userId);
+        if (existing != null && isAlive(existing)) return 0;
+        ProcessRecord r = startProcessLocked(packageName, packageName, userId, -1, Process.myPid());
+        if (r == null || r.bActivityThread == null) return -1;
+        try {
+            r.bActivityThread.bindApplication();
+        } catch (Throwable t) {
+            Slog.w(TAG, "MultiCloneRestore bind " + packageName + "@" + userId + " failed: " + t);
+            return -1;
+        }
+        return r.pid > 0 ? r.pid : 1;
+    }
+
+    /**
+     * 0.2.15: a stub process the engine assigned to nothing (Android restarted it for a service
+     * still bound by other copies) asks to run [packageName]'s [processName]. See SlotAdoption.
+     * Returns true when the process was assigned (its AppConfig was delivered).
+     */
+    public boolean adoptSlot(String packageName, String processName, int userId, int callingPid) {
+        if (findProcessByPid(callingPid) != null) {
+            return false;
+        }
+        int bpid = parseBPid(getProcessName(BlackBoxCore.getContext(), callingPid));
+        if (bpid < 0) {
+            return false;
+        }
+        synchronized (mProcessLock) {
+            ProcessRecord holder = null;
+            for (ProcessRecord r : mPidsSelfLocked) {
+                if (r.bpid == bpid) {
+                    holder = r;
+                    break;
+                }
+            }
+            ProcessRecord same = findProcessRecord(packageName, processName, userId);
+            String why = SlotAdoption.refusal(holder != null, holder != null && isAlive(holder),
+                    same != null && (holder == null || same != holder), same != null && isAlive(same));
+            if (why != null) {
+                Slog.w(TAG, "MultiCloneProc SLOT_ADOPT refused p" + bpid + " pkg=" + packageName + " proc=" + processName
+                        + " user=" + userId + ": " + why);
+                return false;
+            }
+        }
+        ProcessRecord app = startProcessLocked(packageName, processName, userId, bpid, callingPid);
+        Slog.w(TAG, "MultiCloneProc SLOT_ADOPT p" + bpid + " pkg=" + packageName + " proc=" + processName
+                + " user=" + userId + " ok=" + (app != null));
+        return app != null;
     }
 
     private int getUsingBPidL() {
@@ -303,6 +403,7 @@ public class BProcessManagerService implements ISystemService {
                 removeProc(record);
             }
         }
+        notifyChanged();
     }
 
     public ProcessRecord findProcessRecord(String packageName, String processName, int userId) {
@@ -338,6 +439,7 @@ public class BProcessManagerService implements ISystemService {
                 processRecord.kill();
             }
         }
+        notifyChanged();
     }
 
     public void killPackageAsUser(String packageName, int userId) {
@@ -363,6 +465,7 @@ public class BProcessManagerService implements ISystemService {
                 mProcessMap.remove(processUid);
             }
         }
+        notifyChanged();
     }
 
     public void killAllByUserId(int userId) {
@@ -388,6 +491,7 @@ public class BProcessManagerService implements ISystemService {
                 processRecord.kill();
             }
         }
+        notifyChanged();
     }
 
     public List<ProcessRecord> getPackageProcessAsUser(String packageName, int userId) {

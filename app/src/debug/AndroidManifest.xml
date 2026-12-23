@@ -27,6 +27,10 @@
             android:name=".UndoRestoreSmokeActivity"
             android:exported="true"
             android:theme="@style/Theme.MultiClone.Transparent" />
+        <!-- Debug builds only (0.2.15+): «گزارش خطا» stop-cause sections for the smoke. -->
+        <activity
+            android:name=".ReportSmokeActivity"
+            android:exported="true" />
         <!-- Debug builds only (0.2.5+): real-app side of the share test from a copy. -->
         <activity
             android:name=".ShareSinkActivity"
