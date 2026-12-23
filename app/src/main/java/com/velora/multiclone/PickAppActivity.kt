@@ -182,7 +182,8 @@ class PickAppActivity : AppCompatActivity() {
     /** List ⇄ grid: the list fades out, changes layout and fades back in; the choice is saved. */
     private fun switchLayout() {
         toggle.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-        toggle.animate().rotationBy(90f).setDuration(220).start()
+        // half a turn: both icons look the same upside down, so the icon never rests sideways
+        toggle.animate().rotationBy(180f).setDuration(240).start()
         list.animate().alpha(0f).scaleX(0.98f).scaleY(0.98f).setDuration(120).withEndAction {
             mode = AppPicker.toggle(mode)
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_LAYOUT, AppPicker.encodeLayout(mode)).apply()
