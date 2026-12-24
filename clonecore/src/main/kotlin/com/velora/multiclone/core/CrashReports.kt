@@ -19,15 +19,25 @@ object CrashReports {
     const val REPO = "veloratrade/hamzad-reports"
     const val ISSUES_URL = "https://api.github.com/repos/$REPO/issues"
 
-    /** At most this many issues + comments per device per [DAY_MS] (rolling). */
-    const val MAX_PER_DAY = 5
+    /**
+     * 0.2.20 abuse cap per device (owner: every problem is reported; the cap only keeps a crash
+     * loop from getting the shared token rate-limited by GitHub): at most this many NEW issues per
+     * rolling [DAY_MS] (automatic + «ارسال گزارش») ...
+     */
+    const val MAX_NEW_PER_DAY = 30
+    /** ... and this many comments. What cannot be posted waits on the phone and is counted. */
+    const val MAX_COMMENTS_PER_DAY = 60
     const val DAY_MS = 24L * 60 * 60 * 1000
+    const val HOUR_MS = 60L * 60 * 1000
+
+    /** One comment per signature per this interval (any phone); more occurrences are counted meanwhile. */
+    const val COMMENT_INTERVAL_MS = HOUR_MS
 
     /** Frames of the root cause that make the signature. */
     const val SIG_FRAMES = 5
 
-    /** Crashes waiting on the phone at most (one file per signature). */
-    const val MAX_PENDING = 10
+    /** Reports waiting on the phone at most (one file per signature). */
+    const val MAX_PENDING = 40
 
     /** A pending report older than this is dropped unsent. */
     const val MAX_PENDING_AGE_MS = 30L * DAY_MS
@@ -39,8 +49,11 @@ object CrashReports {
     fun sigLabel(sig: String) = "sig-$sig"
     fun titleMark(sig: String) = "(sig $sig)"
 
-    /** The labels a new report issue gets (the CI self-test in the release job uses the same). */
+    /** The labels a new crash issue gets (the CI self-test in the release job uses the same). */
     fun labels(sig: String) = listOf(LABEL, sigLabel(sig))
+
+    /** 0.2.20: labels by kind (crash, anr, native, killed, nonfatal; manual reports: "manual"). */
+    fun labels(kind: String, sig: String) = listOf(kind.ifEmpty { LABEL }, sigLabel(sig))
 
     /**
      * 0.2.19 dedupe without labels: if the reports token cannot set labels (GitHub drops them
@@ -270,8 +283,8 @@ object CrashReports {
     fun recent(sent: List<Long>, now: Long, windowMs: Long = DAY_MS): List<Long> =
         sent.filter { it > now - windowMs && it < now + windowMs }
 
-    /** May one more issue or comment be sent now? */
-    fun mayPost(sent: List<Long>, now: Long, max: Int = MAX_PER_DAY, windowMs: Long = DAY_MS): Boolean =
+    /** May one more be sent now ([sent]: this phone's issues, or its comments, with [max] for that list)? */
+    fun mayPost(sent: List<Long>, now: Long, max: Int = MAX_NEW_PER_DAY, windowMs: Long = DAY_MS): Boolean =
         recent(sent, now, windowMs).size < max
 
     enum class Action { CREATE, COMMENT, SKIP }
@@ -279,12 +292,70 @@ object CrashReports {
     /**
      * What to do with a pending report. [openIssue]: an open issue with the same signature exists;
      * [issueUpdatedAt]: its last change (any device), [lastPostedHere]: this phone's last issue or
-     * comment for the signature. A comment at most once a day per signature, else skipped.
+     * comment for the signature. 0.2.20: a comment at most once per [COMMENT_INTERVAL_MS] per
+     * signature; SKIP = not now (the report stays on the phone, its count grows, it is posted later).
      */
     fun decide(openIssue: Boolean, issueUpdatedAt: Long?, lastPostedHere: Long?, now: Long): Action {
         if (!openIssue) return Action.CREATE
         val last = listOfNotNull(issueUpdatedAt, lastPostedHere).maxOrNull() ?: return Action.COMMENT
-        return if (now - last >= DAY_MS || last > now + DAY_MS) Action.COMMENT else Action.SKIP
+        return if (now - last >= COMMENT_INTERVAL_MS || last > now + DAY_MS) Action.COMMENT else Action.SKIP
+    }
+
+    /** This phone posted for the signature less than [COMMENT_INTERVAL_MS] ago: wait, without asking GitHub. */
+    fun waitLocally(lastPostedHere: Long?, now: Long): Boolean =
+        lastPostedHere != null && now - lastPostedHere in 0 until COMMENT_INTERVAL_MS
+
+    // ---------------------------------------------------------------- local issue map (0.2.20)
+
+    /**
+     * 0.2.20: GitHub's issue list and search can lag right after an issue is created (the 0.2.19
+     * release self-test found nothing at once). So the phone remembers signature → issue number
+     * for the issues it created or commented on, and a repeat goes straight to that issue (one
+     * GET of the issue itself, which does not lag, to check it is still open); only an unknown or
+     * closed signature is looked up by label, title mark, then search.
+     */
+    data class Known(val number: Int, val at: Long)
+
+    /** A remembered issue is trusted this long after it was last used. */
+    const val ISSUE_MAP_TTL_MS = 30 * DAY_MS
+    const val MAX_ISSUE_MAP = 200
+
+    /** The remembered issue for [sig], or null (none, expired, or its time is from the future). */
+    fun knownIssue(map: Map<String, Known>, sig: String, now: Long): Int? =
+        map[sig]?.takeIf { now - it.at in 0 until ISSUE_MAP_TTL_MS && it.number > 0 }?.number
+
+    /** [map] after posting to issue [number] for [sig]: expired entries dropped, newest [MAX_ISSUE_MAP] kept. */
+    fun remember(map: Map<String, Known>, sig: String, number: Int, now: Long): Map<String, Known> {
+        val next = (map - sig).filterValues { now - it.at in 0 until ISSUE_MAP_TTL_MS } + (sig to Known(number, now))
+        return next.entries.sortedByDescending { it.value.at }.take(MAX_ISSUE_MAP).associate { it.key to it.value }
+    }
+
+    /** [map] without [sig] (its issue was closed or is gone). */
+    fun forget(map: Map<String, Known>, sig: String): Map<String, Known> = map - sig
+
+    /** One "sig<TAB>number<TAB>time" line per entry. */
+    fun encodeIssueMap(map: Map<String, Known>): String =
+        map.entries.joinToString("\n") { "${it.key}\t${it.value.number}\t${it.value.at}" }
+
+    fun decodeIssueMap(text: String?): Map<String, Known> = text.orEmpty().lines().mapNotNull { l ->
+        val f = l.split('\t')
+        if (f.size != 3 || !SIG_RE.matches(f[0])) return@mapNotNull null
+        val n = f[1].toIntOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null
+        val at = f[2].toLongOrNull() ?: return@mapNotNull null
+        f[0] to Known(n, at)
+    }.toMap()
+
+    /** Where a pending report goes now. */
+    enum class Route { WAIT, KNOWN_ISSUE, LOOK_UP }
+
+    /**
+     * WAIT: this phone posted for [sig] within the hour (no GitHub call); KNOWN_ISSUE: check and use
+     * the remembered issue; LOOK_UP: find the open issue by label / title / search.
+     */
+    fun route(map: Map<String, Known>, sig: String, lastPostedHere: Long?, now: Long): Route = when {
+        waitLocally(lastPostedHere, now) -> Route.WAIT
+        knownIssue(map, sig, now) != null -> Route.KNOWN_ISSUE
+        else -> Route.LOOK_UP
     }
 
     // ---------------------------------------------------------------- issue text
@@ -298,6 +369,10 @@ object CrashReports {
     )
 
     fun title(report: Pending): String {
+        if (report.kind != LABEL) {
+            val t = "[${report.kind}] ${report.subject.ifEmpty { report.kind }.replace('\n', ' ')} ${titleMark(report.sig)}"
+            return if (t.length <= 200) t else t.take(200 - titleMark(report.sig).length - 2) + "… " + titleMark(report.sig)
+        }
         val (cls, frames) = rootCause(report.stack)
         val ex = cls.substringAfterLast('.').ifEmpty { "Crash" }
         val at = frames.firstOrNull()?.let { normalizeFrame(it).split('.').takeLast(2).joinToString(".") }
@@ -311,15 +386,15 @@ object CrashReports {
         append("- OS skin: ").append(d.skin.ifEmpty { "-" }).append('\n')
         append("- Hamzad: ").append(clean(r.appVersion)).append(" (").append(r.versionCode).append(")\n")
         append("- Process: ").append(clean(r.process)).append("  thread: ").append(clean(r.thread)).append('\n')
-        append("- Crashes on this phone since the last report: ").append(r.count).append('\n')
+        append("- ").append(if (r.kind == LABEL) "Crashes" else "Occurrences").append(" on this phone since the last report: ").append(r.count).append('\n')
     }
 
     fun issueBody(d: Device, r: Pending, timeUtc: String): String = buildString {
         append("<!-- hamzad-crash sig=").append(r.sig).append(" -->\n")
-        append("Automatic crash report, signature `").append(r.sig).append("`\n\n")
+        append("Automatic ").append(r.kind).append(" report, signature `").append(r.sig).append("`\n\n")
         append(deviceLines(d, r))
         append("- Time (UTC): ").append(timeUtc).append("\n\n")
-        append("### Stack trace\n```\n").append(redact(clip(r.stack, MAX_STACK_CHARS)).trimEnd()).append("\n```\n")
+        append(if (r.kind == LABEL) "### Stack trace\n```\n" else "### Details\n```\n").append(redact(clip(r.stack, MAX_STACK_CHARS)).trimEnd()).append("\n```\n")
         if (r.log.isNotBlank()) {
             append("\n### Crash log (newest)\n```\n").append(redact(clip(r.log, MAX_LOG_CHARS)).trimEnd()).append("\n```\n")
         }
@@ -346,6 +421,12 @@ object CrashReports {
         val count: Int,
         val stack: String,
         val log: String,
+        /** 0.2.20: crash | anr | native | killed | nonfatal (label and title prefix). */
+        val kind: String = LABEL,
+        /** 0.2.20: one line for the title of non-crash kinds. */
+        val subject: String = "",
+        /** 0.2.20: pid of the crashed process (0 = unknown), so its exit record is not reported twice. */
+        val pid: Int = 0,
     )
 
     private const val SEP = "\n\u0000--8<--\n"
@@ -353,11 +434,11 @@ object CrashReports {
     /** The pending report for a crash now: redacted, clipped, signed. */
     fun pending(
         stack: String, log: String, process: String, thread: String,
-        appVersion: String, versionCode: Int, time: Long,
+        appVersion: String, versionCode: Int, time: Long, pid: Int = 0,
     ): Pending {
         val st = redact(clip(stack, MAX_STACK_CHARS))
         return Pending(signature(st), time, redact(process), redact(thread), appVersion, versionCode, 1, st,
-            redact(newestTail(log, MAX_LOG_CHARS)))
+            redact(newestTail(log, MAX_LOG_CHARS)), pid = pid)
     }
 
     /** The same signature crashed again before it was sent: count it, keep the first stack. */
@@ -371,7 +452,10 @@ object CrashReports {
         append("thread=").append(oneLine(p.thread)).append('\n')
         append("app=").append(oneLine(p.appVersion)).append('\n')
         append("code=").append(p.versionCode).append('\n')
-        append("count=").append(p.count)
+        append("count=").append(p.count).append('\n')
+        append("kind=").append(oneLine(p.kind)).append('\n')
+        append("subject=").append(oneLine(p.subject)).append('\n')
+        append("pid=").append(p.pid)
         append(SEP).append(p.stack).append(SEP).append(p.log)
     }
 
@@ -382,8 +466,11 @@ object CrashReports {
         if (kv["v"] != "1") return null
         val sig = kv["sig"]?.takeIf { Regex("[0-9a-f]{12}").matches(it) } ?: return null
         Pending(sig, kv["time"]!!.toLong(), kv["process"].orEmpty(), kv["thread"].orEmpty(), kv["app"].orEmpty(),
-            kv["code"]?.toIntOrNull() ?: 0, kv["count"]?.toIntOrNull() ?: 1, parts[1], parts[2])
+            kv["code"]?.toIntOrNull() ?: 0, kv["count"]?.toIntOrNull() ?: 1, parts[1], parts[2],
+            kv["kind"]?.takeIf { KIND_RE.matches(it) } ?: LABEL, kv["subject"].orEmpty(), kv["pid"]?.toIntOrNull() ?: 0)
     }.getOrNull()
+
+    private val KIND_RE = Regex("[a-z]{3,12}")
 
     private fun oneLine(s: String) = s.replace('\n', ' ').replace('\r', ' ').replace("\u0000", "")
 

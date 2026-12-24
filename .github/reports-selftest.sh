@@ -7,7 +7,8 @@
 #      (crash, sig-000000000000; a 422 is retried without labels, like the app),
 #   2. checks the labels were applied (if not: the app's dedupe falls back to the "(sig …)" mark in
 #      the title; reported as a warning),
-#   3. finds the issue again the way the app does (by label, else by title among recent issues),
+#   3. finds the issue again the way the app does (by label, else by title among recent issues, else
+#      by search), retried with backoff up to ~60 s (0.2.20: list/search lag after a create),
 #   4. comments on it (the app's "again" path), 5. closes it.
 # 000000000000 is a reserved signature no real crash uses in practice; the issue is closed, so the
 # app (which only looks at open issues) never comments on it.
@@ -68,18 +69,29 @@ else
 fi
 
 if [ -n "$NUM" ]; then
-  # find it again like the app: by label, else by the title mark among recently updated open issues
-  FOUND=""
-  if [ $NO_LABELS = 0 ]; then
-    gh GET "/repos/$REPO/issues?state=open&per_page=5&labels=sig-$SIG"
-    [ "$CODE" = 200 ] && FOUND=$(jq -r --argjson n "$NUM" '.[] | select(.number == $n) | .number' "$T/out.json")
-    [ -n "$FOUND" ] && step "find by label: OK" || step "find by label: not found (HTTP $CODE)"
-  fi
-  if [ -z "$FOUND" ]; then
+  # find it again like the app. 0.2.20: GitHub's issue list/search can lag right after a create
+  # (0.2.19 main run 51421558041: HTTP 200 with nothing found), so each round tries every path
+  # (label list, title mark among recent issues, issue search) and the rounds back off
+  # 2,4,8,16,30 s (~60 s in all); the summary says which path found it and after how long.
+  # The app no longer depends on this right after creating: it remembers signature -> issue number.
+  FOUND=""; HOW=""; WAITED=0
+  for DELAY in 0 2 4 8 16 30; do
+    [ "$DELAY" -gt 0 ] && { sleep "$DELAY"; WAITED=$((WAITED + DELAY)); }
+    if [ $NO_LABELS = 0 ]; then
+      gh GET "/repos/$REPO/issues?state=open&per_page=5&labels=sig-$SIG"
+      [ "$CODE" = 200 ] && FOUND=$(jq -r --argjson n "$NUM" '.[] | select(.number == $n) | .number' "$T/out.json")
+      [ -n "$FOUND" ] && { HOW="label list"; break; }
+    fi
     gh GET "/repos/$REPO/issues?state=open&per_page=100&sort=updated"
     [ "$CODE" = 200 ] && FOUND=$(jq -r --argjson n "$NUM" --arg m "(sig $SIG)" '.[] | select(.number == $n and (.title | contains($m)) and (has("pull_request") | not)) | .number' "$T/out.json")
-    [ -n "$FOUND" ] && step "find by title mark: OK" || fail "find the new issue again (label and title): HTTP $CODE"
-  fi
+    [ -n "$FOUND" ] && { HOW="title mark in recent issues"; break; }
+    Q=$(jq -rn --arg q "repo:$REPO is:issue is:open in:title \"(sig $SIG)\"" '$q|@uri')
+    gh GET "/search/issues?per_page=5&q=$Q"
+    [ "$CODE" = 200 ] && FOUND=$(jq -r --argjson n "$NUM" '.items[]? | select(.number == $n) | .number' "$T/out.json")
+    [ -n "$FOUND" ] && { HOW="issue search"; break; }
+  done
+  if [ -n "$FOUND" ]; then step "find again: OK via $HOW after ${WAITED}s"
+  else fail "find the new issue again (label list, title, search) within ${WAITED}s: last HTTP $CODE"; fi
   gh POST "/repos/$REPO/issues/$NUM/comments" "$(jq -n --arg v "$VER" '{body:("CI self-test comment (the app'"'"'s \"again\" path), Hamzad " + $v)}')"
   [ "$CODE" = 201 ] && step "comment: OK" || fail "comment: HTTP $CODE $(jq -r '.message // empty' "$T/out.json" 2>/dev/null)"
   gh PATCH "/repos/$REPO/issues/$NUM" '{"state":"closed","state_reason":"completed"}'

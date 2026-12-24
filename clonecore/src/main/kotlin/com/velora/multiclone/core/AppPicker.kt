@@ -156,6 +156,47 @@ object AppPicker {
         else -> State.LIST
     }
 
+    // ---------------------------------------------------------------- 0.2.20 loading
+
+    /**
+     * The engine as the picker sees it: WAITING until its first answer (the copy-count read),
+     * READY once it answered, GAVE_UP when it did not answer after its retries.
+     */
+    enum class EngineWait { WAITING, READY, GAVE_UP }
+
+    /**
+     * 0.2.20 (owner's Samsung, right after an update over the previous version: the list was
+     * briefly empty while the engine was restarting): while the phone's apps are being read, or
+     * none were found yet and the engine has not answered, the screen shows «در حال بارگذاری
+     * برنامه‌ها…» and skeleton rows, never «برنامه‌ای پیدا نشد». Apps already read are shown even
+     * while the engine is still starting.
+     */
+    fun state(loading: Boolean, engine: EngineWait, apps: List<App>, items: List<Item>): State =
+        if (!loading && apps.isEmpty() && engine == EngineWait.WAITING) State.LOADING else state(loading, apps, items)
+
+    /** Reads of the phone's apps tried again after one that found none (or failed). */
+    const val MAX_LOAD_RETRIES = 3
+
+    /**
+     * Delay before reading the apps again after read number [attempt] (1 = the first) found
+     * [found] apps: 1 s, 2 s, 4 s while nothing was found; null = keep the result.
+     */
+    fun retryDelayMs(attempt: Int, found: Int): Long? =
+        if (found > 0 || attempt < 1 || attempt > MAX_LOAD_RETRIES) null else 1000L shl (attempt - 1)
+
+    /** When the engine answers: read the apps again if none were found and no read is running. */
+    fun reloadOnEngineReady(appsFound: Int, loading: Boolean): Boolean = appsFound == 0 && !loading
+
+    /** Copy-count reads tried again when the engine did not answer, before [EngineWait.GAVE_UP]. */
+    const val MAX_ENGINE_RETRIES = 2
+
+    /** Engine state after copy-count read number [attempt] (1 = the first) [ok] or failed. */
+    fun engineAfter(attempt: Int, ok: Boolean): EngineWait = when {
+        ok -> EngineWait.READY
+        attempt <= MAX_ENGINE_RETRIES -> EngineWait.WAITING
+        else -> EngineWait.GAVE_UP
+    }
+
     /** Copies per package, for the «already cloned» badge. */
     fun copiesByPackage(packages: List<String>): Map<String, Int> = packages.groupingBy { it }.eachCount()
 

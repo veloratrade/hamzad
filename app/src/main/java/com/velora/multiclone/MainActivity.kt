@@ -289,7 +289,8 @@ class MainActivity : AppCompatActivity() {
      */
     private fun offerBackupSignInOnce() {
         val prefs = com.velora.multiclone.backup.BackupPrefs
-        if (!prefs.googleConfigured || prefs.account(this) != null || prefs.firstRunPromptShown(this)) return
+        if (!com.velora.multiclone.core.SignInScreen.offerFirstRun(prefs.googleConfigured, prefs.account(this) != null,
+                prefs.firstRunPromptShown(this), prefs.guest(this))) return
         // debug (emulator smoke) builds: not on top of the screens the smoke reads, unless asked
         if (BuildConfig.DEBUG && !intent.getBooleanExtra("first_run_offer", false)) return
         androidx.appcompat.app.AlertDialog.Builder(this)

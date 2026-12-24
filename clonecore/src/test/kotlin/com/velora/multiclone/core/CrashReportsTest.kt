@@ -170,15 +170,19 @@ class CrashReportsTest {
         val h = 60 * 60 * 1000L
         data class Row(val name: String, val sent: List<Long>, val want: Boolean)
         val table = listOf(
+            // 0.2.20: abuse cap only, 30 new issues a day (default) / 60 comments
             Row("none yet", emptyList(), true),
-            Row("4 today", List(4) { now - it * h }, true),
-            Row("5 today", List(5) { now - it * h }, false),
-            Row("5 but all older than a day", List(5) { now - CrashReports.DAY_MS - it * h }, true),
-            Row("5, one just outside the window", List(4) { now - it * h } + (now - CrashReports.DAY_MS), true),
-            Row("clock went back: future sends count", List(5) { now + h }, false),
-            Row("very old future (>1 day ahead) ignored", List(5) { now + 2 * CrashReports.DAY_MS }, true),
+            Row("29 today", List(29) { now - it * 1000 }, true),
+            Row("30 today", List(30) { now - it * 1000 }, false),
+            Row("30 but all older than a day", List(30) { now - CrashReports.DAY_MS - it * 1000 }, true),
+            Row("30, one just outside the window", List(29) { now - it * 1000 } + (now - CrashReports.DAY_MS), true),
+            Row("clock went back: future sends count", List(30) { now + h }, false),
+            Row("very old future (>1 day ahead) ignored", List(30) { now + 2 * CrashReports.DAY_MS }, true),
         )
         for (r in table) assertEquals(r.name, r.want, CrashReports.mayPost(r.sent, now))
+        assertEquals(30, CrashReports.MAX_NEW_PER_DAY)
+        assertTrue(CrashReports.mayPost(List(59) { now - it }, now, CrashReports.MAX_COMMENTS_PER_DAY))
+        assertFalse(CrashReports.mayPost(List(60) { now - it }, now, CrashReports.MAX_COMMENTS_PER_DAY))
     }
 
     @Test fun decideTable() {
@@ -188,11 +192,13 @@ class CrashReportsTest {
         val table = listOf(
             Row("no open issue", false, null, null, Action.CREATE),
             Row("no open issue, posted before (closed since)", false, now - h, now - h, Action.CREATE),
+            // 0.2.20: at most one comment per signature per hour
             Row("open, never touched", true, null, null, Action.COMMENT),
             Row("open, updated 2 days ago", true, now - 2 * CrashReports.DAY_MS, null, Action.COMMENT),
-            Row("open, updated an hour ago (other phone)", true, now - h, null, Action.SKIP),
-            Row("open, this phone posted an hour ago", true, now - 3 * CrashReports.DAY_MS, now - h, Action.SKIP),
-            Row("open, exactly a day", true, now - CrashReports.DAY_MS, null, Action.COMMENT),
+            Row("open, updated 10 min ago (other phone)", true, now - h / 6, null, Action.SKIP),
+            Row("open, this phone posted 59 min ago", true, now - 3 * CrashReports.DAY_MS, now - h + 60_000, Action.SKIP),
+            Row("open, exactly an hour", true, now - h, null, Action.COMMENT),
+            Row("open, this phone posted 2 h ago", true, now - 3 * h, now - 2 * h, Action.COMMENT),
             Row("open, clock far back", true, now + 3 * CrashReports.DAY_MS, null, Action.COMMENT),
         )
         for (r in table) assertEquals(r.name, r.want, CrashReports.decide(r.open, r.updated, r.mine, now))
@@ -221,10 +227,12 @@ class CrashReportsTest {
             base.copy(log = ""),
             base.copy(process = "two\nlines", thread = "t\r1"),
             base.copy(stack = "x=y\nsig=zzz\n" + base.stack, count = 7),
+            base.copy(kind = "anr", subject = "ANR in engine :black at A.b", pid = 4242),
+            base.copy(kind = "nonfatal", subject = "two\nlines"),
         )
         for (p in table) {
             val back = CrashReports.decode(CrashReports.encode(p))
-            val want = p.copy(process = p.process.replace('\n', ' '), thread = p.thread.replace('\r', ' '))
+            val want = p.copy(process = p.process.replace('\n', ' '), thread = p.thread.replace('\r', ' '), subject = p.subject.replace('\n', ' '))
             assertEquals(want, back)
         }
         val bad = listOf("", "v=2\nsig=abcdefabcdef\ntime=1", "garbage", CrashReports.encode(base).replace("sig=" + base.sig, "sig=nothex"))
@@ -254,12 +262,12 @@ class CrashReportsTest {
         fun p(sig: String, age: Long) = CrashReports.Pending(sig, now - age, "", "", "", 0, 1, "", "")
         val h = 60 * 60 * 1000L
         data class Row(val name: String, val list: List<CrashReports.Pending>, val drop: Set<String>)
-        val many = (0 until 12).map { p("%012x".format(it), it * h) }
+        val many = (0 until 42).map { p("%012x".format(it), it * h) }
         val table = listOf(
             Row("nothing", emptyList(), emptySet()),
             Row("fresh ones kept", listOf(p("a", h), p("b", 2 * h)), emptySet()),
             Row("too old", listOf(p("a", 31 * CrashReports.DAY_MS), p("b", h)), setOf("a")),
-            Row("over the cap: oldest go", many, setOf("%012x".format(10), "%012x".format(11))),
+            Row("over the cap (40): oldest go", many, setOf("%012x".format(40), "%012x".format(41))),
         )
         for (r in table) assertEquals(r.name, r.drop, CrashReports.toDrop(r.list, now))
     }
@@ -285,6 +293,9 @@ class CrashReportsTest {
     @Test fun labelsAndSearchTable() {
         val sig = "0123456789ab"
         assertEquals(listOf("crash", "sig-$sig"), CrashReports.labels(sig))
+        // 0.2.20 labels by kind
+        for (k in listOf("crash", "anr", "native", "killed", "nonfatal")) assertEquals(listOf(k, "sig-$sig"), CrashReports.labels(k, sig))
+        assertEquals(listOf("crash", "sig-$sig"), CrashReports.labels("", sig))
         assertEquals("repo:veloratrade/hamzad-reports is:issue is:open in:title \"(sig $sig)\"", CrashReports.searchQuery(sig))
         data class Row(val name: String, val code: Int, val retry: Boolean)
         for (r in listOf(Row("validation (labels)", 422, true), Row("forbidden", 403, false),

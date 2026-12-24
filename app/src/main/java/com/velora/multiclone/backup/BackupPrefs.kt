@@ -62,6 +62,10 @@ object BackupPrefs {
     fun firstRunPromptShown(c: Context): Boolean = p(c).getBoolean("first_run_prompt", false)
     fun setFirstRunPromptShown(c: Context) = p(c).edit().putBoolean("first_run_prompt", true).apply()
 
+    /** 0.2.20 «ادامه به‌عنوان مهمان»: the app without Google sign-in / cloud backup (remembered; ends on sign-in). */
+    fun guest(c: Context): Boolean = p(c).getBoolean("guest", false)
+    fun setGuest(c: Context, on: Boolean) = p(c).edit().putBoolean("guest", on).apply()
+
     // ---- cached account key ----
 
     private fun cacheKey(): SecretKey {

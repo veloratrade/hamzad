@@ -1,4 +1,4 @@
-# Automatic crash reports (0.2.18+, finalized in 0.2.19)
+# Automatic problem reports (crashes 0.2.18+, every problem 0.2.20)
 
 Owner decision: crashes are sent without asking each time. Only the signed release build from a
 push to `main` carries the token (`HAMZAD_REPORTS_TOKEN`, a fine-grained token with Issues
@@ -20,7 +20,7 @@ numbers, long hex ids, shared-storage file names). Nothing from inside a copy's 
 - Hamzad's main process schedules a WorkManager job at start, with a "network connected"
   constraint and exponential backoff. No battery exemption is needed (works on «بهینه»). API 26+.
   A crash in a copy's process is sent at the next start of Hamzad's main process.
-- At most 5 issues/comments per day per phone; one comment per signature per day.
+- 0.2.20: see "Limits" below (the old 5-a-day limit is gone).
 
 ## Deduplication
 1. By label `sig-<12 hex>` (labels sent on create: `crash`, `sig-<sig>`).
@@ -33,10 +33,69 @@ numbers, long hex ids, shared-storage file names). Nothing from inside a copy's 
 ## CI self-test (release job, push to main only)
 After the signed APK is built and uploaded, `.github/reports-selftest.sh` uses the same token to
 create `[ci-selftest] <versionName> <sha> (sig 000000000000)` with the app's labels, checks the
-labels were applied (warning if not: dedupe then runs on the title mark), finds the issue again,
-comments, and closes it. Failure is an error annotation plus the job summary; the step is
+labels were applied (warning if not: dedupe then runs on the title mark), finds the issue again
+(0.2.20: label list, title mark, search; retried with back-off 2/4/8/16/30 s, ~60 s in all, and the
+summary names the path that found it and the wait), comments, and closes it. Failure is an error annotation plus the job summary; the step is
 `continue-on-error`, so it never holds back the APK. Signature `000000000000` is reserved for it.
 
+## Every problem, automatically (0.2.20, owner decision)
+Besides uncaught Java crashes, with no user action:
+- **Android's exit history** (`ActivityManager.getHistoricalProcessExitReasons`, Android 11+; on
+  8-10 nothing is read). Read at each start of Hamzad's main process (background thread) and by the
+  hourly report job. Only exits newer than the newest one already handled (saved time; first run:
+  the last 24 h). Reported (`ProblemReports.classify`):
+  | exit reason | reported as (label) |
+  |---|---|
+  | ANR | `anr`, with the ANR trace (head + "main" thread, ≤ 12 000 chars) |
+  | CRASH_NATIVE | `native`, with the tombstone digest (signal, abort message, library frames) |
+  | CRASH, INITIALIZATION_FAILURE | `crash` (a CRASH whose Java stack the crash handler already saved, same pid, is skipped) |
+  | EXCESSIVE_RESOURCE_USAGE | `killed` |
+  | LOW_MEMORY, OTHER | `killed`, only for the engine `:black` or a copy process with importance ≤ 200 (foreground / visible) |
+  Never reported: user stops (USER_REQUESTED/USER_STOPPED), package updates (`killDueToPackageUpdate`),
+  empty / cached-process kills ("empty #", "too many empty/cached"), SIGNALED, EXIT_SELF, the rest.
+  Each report has the exit description, process (role main/engine/copy, the copy's app package),
+  importance, exit time. Signatures: ANR = role + top 5 frames of "main"; native = top 5
+  library!function frames; others = role + app + reason + description without numbers.
+- **Non-fatal problems** (label `nonfatal`, `NonFatal.report`): engine restore failed for a copy,
+  engine restore gave up (back-off exhausted), a copy that does not launch, the app picker empty
+  after the engine answered. Signature = event + first line without numbers.
+
+## Dedupe
+1. 0.2.20 **local map signature → issue number**: after the phone creates or comments on an issue
+   it remembers its number (30 days, 200 entries). A repeat goes straight to that issue (one GET of
+   the issue itself, which does not lag; if it is closed or gone, the entry is dropped). This
+   avoids GitHub's list/search lag right after a create (0.2.19 release self-test).
+2. Otherwise by label `sig-<12 hex>` (label-filtered list endpoint), then the title mark
+   `(sig <sig>)` among the 100 most recently updated open issues, then issue search.
+3. Same signature, open issue → a comment, **at most one per signature per hour** (any phone).
+   Meanwhile the report stays on the phone and only its count grows ("Occurrences on this phone
+   since the last report: N"), so the next comment summarizes the hour.
+
+## Limits (abuse protection only)
+Per phone, rolling 24 h: at most **30 new issues** (automatic + «ارسال گزارش») and **60 comments**.
+Nothing is dropped when the cap is reached: reports wait on the phone (at most 40 signatures,
+30 days), repeats are counted, and the hourly job posts them later — one comment per signature
+carrying the count, i.e. a daily summary when a crash loop hits the cap. This keeps a crash loop
+from getting the shared token rate-limited by GitHub (5 000 requests/h per token).
+
+## Manual reports «ارسال گزارش» (0.2.20)
+Owner approved: a gold «ارسال گزارش» button on the «گزارش خطا» screen (under its message; copy /
+share unchanged). It files the current diagnostic report as one issue in the same repository with
+label `manual` (title `[manual] Hamzad <version> – <maker> <model>, Android <n> (<time> UTC)`).
+- Body (`ManualReports.body`, clonecore, table tests in `ManualReportsTest`): device, Android/API,
+  OS skin, Hamzad version, then the report. Logcat is limited to Hamzad's own tags and the system's
+  process/package lines (`ManualReports.KEEP_TAGS`; a copy's own log lines are dropped and counted),
+  then the whole text goes through `CrashReports.redact`. Package names stay.
+- Size: report part at most 56 000 chars, body 60 000 (GitHub's limit is 65 536). The head
+  sections (device, «علت‌های توقف», «پردازش‌های نسخه‌ها», «آخرین کرش بومی», engine death log) are
+  kept; the log part is trimmed from its oldest lines, so the lines nearest the tap stay.
+- Made and redacted at the tap, kept in Hamzad's private files, sent by WorkManager (network
+  constraint, exponential backoff). The button is disabled while one is queued («در صف ارسال»);
+  a toast says «گزارش در صف ارسال است», then «گزارش ارسال شد» if the screen is still open.
+- No daily limit of its own; it counts toward the 30 new issues a day (over it, it waits).
+- Builds without the token (debug, PR) show the button disabled with «ارسال گزارش در این نسخه فعال نیست».
+
 ## Before public release
-Add one line about automatic diagnostic reports to the privacy policy. Rotate the token each
-release.
+Privacy policy and the in-app «حریم خصوصی» say (0.2.20) that technical diagnostic reports
+(crashes, freezes, unexpected stops) are sent automatically without personal data. Rotate the
+token each release.

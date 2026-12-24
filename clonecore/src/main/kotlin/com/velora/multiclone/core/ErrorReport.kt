@@ -73,10 +73,13 @@ object ErrorReport {
         return head.toString() + newest(body.toString(), room)
     }
 
+    /** The mark [newest] puts where it dropped the oldest part (0.2.20: also read by ManualReports.fit). */
+    const val TRIM_MARK = "…(بخشی حذف شد)…"
+
     /** The newest [maxChars] of [text], marked when something was dropped. */
     fun newest(text: String, maxChars: Int): String {
         if (text.length <= maxChars) return text
-        val mark = "…(بخشی حذف شد)…\n"
+        val mark = TRIM_MARK + "\n"
         return mark + text.substring(text.length - (maxChars - mark.length))
     }
 
