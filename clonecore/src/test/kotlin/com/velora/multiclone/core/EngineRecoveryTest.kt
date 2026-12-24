@@ -87,6 +87,38 @@ class EngineRecoveryTest {
             assertEquals("n=$n", want, EngineRecovery.keepAliveShouldStop(n))
     }
 
+    @Test fun keepAliveStartGraceTable() {
+        // (empty checks in a row, ms since the last start) -> stop
+        val rows = listOf(
+            Pair(0, 0L) to false,
+            Pair(2, 0L) to false,                 // just started at the tap: the copy may still be starting
+            Pair(2, 40_000L) to false,
+            Pair(5, 89_999L) to false,
+            Pair(2, 90_000L) to true,
+            Pair(1, 300_000L) to false,           // one empty check is never enough
+            Pair(3, 300_000L) to true,
+            Pair(2, Long.MAX_VALUE) to true,
+        )
+        for ((r, want) in rows) assertEquals(r.toString(), want, EngineRecovery.keepAliveShouldStop(r.first, r.second))
+    }
+
+    @Test fun newServerWaitTable() {
+        // (age of the ":black" process in ms or null = none found, ms waited so far) -> keep waiting
+        val rows = listOf(
+            Pair(null, 0L) to true,               // Android has not started it yet
+            Pair(null, 7_999L) to true,
+            Pair(null, 8_000L) to false,
+            Pair(500L, 0L) to true,               // just started: loading its copies
+            Pair(30_000L, 19_999L) to true,
+            Pair(30_000L, 20_000L) to false,      // bounded: a hung server is still reported
+            Pair(60_000L, 1_000L) to true,
+            Pair(60_001L, 0L) to false,           // an old server that does not answer is not "starting"
+            Pair(-5L, 0L) to false,
+            Pair(1_000L, -1L) to true,
+        )
+        for ((r, want) in rows) assertEquals(r.toString(), want, EngineRecovery.keepWaitingForNewServer(r.first, r.second))
+    }
+
     @Test fun stabilityPromptTable() {
         // (asked before, battery unrestricted, notifications allowed) -> ask
         val rows = listOf(

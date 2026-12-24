@@ -10,6 +10,7 @@ import android.content.pm.ResolveInfo;
 import android.content.res.Resources;
 import android.content.res.TypedArray;
 import android.os.Binder;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
@@ -163,6 +164,21 @@ public class ActivityStack {
         }
 
         
+        // 0.2.21 (owner, Samsung A26 / Android 17: "tapping a copy opens Hamzad itself"): the task
+        // the engine remembers for this copy must really be a copy's task (its activities are the
+        // engine's proxy stubs). A wrong / stale id (e.g. the task id read for a null activity token
+        // on Android 15+) would bring Hamzad's own task to the front instead of starting the copy.
+        if (taskRecord != null && !isCopyTask(taskRecord.id)) {
+            Slog.w(TAG, "task " + taskRecord.id + " for " + taskAffinity + " is not a copy task; starting a new one");
+            synchronized (mTasks) {
+                mTasks.remove(taskRecord.id);
+            }
+            taskRecord = null;
+        }
+        // 0.2.21: the launch path in one line per step (tag MultiCloneLaunch, kept in reports)
+        Log.i("MultiCloneLaunch", "engine start " + activityInfo.packageName + "/" + activityInfo.name + " user=" + userId
+                + " affinity=" + taskAffinity + " task=" + (taskRecord == null ? "new" : taskRecord.id + (taskRecord.needNewTask() ? "(needNew)" : ""))
+                + " flags=0x" + Integer.toHexString(intent.getFlags()));
         if (taskRecord == null || taskRecord.needNewTask()) {
             return startActivityInNewTaskLocked(userId, intent, activityInfo, resultTo, launchModeFlags);
         }
@@ -178,8 +194,10 @@ public class ActivityStack {
                 && ComponentUtils.intentFilterEquals(taskRecord.rootIntent, intent)
                 && taskRecord.rootIntent.getFlags() == intent.getFlags();
 
-        if (startTaskToFront)
+        if (startTaskToFront) {
+            Log.i("MultiCloneLaunch", "engine task " + taskRecord.id + " to front for " + activityInfo.packageName + " user=" + userId);
             return 0;
+        }
 
         ActivityRecord topActivityRecord = taskRecord.getTopActivityRecord();
         ActivityRecord targetActivityRecord = findActivityRecordByComponentName(userId, ComponentUtils.toComponentName(activityInfo));
@@ -319,6 +337,8 @@ public class ActivityStack {
         shadow.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         shadow.addFlags(launchMode);
 
+        Log.i("MultiCloneLaunch", "engine stub " + (shadow.getComponent() == null ? "?" : shadow.getComponent().getShortClassName())
+                + " for " + activityInfo.packageName + "/" + activityInfo.name + " user=" + userId);
         BlackBoxCore.getContext().startActivity(shadow);
         return 0;
     }
@@ -640,6 +660,34 @@ public class ActivityStack {
             }
             return null;
         }
+    }
+
+    /**
+     * 0.2.21: whether the system task [taskId] (one of this app's tasks) is a copy's task: its base
+     * or top activity is one of the engine's proxy stubs. Unknown task (not in the recents) = no.
+     */
+    @SuppressWarnings("deprecation")
+    private boolean isCopyTask(int taskId) {
+        if (mAms == null || taskId < 0) return false;
+        try {
+            List<ActivityManager.RecentTaskInfo> tasks = mAms.getRecentTasks(100, 0);
+            if (tasks == null) return true; // cannot tell: keep the old behaviour
+            for (ActivityManager.RecentTaskInfo t : tasks) {
+                if (t.id != taskId) continue;
+                android.content.ComponentName base = t.baseActivity;
+                android.content.ComponentName top = Build.VERSION.SDK_INT >= 29 ? t.topActivity : null;
+                if (base == null && top == null) return true; // cannot tell
+                return isProxy(base) || isProxy(top);
+            }
+            return false;
+        } catch (RuntimeException e) {
+            Slog.w(TAG, "isCopyTask " + taskId + ": " + e);
+            return true;
+        }
+    }
+
+    private static boolean isProxy(android.content.ComponentName c) {
+        return c != null && c.getClassName().startsWith("top.niunaijun.blackbox.proxy.");
     }
 
     @SuppressWarnings("deprecation")

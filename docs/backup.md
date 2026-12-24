@@ -141,3 +141,21 @@ unless started with `--ez first_run_offer true`.
 - Lost phone + no Google restore + no recovery code: since 0.2.10 the Google account alone brings
   everything back. Local backup files (no Google) still need their recovery code.
 - A phone that is unlocked and in someone else's hands is out of scope (as for every app).
+
+## 0.2.21: no buttons (owner)
+- Signing in with Google is the only step. Right after it, `AutoRestore` checks the account's Drive
+  appDataFolder for an earlier Hamzad backup and restores it with no tap; the sign-in screen shows
+  one status line («در حال بازیابی اطلاعات قبلی…» → «اطلاعات قبلی بازیابی شد»).
+- Guard (`core/backup/AutoSync`, table tests): empty phone → every copy of the newest backup comes
+  back; phone already has copies → **merge**: only the backup's copies whose app + slot are free here
+  come back, nothing on the phone is replaced or moved aside; newest backup made by this same
+  install → nothing; no backup → nothing (the first backup is queued when copies exist).
+  Once per account per install; unfinished runs (no network, app closed, recovery code needed)
+  resume at the next app start / sign-in screen; copies an interrupted run had made are restored
+  again, not skipped; a run that keeps failing stops after 3 tries (reported as `auto-restore-failed`).
+- Backups: always on while signed in (the switch, «پشتیبان‌گیری کامل», «بازگردانی کامل», the Drive
+  list, file export/import are gone): every 12 h and a few minutes after copies are added, deleted
+  or renamed; WorkManager, any network, no battery exemption (works with Samsung «بهینه»). Held
+  while the sign-in restore is unfinished.
+- Guest («ادامه به‌عنوان مهمان»): straight to the main screen; no backup / restore entry anywhere
+  (settings show only «ورود با حساب گوگل»; the copy detail hides «بازگردانی کامل حساب»).

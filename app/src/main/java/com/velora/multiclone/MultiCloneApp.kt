@@ -56,6 +56,8 @@ class MultiCloneApp : Application() {
         // Main process only (copies run in other processes of this app).
         if (android.os.Build.VERSION.SDK_INT < 28 || getProcessName() == packageName) {
             registerActivityLifecycleCallbacks(AppLock.Tracker)
+            // 0.2.21: which of Hamzad's screens is in front, for the copy launch watch
+            registerActivityLifecycleCallbacks(LaunchWatch.Tracker)
             // 0.2.10: installs scheduled with the old daily request move to the 12-hour one.
             step("backup schedule") { com.velora.multiclone.backup.BackupWorker.sync(this) }
             // 0.2.18: automatic crash reports saved by any process are sent when there is a network.

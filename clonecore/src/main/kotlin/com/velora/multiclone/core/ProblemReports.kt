@@ -58,6 +58,9 @@ object ProblemReports {
     /** ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE (125) and VISIBLE (200) included. */
     const val FOREGROUND_IMPORTANCE = 200
 
+    /** 0.2.21: a process in use: foreground, visible, perceptible or running a service (SERVICE = 300). */
+    const val IN_USE_IMPORTANCE = 300
+
     /** First run (nothing seen yet): only exits of the last day. */
     const val FIRST_RUN_WINDOW_MS = CrashReports.DAY_MS
 
@@ -97,9 +100,18 @@ object ProblemReports {
             REASON_CRASH_NATIVE -> Kind.NATIVE
             REASON_CRASH, REASON_INITIALIZATION_FAILURE -> Kind.CRASH
             REASON_EXCESSIVE_RESOURCE_USAGE -> Kind.KILLED
+            // 0.2.21 (owner: every unexpected shutdown of Hamzad, the engine or a copy): Hamzad's
+            // own process and copies are reported while in use (foreground, visible or running a
+            // service: importance <= 300); cached ones being trimmed are normal.
             REASON_LOW_MEMORY, REASON_OTHER -> when (role(e.processName, hostPackage)) {
                 Role.ENGINE -> Kind.KILLED
-                Role.COPY -> if (e.importance in 1..FOREGROUND_IMPORTANCE) Kind.KILLED else null
+                Role.MAIN, Role.COPY -> if (e.importance in 1..IN_USE_IMPORTANCE) Kind.KILLED else null
+                else -> null
+            }
+            // killed by a signal (an OEM task killer / "deep sleep"): the engine and Hamzad in use.
+            // Not copies: the engine itself stops copies this way («توقف», delete, restart).
+            REASON_SIGNALED -> when (role(e.processName, hostPackage)) {
+                Role.ENGINE, Role.MAIN -> if (e.importance in 1..IN_USE_IMPORTANCE) Kind.KILLED else null
                 else -> null
             }
             else -> null
@@ -260,6 +272,18 @@ object ProblemReports {
         const val RESTORE_GAVE_UP = "engine-restore-gave-up"
         const val LAUNCH_FAILED = "copy-launch-failed"
         const val PICKER_EMPTY = "picker-empty"
+        /** 0.2.21: «اجرا» on a copy ended with Hamzad's own screen in front, the copy never shown (LaunchCheck). */
+        const val LAUNCH_SHOWED_HOST = "copy-launch-showed-host"
+        /** 0.2.21: the automatic backup to Drive did not finish (not for lack of network). */
+        const val AUTO_BACKUP_FAILED = "auto-backup-failed"
+        /** 0.2.21: the automatic restore after sign-in did not finish (not for lack of network). */
+        const val AUTO_RESTORE_FAILED = "auto-restore-failed"
+        /** 0.2.21: Google sign-in / Drive permission failed (not cancelled by the user). */
+        const val SIGN_IN_FAILED = "sign-in-failed"
+        /** 0.2.21: a background job (WorkManager worker) threw. */
+        const val WORKER_FAILED = "worker-failed"
+        /** 0.2.21: deleting a copy failed in the engine. */
+        const val DELETE_FAILED = "copy-delete-failed"
     }
 
     /** The pending report of a non-fatal event ([detail]: first line = what happened, rest = context). */

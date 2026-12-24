@@ -31,11 +31,37 @@ public class ProxyActivity extends Activity {
 
 
         ProxyActivityRecord record = ProxyActivityRecord.create(getIntent());
+        // 0.2.21 (owner, Android 17 "tapping a copy opens Hamzad"): this stub's own onCreate only
+        // runs when the copy process did not swap it for the copy's activity (HCallbackProxy). Say
+        // so in the log and in a small file Hamzad's launch watch adds to its automatic report.
+        noteFallback(record);
         if (record.mTarget != null) {
             record.mTarget.setExtrasClassLoader(BlackBoxCore.getApplication().getClassLoader());
             IntentSanitizer.restoreSanitizedClassExtras(record.mTarget, BActivityThread.getApplication().getClassLoader());
             startActivity(record.mTarget);
             return;
+        }
+    }
+
+    private void noteFallback(ProxyActivityRecord record) {
+        try {
+            String target = record.mTarget == null ? "null"
+                    : (record.mTarget.getComponent() != null ? record.mTarget.getComponent().flattenToShortString() : String.valueOf(record.mTarget.getPackage()));
+            String info = record.mActivityInfo == null ? "null" : record.mActivityInfo.packageName + "/" + record.mActivityInfo.name;
+            String line = System.currentTimeMillis() + "\t" + getClass().getSimpleName() + " user=" + record.mUserId
+                    + " target=" + target + " info=" + info + " appConfig=" + (BActivityThread.getAppConfig() != null)
+                    + " sdk=" + android.os.Build.VERSION.SDK_INT;
+            Log.w("MultiCloneLaunch", "proxy fallback: " + line);
+            android.content.Context host = BlackBoxCore.getContext();
+            if (host == null) return;
+            java.io.File dir = new java.io.File(host.getApplicationInfo().dataDir, "files");
+            java.io.File f = new java.io.File(dir, "launch-fallback.txt");
+            if (f.length() > 16 * 1024) f.delete();
+            try (java.io.FileWriter w = new java.io.FileWriter(f, true)) {
+                w.write(line + "\n");
+            }
+        } catch (Throwable t) {
+            Log.w("MultiCloneLaunch", "proxy fallback note failed: " + t);
         }
     }
 

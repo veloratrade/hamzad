@@ -99,6 +99,12 @@ class CopyDetailActivity : AppCompatActivity() {
             frRow.visibility = if (frRow.visibility == View.VISIBLE) View.GONE else View.VISIBLE
             bindAdvanced()
         }
+        // 0.2.21 (owner): a guest sees no backup setting («بازگردانی کامل حساب» is about backups)
+        val bp = com.velora.multiclone.backup.BackupPrefs
+        if (!com.velora.multiclone.core.SignInScreen.copyBackupSettings(bp.guest(this), bp.account(this) != null)) {
+            findViewById<View>(R.id.detail_advanced_row).visibility = View.GONE
+            frRow.visibility = View.GONE
+        }
         frRow.setOnClickListener { fullRestore.toggle() }
         fullRestore.setOnCheckedChangeListener { _, checked -> if (!binding) onFullRestore(pkg, slot, checked) }
         findViewById<View>(R.id.detail_shortcut).setOnClickListener { clone?.let { CloneActions.addShortcut(this, it) } }

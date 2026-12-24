@@ -2,7 +2,7 @@
 <resources>
     <string name="settings_backup_hint">نسخه‌ی پشتیبان کلون‌ها در Google Drive و بازگرداندن آن</string>
     <string name="backup_menu">پشتیبان‌گیری و بازیابی</string>
-    <string name="backup_title">پشتیبان‌گیری و بازیابی</string>
+    <string name="backup_title">حساب گوگل</string>
     <string name="backup_intro">از نسخه‌ها و داده‌هایشان در گوگل درایو خودتان نسخه‌ی پشتیبان بگیرید و روی گوشی دیگر یا بعد از نصب دوباره برگردانید. فقط با حساب گوگل وارد شوید؛ بقیه خودکار است.</string>
 
     <string name="backup_account_title">حساب گوگل</string>
@@ -148,10 +148,25 @@
     <string name="device_other">گوشی دیگر</string>
     <!-- first launch (owner 2026-12-22): optional Google sign-in = automatic backup -->
     <string name="first_run_backup_title">پشتیبان خودکار نسخه‌ها</string>
-    <string name="first_run_backup_text">اگر با حساب گوگل (Gmail) وارد شوید، همزاد هر ۱۲ ساعت و بعد از افزودن هر نسخه از همه‌ی نسخه‌ها و داده‌شان پشتیبان رمزدار می‌گیرد و در پوشه‌ی پنهان همزاد در گوگل درایو خودتان نگه می‌دارد. اگر نسخه‌ها پاک شوند (حتی پس از پاک کردن داده یا نصب دوباره یا روی گوشی تازه)، فقط با ورود به همین حساب گوگل و «بازیابی کامل» برمی‌گردند. ورود اختیاری است و بعداً هم از منو ← «پشتیبان‌گیری و بازیابی» ممکن است.</string>
+    <string name="first_run_backup_text">اگر با حساب گوگل (Gmail) وارد شوید، همزاد هر ۱۲ ساعت و چند دقیقه بعد از هر تغییر از همه‌ی نسخه‌ها و داده‌شان پشتیبان رمزدار می‌گیرد و در پوشه‌ی پنهان همزاد در گوگل درایو خودتان نگه می‌دارد. اگر نسخه‌ها پاک شوند (حتی پس از پاک کردن داده یا نصب دوباره یا روی گوشی تازه)، با ورود به همین حساب گوگل خودکار برمی‌گردند. ورود اختیاری است و بعداً هم از تنظیمات ← «ورود با حساب گوگل» ممکن است.</string>
     <string name="first_run_backup_sign_in">ورود با گوگل</string>
     <string name="first_run_backup_skip">فعلاً نه</string>
     <string name="code_nudge_title">کد بازیابی بسازید</string>
     <string name="code_nudge_text">کلید باز کردن پشتیبان‌ها الان فقط روی این گوشی (و در پشتیبان گوگلِ گوشی) است. اگر همزاد حذف یا «پاک کردن داده» شود و پشتیبان گوگلِ گوشی خاموش باشد، هیچ پشتیبانی باز نمی‌شود. با یک «کد بازیابی» که جای امنی نگه می‌دارید، همیشه می‌توانید همه‌ی نسخه‌ها را برگردانید.</string>
     <string name="code_nudge_later">بعداً</string>
+    <!-- 0.2.21: automatic restore after sign-in and automatic backup (no buttons) -->
+    <string name="auto_backup_on">پشتیبان‌گیری خودکار روشن است (هر ۱۲ ساعت و چند دقیقه بعد از هر تغییر نسخه‌ها).</string>
+    <string name="auto_restore_checking">در حال بررسی پشتیبان‌های قبلی…</string>
+    <string name="auto_restore_running">در حال بازیابی اطلاعات قبلی…</string>
+    <string name="auto_restore_done">اطلاعات قبلی بازیابی شد</string>
+    <string name="auto_restore_count">%1$s نسخه برگشت.</string>
+    <string name="auto_restore_none">پشتیبان قبلی‌ای برای بازیابی نبود؛ پشتیبان‌گیری خودکار روشن است.</string>
+    <string name="auto_restore_needs_code">برای بازیابی اطلاعات قبلی، کد بازیابی این حساب لازم است.</string>
+    <string name="auto_restore_waiting">بازیابی اطلاعات قبلی با وصل شدن اینترنت انجام می‌شود.</string>
+    <string name="auto_restore_failed">بازیابی خودکار انجام نشد؛ دفعه‌ی بعد دوباره امتحان می‌شود.</string>
+    <string name="auto_restore_event">اطلاعات قبلی از گوگل درایو بازیابی شد: %1$s نسخه</string>
+    <string name="account_menu">حساب گوگل</string>
+    <string name="account_hint">پشتیبان‌گیری و بازیابی خودکار در Google Drive</string>
+    <string name="sign_in_menu">ورود با حساب گوگل</string>
+    <string name="sign_in_hint">اختیاری</string>
 </resources>

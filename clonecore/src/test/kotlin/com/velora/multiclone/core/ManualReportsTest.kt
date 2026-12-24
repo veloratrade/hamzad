@@ -1,6 +1,8 @@
 package com.velora.multiclone.core
 
 import com.velora.multiclone.core.ManualReports.Button
+import com.velora.multiclone.core.ManualReports.Ui as U
+import com.velora.multiclone.core.ManualReports.Work as W
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -145,5 +147,27 @@ class ManualReportsTest {
             Triple(true, false, Button.READY),
         )
         for ((token, queued, want) in t) assertEquals("$token $queued", want, ManualReports.buttonState(token, queued))
+    }
+
+    /** 0.2.21 report screen: one button, states from the worker. */
+    @Test fun screenUiTable() {
+        data class Row(val token: Boolean, val preparing: Boolean, val work: ManualReports.Work, val before: Boolean, val want: ManualReports.Ui)
+        val t = listOf(
+            Row(false, false, W.NONE, false, U.OFF),
+            Row(false, true, W.RUNNING, true, U.OFF),
+            Row(true, false, W.NONE, false, U.READY),
+            Row(true, true, W.NONE, false, U.PREPARING),
+            Row(true, false, W.WAITING, false, U.QUEUED),
+            Row(true, false, W.RUNNING, false, U.SENDING),
+            Row(true, false, W.SENT, false, U.SENT),
+            Row(true, false, W.NOT_SENT, false, U.FAILED),
+            Row(true, false, W.NONE, true, U.QUEUED),
+            Row(true, false, W.SENT, true, U.SENT),
+        )
+        for (r in t) assertEquals("$r", r.want, ManualReports.ui(r.token, r.preparing, r.work, r.before))
+        val tap = mapOf(U.OFF to false, U.READY to true, U.PREPARING to false, U.QUEUED to false, U.SENDING to false, U.SENT to false, U.FAILED to true)
+        for ((u, want) in tap) assertEquals("tap $u", want, ManualReports.tappable(u))
+        val spin = mapOf(U.OFF to false, U.READY to false, U.PREPARING to true, U.QUEUED to false, U.SENDING to true, U.SENT to false, U.FAILED to false)
+        for ((u, want) in spin) assertEquals("spin $u", want, ManualReports.spinning(u))
     }
 }

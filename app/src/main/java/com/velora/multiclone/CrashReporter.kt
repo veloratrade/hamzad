@@ -397,6 +397,9 @@ object CrashReporter {
             else if (runAttemptCount < 5) Result.retry() else Result.success()
         } catch (t: Throwable) {
             Log.w(TAG, "crash report worker failed", t)
+            // 0.2.21: saved as a report of its own (sent by the next run of this worker)
+            NonFatal.report(applicationContext, com.velora.multiclone.core.ProblemReports.Event.WORKER_FAILED,
+                "crash report worker threw ${t.javaClass.name}\n" + CrashLog.stack(t))
             Result.success()
         }
     }

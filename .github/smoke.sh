@@ -454,21 +454,32 @@ for S in drawer copies stats cleanup settings security notifications about pick;
 done
 # 0.2.17 (info): dialogs, the settings menu and «پشتیبان‌گیری» (owner: restyle of the old look)
 # as ui-<name>.png; nothing in them is confirmed (BACK closes each)
-for G in error report report_send stability delete rename color missing popup backup signin_out signin_in signin_guest; do
+tap_id() {  # tap_id <ui.xml> <view id> : taps the centre of the first view with that id
+  local b; b=$(grep -oE "resource-id=\"[^\"]*:id/$2\"[^>]*bounds=\"\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]\"" "$1" | head -1 | grep -oE '[0-9]+' | tail -4 | tr '\n' ' ')
+  [ -n "$b" ] || return 1
+  set -- $b
+  timeout 20 adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 ))
+}
+for G in error report report_send report_sending report_queued report_sent report_failed report_off stability delete rename color missing popup backup signin_out signin_in signin_guest signin_restoring signin_restored settings_guest settings_in; do
   timeout 30 adb shell am start -n $HOST/.UiGallerySmokeActivity --es show $G >/dev/null 2>&1; sleep 7
-  # «گزارش خطا» reads logcat: Android 13+ first asks "Allow access to all device logs?" (system
-  # dialog, not Hamzad's); BACK declines it, then the report dialog itself is shown
-  [ $G = report ] && { shot $SHOTS/ui-report-system.png; timeout 20 adb shell input keyevent KEYCODE_BACK; sleep 6; }
-  # 0.2.20: the log-access prompt may or may not come again; BACK only while Hamzad's dialog is not shown
-  if [ $G = report_send ]; then
-    ui_dump $SHOTS/ui-report_send-pre-ui.xml
-    grep -q "id/report_send\"" $SHOTS/ui-report_send-pre-ui.xml || { timeout 20 adb shell input keyevent KEYCODE_BACK; sleep 6; }
-  fi
-  case $G in report|report_send) ui_dump $SHOTS/ui-$G-ui.xml
-    res "$G (info) send-button=$(grep -q 'id/report_send"' $SHOTS/ui-$G-ui.xml && echo yes || echo no) enabled=$(grep -oE 'resource-id="[^"]*:id/report_send"[^>]*enabled="(true|false)"' $SHOTS/ui-$G-ui.xml | grep -oE 'enabled="[a-z]+"' | head -1)" ;;
+  case $G in report*) ui_dump $SHOTS/ui-$G-ui.xml
+    # 0.2.21: one button only (report_send), no dialog buttons
+    res "$G (info) send-button=$(grep -q 'id/report_send"' $SHOTS/ui-$G-ui.xml && echo yes || echo no) enabled=$(grep -oE 'resource-id="[^"]*:id/report_send"[^>]*enabled="(true|false)"' $SHOTS/ui-$G-ui.xml | grep -oE 'enabled="[a-z]+"' | head -1) other-buttons=$(grep -cE 'android:id/button[123]' $SHOTS/ui-$G-ui.xml) label=[$(grep -oE 'text="[^"]*"[^>]*resource-id="[^"]*:id/report_send_label"' $SHOTS/ui-$G-ui.xml | sed -E 's/^text="([^"]*)".*/\1/')]" ;;
+  signin_*|settings_*) ui_dump $SHOTS/ui-$G-ui.xml
+    res "$G (info) backup-text=$(grep -c 'پشتیبان‌گیری کامل\|بازگردانی کامل\|الان پشتیبان بگیر\|ذخیره در فایل' $SHOTS/ui-$G-ui.xml) status=[$(grep -oE 'text="[^"]*"[^>]*resource-id="[^"]*:id/b_status_text"' $SHOTS/ui-$G-ui.xml | sed -E 's/^text="([^"]*)".*/\1/')] signin-row=$(grep -c 'ورود با حساب گوگل' $SHOTS/ui-$G-ui.xml) account-row=$(grep -c 'حساب گوگل' $SHOTS/ui-$G-ui.xml)" ;;
   esac
   shot $SHOTS/ui-$G.png
   [ -s $SHOTS/ui-$G.png ] && NSHOT=$((NSHOT+1))
+  # 0.2.21: «ادامه به‌عنوان مهمان» goes straight to the main screen (preview: nothing is saved)
+  if [ $G = signin_out ] && tap_id $SHOTS/ui-$G-ui.xml b_guest; then
+    sleep 6; ui_dump $SHOTS/guest-home-ui.xml; shot $SHOTS/guest-home.png
+    res "guest-home (info) main=$(grep -q 'id/main_root\|id/list"' $SHOTS/guest-home-ui.xml && echo yes || echo no) backup-text=$(grep -c 'پشتیبان' $SHOTS/guest-home-ui.xml)"
+    timeout 20 adb shell am start -n $HOST/.MainActivity --ez hz_open_drawer true >/dev/null 2>&1; sleep 5
+    ui_dump $SHOTS/guest-drawer-ui.xml; shot $SHOTS/guest-drawer.png
+    res "guest-drawer (info) backup-text=$(grep -c 'پشتیبان' $SHOTS/guest-drawer-ui.xml)"
+    go_home; sleep 2
+    continue
+  fi
   timeout 20 adb shell input keyevent KEYCODE_BACK; sleep 2
   timeout 20 adb shell input keyevent KEYCODE_BACK; sleep 2
 done
@@ -488,12 +499,6 @@ res "pick-scroll (info) rows=$(grep -oE 'resource-id="[^"]*:id/title"' $SHOTS/pi
 timeout 20 adb shell input keyevent KEYCODE_BACK; sleep 2
 # 0.2.14 (info): picker in list and grid mode, and the home card's ⋮ bottom sheet (normal and
 # large text). Taps go through the view tree (tap_id), like a finger.
-tap_id() {  # tap_id <ui.xml> <view id> : taps the centre of the first view with that id
-  local b; b=$(grep -oE "resource-id=\"[^\"]*:id/$2\"[^>]*bounds=\"\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]\"" "$1" | head -1 | grep -oE '[0-9]+' | tail -4 | tr '\n' ' ')
-  [ -n "$b" ] || return 1
-  set -- $b
-  timeout 20 adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 ))
-}
 timeout 30 adb shell am start -n $HOST/.ScreenSmokeActivity --es screen pick >/dev/null 2>&1; sleep 9
 ui_dump $SHOTS/pick-list-ui.xml; shot $SHOTS/pick-list.png
 tap_id $SHOTS/pick-list-ui.xml layout_toggle; sleep 4
@@ -950,6 +955,96 @@ OK=1
 timeout 20 adb shell input keyevent KEYCODE_BACK; sleep 2
 go_home; sleep 2
 verdict copiesgrid $OK
+
+# 0.2.21 launchfg (owner, Samsung A26 / Android 17: "tapping a copy opens Hamzad itself"): the
+# real user path. Main screen, tap the first card's «اجرا» (the one-time stability question is
+# answered «بعداً», which launches), then the activity in front must be the copy's (the engine's
+# proxy stub in a ":pN" process), not Hamzad's MainActivity. Twice: a cold start of the copy, then
+# again while it runs (the second tap goes through the engine's "task to front" path).
+# Loop 2 (74d2912, API 34 lost the emulator 3 of 3 right after an adb swipe on the freshly
+# started main screen): no swipe gesture. On the 320x640 screen the first row of cards sits under
+# the bottom navigation, so the debug build opens the main screen already scrolled to «کلون‌های من»
+# (extra hz_scroll_copies, MainActivity, debug builds only); the tap itself is still a real
+# `input tap` on an «اجرا» found by uiautomator above the navigation. Before the phase the emulator
+# must be up and idle (adb, sys.boot_completed); if adb loses it, what the runner saw is saved
+# (emulator-lost.txt) so an infrastructure loss can be told from a test failure.
+phase launchfg
+emu_lost_info() {  # emu_lost_info <where> : runner-side facts when adb cannot see the emulator
+  {
+    echo "---- $1 $(date -u +%FT%TZ)"
+    adb devices 2>&1 | sed 's/^/adb: /'
+    pgrep -fa "qemu-system|emulator" 2>/dev/null | cut -c1-200 | sed 's/^/proc: /' || echo "proc: no emulator process"
+    free -m 2>/dev/null | sed 's/^/mem: /'
+    sudo -n dmesg 2>/dev/null | grep -iE "oom|killed process|qemu|kvm" | tail -15 | sed 's/^/dmesg: /'
+  } >> $OUT/emulator-lost.txt 2>&1
+  tail -25 $OUT/emulator-lost.txt
+}
+emu_settle() {  # emu_settle <where> : 0 when the emulator answers adb and has booted
+  local i b
+  timeout 150 adb wait-for-device >/dev/null 2>&1
+  for i in $(seq 1 30); do
+    b=$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
+    [ "$b" = 1 ] && break
+    sleep 2
+  done
+  if [ "$b" != 1 ]; then echo "launchfg: emulator not reachable before $1"; emu_lost_info "$1"; return 1; fi
+  timeout 20 adb shell "cat /proc/meminfo | head -3; cat /proc/loadavg" 2>/dev/null | tr -d '\r' | tr '\n' ' ' | sed "s/^/launchfg health ($1): /"; echo
+  return 0
+}
+tap_run_visible() {  # tap_run_visible <ui.xml> : taps the first «اجرا» (id/run) that ends above id/bottom_nav
+  local navtop b
+  navtop=$(grep -oE 'resource-id="[^"]*:id/bottom_nav"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]"' "$1" | head -1 | grep -oE '[0-9]+' | tail -3 | head -1)
+  [ -n "$navtop" ] || navtop=99999
+  b=$(grep -oE 'resource-id="[^"]*:id/run"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]"' "$1" | grep -oE 'bounds=.*' | grep -oE '[0-9]+' | paste - - - - | awk -v t=$navtop '$4 <= t {print; exit}')
+  [ -n "$b" ] || return 1
+  set -- $b
+  echo "launchfg: tap «اجرا» at $(( ($1 + $3) / 2 )),$(( ($2 + $4) / 2 )) (nav top $navtop)"
+  timeout 20 adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 ))
+}
+OK=1
+sleep 5
+for LF in 1 2; do
+  emu_settle "launchfg $LF" || { OK=0; continue; }
+  go_home; sleep 3
+  [ $LF = 1 ] && { timeout 20 adb shell am force-stop $HOST >/dev/null 2>&1; sleep 3; }
+  timeout 60 adb shell am start -W -n $HOST/.MainActivity --ez hz_scroll_copies true >/dev/null 2>&1; sleep 12
+  ui_dump $SHOTS/launchfg-$LF-main-ui.xml
+  # the screen may still be settling after a cold start: look once more before giving up
+  if ! grep -q 'id/run"' $SHOTS/launchfg-$LF-main-ui.xml; then sleep 8; ui_dump $SHOTS/launchfg-$LF-main-ui.xml; fi
+  shot $SHOTS/launchfg-$LF-main.png
+  if ! tap_run_visible $SHOTS/launchfg-$LF-main-ui.xml; then
+    echo "launchfg $LF: no «اجرا» above the bottom navigation on the main screen"; OK=0
+    timeout 10 adb get-state >/dev/null 2>&1 || emu_lost_info "launchfg $LF main screen"
+    continue
+  fi
+  sleep 4
+  ui_dump $SHOTS/launchfg-$LF-after-tap-ui.xml
+  # the stability question (first «اجرا» only): «بعداً» launches the copy
+  if grep -q 'resource-id="android:id/button2"' $SHOTS/launchfg-$LF-after-tap-ui.xml && grep -q "$HOST" $SHOTS/launchfg-$LF-after-tap-ui.xml; then
+    tap_id $SHOTS/launchfg-$LF-after-tap-ui.xml button2; sleep 4
+  fi
+  # up to ~60 s for a cold engine + copy start; stops as soon as the copy is in front
+  FG=
+  for W in $(seq 1 15); do
+    sleep 4
+    timeout 60 adb shell dumpsys activity activities 2>/dev/null | tr -d '\r' > $OUT/launchfg-$LF-activities.txt
+    FG=$(grep -E "topResumedActivity|mResumedActivity|ResumedActivity:" $OUT/launchfg-$LF-activities.txt | head -1 | grep -oE "[a-zA-Z0-9_.]+/[a-zA-Z0-9_.$]+" | head -1)
+    case "$FG" in *proxy.*) break ;; esac
+  done
+  sleep 3
+  shot $SHOTS/launchfg-$LF.png
+  timeout 90 adb logcat -d -v threadtime > $OUT/launchfg-$LF-logcat.txt
+  WATCH=$(grep -oE "launch watch [^ ]+: verdict=[A-Z_]+" $OUT/launchfg-$LF-logcat.txt | tail -1)
+  FALLBACK=$(grep -c "proxy fallback:" $OUT/launchfg-$LF-logcat.txt)
+  res "launchfg $LF foreground=${FG:-none} watch=[${WATCH:-none}] proxyFallbacks=$FALLBACK"
+  case "$FG" in
+    *proxy.ProxyActivity*|*proxy.TransparentProxyActivity*) ;;
+    *) echo "launchfg $LF: the activity in front is not the copy's (${FG:-none})"; OK=0 ;;
+  esac
+  echo "$FG" | grep -q "MainActivity" && { echo "launchfg $LF: Hamzad's main screen is in front after «اجرا»"; OK=0; }
+done
+go_home; sleep 2
+verdict launchfg $OK
 
 # 0.2.20 (info): automatic problem reports waiting on the phone (debug builds save them but never
 # send: no token). The host was restarted many times above, so its exit history was read.

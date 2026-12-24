@@ -8,6 +8,8 @@ object ErrorReport {
         "AndroidRuntime", "DEBUG", "libc",
         // 0.2.15: engine link, restore and keep-alive lines (info level).
         "MultiCloneLink", "MultiCloneRestore", "MultiCloneKeep", "MultiCloneProc",
+        // 0.2.21: copy launch path (proxy fallback in a copy, launch watch in Hamzad).
+        "MultiCloneLaunch", "ProxyActivity",
     )
 
     /** Arguments for `logcat` reading this app's own recent log. */
@@ -46,7 +48,7 @@ object ErrorReport {
         }
         if (exits != null) {
             head.append("\n== علت‌های توقف ==\n")
-            head.append(newest(exits.trim(), MAX_EXITS_CHARS).ifEmpty { "(اندروید توقفی ثبت نکرده)" }).append('\n')
+            head.append(firstLines(exits.trim(), MAX_EXITS_CHARS).ifEmpty { "(اندروید توقفی ثبت نکرده)" }).append('\n')
         }
         // 0.2.17: copy processes running now (count, cached ones, app in each) and the digest of
         // the newest native crash of a copy
@@ -82,6 +84,21 @@ object ErrorReport {
         val mark = TRIM_MARK + "\n"
         return mark + text.substring(text.length - (maxChars - mark.length))
     }
+
+    /**
+     * 0.2.21: for a section listed newest first («علت‌های توقف»): keeps its first lines (cut at a
+     * line end) and marks the older ones as removed. 0.2.20 kept the end of this section, which
+     * dropped the newest exits (owner's issue #3 / #4 showed only 2026-12-23 exits).
+     */
+    fun firstLines(text: String, maxChars: Int): String {
+        if (text.length <= maxChars) return text
+        val mark = "\n" + OLDER_REMOVED
+        var cut = text.lastIndexOf('\n', maxChars - mark.length)
+        if (cut <= 0) cut = maxChars - mark.length
+        return text.substring(0, cut) + mark
+    }
+
+    const val OLDER_REMOVED = "…(قدیمی‌ترها حذف شد)…"
 
     /** Keeps the head (device info) and the newest part when the text is too long. */
     fun tail(text: String, maxChars: Int): String {

@@ -99,3 +99,35 @@ label `manual` (title `[manual] Hamzad <version> – <maker> <model>, Android <n
 Privacy policy and the in-app «حریم خصوصی» say (0.2.20) that technical diagnostic reports
 (crashes, freezes, unexpected stops) are sent automatically without personal data. Rotate the
 token each release.
+
+## Coverage audit (0.2.21, owner: "every problem in the whole app")
+What is reported with no user action, and how. `nonfatal` events go through `NonFatal.report`
+(any process; redacted; first line = signature).
+
+| problem | where it is caught | label / event |
+|---|---|---|
+| uncaught Java crash, any process (Hamzad, `:black`, copies) | `CrashLog` handler → `CrashReporter` | `crash` |
+| ANR, any process | exit history | `anr` |
+| native crash, any process (e.g. ART abort in a copy) | exit history + tombstone digest | `native` |
+| crash at process start (INITIALIZATION_FAILURE) | exit history | `crash` |
+| excessive resource use kill | exit history | `killed` |
+| `:black` killed (low memory, other, 0.2.21: signal / OEM killer while in use) | exit history | `killed` |
+| Hamzad's main process killed while in use (0.2.21: low memory, other, signal; importance ≤ 300) | exit history | `killed` |
+| a copy process killed while in use (0.2.21: importance ≤ 300, was ≤ 200) | exit history | `killed` |
+| engine restore failed for a copy / gave up | `EngineRestore` | `engine-restore-failed`, `engine-restore-gave-up` |
+| copy launch threw / returned false («اجرا», 0.2.21: also home-screen shortcut) | `CloneActions`, `LaunchCloneActivity` | `copy-launch-failed` |
+| 0.2.21 copy launch that ends on Hamzad's own screen (copy never in front within 8 s) | `LaunchWatch` (+ the copy's ProxyActivity fallback lines) | `copy-launch-showed-host` |
+| app picker empty after the engine answered | `PickAppActivity` | `picker-empty` |
+| 0.2.21 automatic backup failed (Drive refused, key/space problem, crash in the job) | `BackupWorker` | `auto-backup-failed` |
+| 0.2.21 automatic restore after sign-in failed (3 tries) | `AutoRestore` | `auto-restore-failed` |
+| 0.2.21 Google sign-in / Drive permission failed (not cancelled) | `BackupActivity` | `sign-in-failed` |
+| 0.2.21 a background job threw (crash-report job, manual-report job) | the workers | `worker-failed` |
+| 0.2.21 deleting a copy failed in the engine | `CloneActions` | `copy-delete-failed` |
+| the user's «ارسال گزارش» (one tap, no confirm) | `ReportActivity` → `ManualReporter` | `manual` |
+
+Deliberately not reported: the user's own stops (force stop, swipe away, «توقف»), package updates,
+Android trimming cached / empty processes, a copy process ended by the engine itself (signal),
+no network (the jobs wait and retry), the user cancelling sign-in, the restore waiting for the
+recovery code. Android 8–10 have no exit history: there only Java crashes and the non-fatal
+events are reported. Still not covered (known gaps): a copy's own app showing an error dialog
+without crashing; a rename that fails (shown to the user, not reported).

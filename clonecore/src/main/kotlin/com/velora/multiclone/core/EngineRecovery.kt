@@ -103,6 +103,38 @@ object EngineRecovery {
     /** «اجرای نسخه‌ها» notification: stop after this many checks in a row found no copy running. */
     fun keepAliveShouldStop(emptyChecksInARow: Int): Boolean = emptyChecksInARow >= 2
 
+    /**
+     * 0.2.21: the service is now started at the user's «اجرا» tap, while Hamzad is in front
+     * (phone report 2026-12-24: started after a slow launch, from the background, Android refused
+     * it with ForegroundServiceStartNotAllowedException). A copy can take a while to start, so it
+     * is not stopped for an empty check during the first [KEEP_START_GRACE_MS] after a start.
+     */
+    const val KEEP_START_GRACE_MS = 90_000L
+
+    fun keepAliveShouldStop(emptyChecksInARow: Int, sinceStartMs: Long): Boolean =
+        keepAliveShouldStop(emptyChecksInARow) && sinceStartMs >= KEEP_START_GRACE_MS
+
+    /**
+     * 0.2.21 phone reports (Galaxy A26, 2026-12-24 16:20 +0330): ":black" was gone, the main
+     * process bound it again and gave up ~2 s later ("engine server not answering after ...
+     * restart:black(pids=[]), rebind, poke=false, poke=false"); the restarted server came up and
+     * restored 11 copies about a minute later, while the copy launches had already failed.
+     * After a restart or rebind, keep asking a server that is still starting: up to
+     * [NEW_SERVER_WAIT_MS] once its process exists and is younger than [NEW_SERVER_AGE_MS], and up
+     * to [NO_SERVER_WAIT_MS] for Android to start the process at all. [serverAgeMs] null = no
+     * ":black" process found. Never longer, so a hung server is still reported.
+     */
+    const val NEW_SERVER_WAIT_MS = 20_000L
+    const val NO_SERVER_WAIT_MS = 8_000L
+    const val NEW_SERVER_AGE_MS = 60_000L
+
+    fun keepWaitingForNewServer(serverAgeMs: Long?, waitedMs: Long): Boolean = when {
+        waitedMs < 0 -> true
+        serverAgeMs == null -> waitedMs < NO_SERVER_WAIT_MS
+        serverAgeMs < 0 || serverAgeMs > NEW_SERVER_AGE_MS -> false
+        else -> waitedMs < NEW_SERVER_WAIT_MS
+    }
+
     /** One-time «بدون توقف» prompt on the user's «اجرا»; only when something is still missing. */
     fun shouldAskStability(alreadyAsked: Boolean, ignoringBattery: Boolean, notificationsAllowed: Boolean): Boolean =
         !alreadyAsked && !(ignoringBattery && notificationsAllowed)

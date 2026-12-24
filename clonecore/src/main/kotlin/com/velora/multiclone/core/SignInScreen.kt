@@ -8,6 +8,8 @@ package com.velora.multiclone.core
  * backup; nothing leaves the phone. The choice is remembered (the first-run sign-in offer is not
  * shown again) and the user can still sign in later from this screen (the Google button stays,
  * with «حالت مهمان: پشتیبان‌گیری ابری غیرفعال است»). Signing in ends guest mode.
+ * 0.2.21 (owner): the guest goes to the main screen and sees no backup / restore UI anywhere;
+ * the guest note is gone; only a «ورود با حساب گوگل» entry stays in the settings.
  */
 object SignInScreen {
     data class View(
@@ -30,8 +32,31 @@ object SignInScreen {
     fun view(googleConfigured: Boolean, signedIn: Boolean, needsSignIn: Boolean, guest: Boolean): View {
         if (!googleConfigured) return View(heroLarge = !signedIn, google = false, guestButton = false, guestNote = false, privacy = false)
         if (signedIn) return View(heroLarge = false, google = needsSignIn, guestButton = false, guestNote = false, privacy = needsSignIn)
-        return View(heroLarge = true, google = true, guestButton = !guest, guestNote = guest, privacy = true)
+        // 0.2.21: a guest who opens «ورود با حساب گوگل» later sees only the sign-in (no backup note)
+        return View(heroLarge = true, google = true, guestButton = !guest, guestNote = false, privacy = true)
     }
+
+    /**
+     * 0.2.21 (owner): the settings row / ⚙ menu item for the Google account. A guest sees no
+     * backup or restore entry at all, only «ورود با حساب گوگل» (sign-in, nothing about backups).
+     */
+    enum class Entry {
+        /** This build has no Google part: no row (the file backup buttons are gone too). */
+        NONE,
+        /** Not signed in (guest or not chosen yet): «ورود با حساب گوگل». */
+        SIGN_IN,
+        /** Signed in: «حساب گوگل» with «پشتیبان خودکار روشن است». */
+        ACCOUNT,
+    }
+
+    fun entry(googleConfigured: Boolean, signedIn: Boolean): Entry = when {
+        !googleConfigured -> Entry.NONE
+        signedIn -> Entry.ACCOUNT
+        else -> Entry.SIGN_IN
+    }
+
+    /** Backup-only settings of a copy («بازگردانی کامل حساب» in its detail): never for a guest. */
+    fun copyBackupSettings(guest: Boolean, signedIn: Boolean): Boolean = signedIn || !guest
 
     /** The first-run sign-in offer on the home screen: only once, never for a guest or a signed-in user. */
     fun offerFirstRun(googleConfigured: Boolean, signedIn: Boolean, promptShown: Boolean, guest: Boolean): Boolean =

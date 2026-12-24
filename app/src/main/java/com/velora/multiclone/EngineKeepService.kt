@@ -24,19 +24,21 @@ import com.velora.multiclone.core.EngineRecovery
  * the engine server (":black") and the copies. A foreground service keeps the main process
  * important; the main process binds ":black" (EngineLink, BIND_IMPORTANT), and ":black" holds a
  * provider connection on every running copy (EngineRestore), so the importance reaches all of
- * them. Started when the user runs a copy; ends by itself after two checks (20 s apart) found no
- * copy process running. START_STICKY: Android starts it again if it was killed.
+ * them. Started when the user runs a copy (0.2.21: at the «اجرا» tap, while Hamzad is in front,
+ * and again after the launch); ends by itself after two checks (20 s apart) found no copy process
+ * running, not within 90 s of a start. START_STICKY: Android starts it again if it was killed.
  */
 class EngineKeepService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var emptyChecks = 0
     private var foreground = false
+    private var startedAt = 0L
 
     private val check = object : Runnable {
         override fun run() {
             val n = runningCopyProcesses(this@EngineKeepService)
             emptyChecks = if (n == 0) emptyChecks + 1 else 0
-            if (EngineRecovery.keepAliveShouldStop(emptyChecks)) {
+            if (EngineRecovery.keepAliveShouldStop(emptyChecks, android.os.SystemClock.elapsedRealtime() - startedAt)) {
                 Log.i(TAG, "no copy running for $emptyChecks checks, stopping")
                 stopNow()
                 return
@@ -61,6 +63,7 @@ class EngineKeepService : Service() {
             return START_NOT_STICKY
         }
         emptyChecks = 0
+        startedAt = android.os.SystemClock.elapsedRealtime()
         handler.removeCallbacks(check)
         handler.postDelayed(check, CHECK_MS)
         return START_STICKY

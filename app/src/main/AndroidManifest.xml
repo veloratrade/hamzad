@@ -70,6 +70,14 @@
             android:label="@string/backup_title"
             android:parentActivityName=".MainActivity" />
 
+        <!-- 0.2.21 «گزارش خطا»: one screen, one «ارسال گزارش» button. -->
+        <activity
+            android:name=".ReportActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Hamzad.Bar"
+            android:label="@string/report"
+            android:parentActivityName=".MainActivity" />
+
         <!-- Home-screen shortcut target: opens one clone and closes itself. -->
         <activity
             android:name=".LaunchCloneActivity"

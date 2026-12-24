@@ -13,7 +13,9 @@ import com.velora.multiclone.core.Clone
  * Debug builds only (0.2.17): opens one dialog / menu / screen of the app for the UI screenshots
  * (owner request: every place in the old look restyled; before/after shots).
  * `am start -n com.velora.multiclone/.UiGallerySmokeActivity --es show <name>` with <name> one of
- * error, report, report_send (0.2.20), signin_out / signin_in / signin_guest (0.2.20), stability, delete, rename, color, missing, popup, backup. Shows it with the real
+ * error, report, report_send (0.2.20), signin_out / signin_in / signin_guest (0.2.20),
+ * signin_restoring / signin_restored / settings_guest / settings_in / report_sending / report_queued /
+ * report_sent / report_failed / report_off (0.2.21), stability, delete, rename, color, missing, popup, backup. Shows it with the real
  * code path (nothing is confirmed: the smoke only takes a screenshot and presses BACK) and logs
  * "UI_SHOWN <name>" (tag MCSMOKE). Theme.Hamzad, like the main screen the dialogs open from.
  */
@@ -37,10 +39,22 @@ class UiGallerySmokeActivity : AppCompatActivity() {
             "popup" -> SettingsMenu.show(this, anchor)
             "backup" -> { startActivity(Intent(this, com.velora.multiclone.backup.BackupActivity::class.java)); finish() }
             // 0.2.20 sign-in screen redesign, drawn as signed out / signed in / guest (nothing is saved)
-            "signin_out", "signin_in", "signin_guest" -> {
+            "signin_out", "signin_in", "signin_guest", "signin_restoring", "signin_restored" -> {
                 startActivity(Intent(this, com.velora.multiclone.backup.BackupActivity::class.java)
                     .putExtra(com.velora.multiclone.backup.BackupActivity.EXTRA_SMOKE_PREVIEW,
-                        mapOf("signin_out" to "signed_out", "signin_in" to "signed_in", "signin_guest" to "guest").getValue(show)))
+                        mapOf("signin_out" to "signed_out", "signin_in" to "signed_in", "signin_guest" to "guest",
+                            "signin_restoring" to "restoring", "signin_restored" to "restored").getValue(show)))
+                finish()
+            }
+            // 0.2.21: the settings' Google account row as a guest sees it (no backup entry) / signed in
+            "settings_guest", "settings_in" -> {
+                startActivity(Intent(this, AdvancedSettingsActivity::class.java)
+                    .putExtra(AdvancedSettingsActivity.EXTRA_SMOKE_PREVIEW, if (show == "settings_guest") "guest" else "signed_in"))
+                finish()
+            }
+            // 0.2.21: the report screen's one button in each state (nothing is sent)
+            "report_sending", "report_queued", "report_sent", "report_failed", "report_off" -> {
+                ReportActivity.open(this, show.removePrefix("report_"))
                 finish()
             }
             else -> {
