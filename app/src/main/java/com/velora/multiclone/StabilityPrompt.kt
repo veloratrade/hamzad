@@ -122,7 +122,7 @@ class StabilityActivity : Activity() {
         val c = clone ?: run { finish(); return }
         Toast.makeText(this, getString(R.string.launching, c.displayName), Toast.LENGTH_SHORT).show()
         val app = applicationContext
-        Engine.run({ Engine.launch(app, c) }) { r ->
+        Engine.run({ Engine.launch(app, c, source = "stability") }) { r ->
             if (r.getOrNull() == true) {
                 Shortcuts.onLaunched(this, c)
             } else {

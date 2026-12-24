@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 0.2.20 redesign (owner mockup hz-signin-2.png): black silk background, thin gold frame,
      large logo with a gold glow, «همزاد» in gold, tagline, white «ورود با گوگل», gold-outlined
-     «ادامه به‌عنوان مهمان», privacy line; below them the backup actions as before. -->
+     «ادامه به‌عنوان مهمان», privacy line.
+     0.2.21 (owner): no backup / restore buttons any more. After sign-in the earlier backup comes
+     back by itself and backups are automatic: one status line (with a spinner while it works),
+     the account, and under «پیشرفته» only the recovery code and «خروج از حساب». -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/b_root"
@@ -101,17 +104,6 @@
             android:visibility="gone" />
 
         <TextView
-            android:id="@+id/b_guest_note"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:gravity="center"
-            android:text="@string/signin_guest_note"
-            android:textColor="@color/hz_gold"
-            android:textSize="13sp"
-            android:visibility="gone" />
-
-        <TextView
             android:id="@+id/b_signin_privacy"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -123,301 +115,156 @@
             android:textSize="12sp"
             android:visibility="gone" />
 
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/backup_intro_simple"
-            android:textAppearance="?attr/textAppearanceBodyLarge" />
-
-        <!-- Progress of the running job -->
+        <!-- 0.2.21: automatic restore / backup status, no buttons -->
         <LinearLayout
-            android:id="@+id/b_progress_box"
+            android:id="@+id/b_status_box"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="16dp"
+            android:gravity="center_vertical"
+            android:minHeight="64dp"
+            android:orientation="horizontal"
+            android:paddingStart="18dp"
+            android:paddingTop="12dp"
+            android:paddingEnd="18dp"
+            android:paddingBottom="12dp"
+            android:visibility="gone">
+
+            <ProgressBar
+                android:id="@+id/b_status_progress"
+                style="?android:attr/progressBarStyleSmall"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:layout_marginEnd="12dp"
+                android:indeterminateTint="@color/hz_gold"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/b_status_text"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="@font/vazirmatn_bold"
+                    android:textColor="@color/hz_gold_light"
+                    android:textSize="15sp" />
+
+                <TextView
+                    android:id="@+id/b_status_detail"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:textColor="@color/hz_text_caption"
+                    android:textSize="12.5sp"
+                    android:visibility="gone" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- signed in: account and automatic backup line -->
+        <LinearLayout
+            android:id="@+id/b_account_box"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
             android:orientation="vertical"
             android:visibility="gone">
 
-            <com.google.android.material.progressindicator.LinearProgressIndicator
-                android:id="@+id/b_progress"
+            <TextView
+                android:id="@+id/b_account"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:indeterminate="true" />
+                android:layout_marginTop="14dp"
+                android:gravity="center"
+                android:textColor="@color/hz_text_dim"
+                android:textSize="14sp" />
 
             <TextView
-                android:id="@+id/b_progress_text"
+                android:id="@+id/b_main_status"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:textAppearance="?attr/textAppearanceBodyMedium" />
+                android:gravity="center"
+                android:textColor="@color/hz_text_caption"
+                android:textSize="13sp" />
 
             <TextView
+                android:id="@+id/b_relogin"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="@string/backup_keep_open"
-                android:textAppearance="?attr/textAppearanceBodySmall" />
-        </LinearLayout>
+                android:layout_marginTop="10dp"
+                android:textColor="@color/hz_gold_light"
+                android:textSize="13sp"
+                android:visibility="gone" />
 
-        <!-- 0.2.9 final: the two main actions -->
-        <TextView
-            android:id="@+id/b_full_backup"
-            android:layout_width="match_parent"
-            android:layout_height="64dp"
-            android:layout_marginTop="16dp"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:text="@string/backup_full"
-            android:textColor="@color/hz_on_gold"
-            android:textSize="17sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/b_full_restore"
-            android:layout_width="match_parent"
-            android:layout_height="64dp"
-            android:layout_marginTop="12dp"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:text="@string/restore_full"
-            android:textColor="@color/hz_on_gold"
-            android:textSize="17sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/b_main_status"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:textColor="@color/hz_text_dim"
-            android:textSize="13sp" />
-
-        <TextView
-            android:id="@+id/b_relogin"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:textColor="@color/hz_gold_light"
-            android:textSize="13sp"
-            android:visibility="gone" />
-
-        <!-- «بازگشت به قبل از بازیابی» (collapsed) -->
-        <TextView
-            android:id="@+id/b_safety_toggle"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:focusable="true"
-            android:minHeight="48dp"
-            android:gravity="center_vertical|start"
-            android:textColor="@color/hz_gold"
-            android:textSize="15sp"
-            android:textStyle="bold" />
-
-        <LinearLayout
-            android:id="@+id/b_safety_box"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:orientation="vertical"
-            android:paddingStart="16dp"
-            android:paddingTop="12dp"
-            android:paddingEnd="16dp"
-            android:paddingBottom="12dp"
-            android:visibility="gone" />
-
-        <!-- «پیشرفته» (collapsed): Drive account and list, auto backup, passphrase, file -->
-        <TextView
-            android:id="@+id/b_advanced_toggle"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:focusable="true"
-            android:minHeight="48dp"
-            android:gravity="center_vertical|start"
-            android:textColor="@color/hz_gold"
-            android:textSize="15sp"
-            android:textStyle="bold" />
-
-        <LinearLayout
-            android:id="@+id/b_advanced_box"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:visibility="gone">
-
-        <!-- Google account + Drive -->
-        <com.google.android.material.card.MaterialCardView
-            android:id="@+id/b_google_card"
-            style="?attr/materialCardViewElevatedStyle"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            app:cardCornerRadius="16dp">
+            <!-- «بازگشت به قبل از بازیابی» (only when something was set aside by an older restore) -->
+            <TextView
+                android:id="@+id/b_safety_toggle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical|start"
+                android:minHeight="48dp"
+                android:textColor="@color/hz_gold"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
 
             <LinearLayout
+                android:id="@+id/b_safety_box"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:orientation="vertical"
+                android:paddingStart="16dp"
+                android:paddingTop="12dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="12dp"
+                android:visibility="gone" />
+
+            <!-- «پیشرفته» (collapsed): recovery code, sign out -->
+            <TextView
+                android:id="@+id/b_advanced_toggle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical|start"
+                android:minHeight="48dp"
+                android:textColor="@color/hz_gold"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:id="@+id/b_advanced_box"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="16dp">
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/backup_account_title"
-                    android:textAppearance="?attr/textAppearanceTitleMedium" />
-
-                <TextView
-                    android:id="@+id/b_account"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:textAppearance="?attr/textAppearanceBodyMedium" />
+                android:visibility="gone">
 
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/b_sign_in"
+                    android:id="@+id/b_recovery_code"
+                    style="@style/HzSheetButton.Outline"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="@string/backup_sign_in" />
-
-                <TextView
-                    android:id="@+id/b_scope_note"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/backup_scope_note"
-                    android:textAppearance="?attr/textAppearanceBodySmall" />
-
-                <LinearLayout
-                    android:id="@+id/b_drive_box"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="16dp"
-                        android:text="@string/backup_drive_title"
-                        android:textAppearance="?attr/textAppearanceTitleMedium" />
-
-                    <TextView
-                        android:id="@+id/b_last"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:textAppearance="?attr/textAppearanceBodyMedium" />
-
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/b_auto"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="@string/backup_auto" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/b_backup_now"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="@string/backup_now" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/b_restore"
-                        style="?attr/materialButtonOutlinedStyle"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="@string/backup_restore" />
-
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/b_passphrase"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="@string/backup_passphrase" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/b_recovery_code"
-                        style="?attr/materialButtonOutlinedStyle"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="@string/code_new_title" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/b_sign_out"
-                        style="?attr/borderlessButtonStyle"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/backup_sign_out" />
-                </LinearLayout>
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-
-        <TextView
-            android:id="@+id/b_google_off"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="@string/backup_google_off"
-            android:textAppearance="?attr/textAppearanceBodyMedium"
-            android:visibility="gone" />
-
-        <!-- Local file (SAF) -->
-        <com.google.android.material.card.MaterialCardView
-            style="?attr/materialCardViewElevatedStyle"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            app:cardCornerRadius="16dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="16dp">
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/backup_file_title"
-                    android:textAppearance="?attr/textAppearanceTitleMedium" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:text="@string/backup_file_note"
-                    android:textAppearance="?attr/textAppearanceBodyMedium" />
+                    android:text="@string/code_new_title" />
 
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/b_export"
-                    style="?attr/materialButtonOutlinedStyle"
+                    android:id="@+id/b_sign_out"
+                    style="@style/HzSheetButton.Danger"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:text="@string/backup_export" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/b_import"
-                    style="?attr/materialButtonOutlinedStyle"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/backup_import" />
+                    android:layout_marginTop="10dp"
+                    android:text="@string/backup_sign_out" />
             </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="@string/backup_caveat"
-            android:textAppearance="?attr/textAppearanceBodySmall" />
         </LinearLayout>
     </LinearLayout>
 </ScrollView>

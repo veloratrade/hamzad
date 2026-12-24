@@ -43,9 +43,12 @@ object BackupPrefs {
         p(c).edit().putString("account", email).putString("account_name", name).apply()
     }
 
-    /** Automatic backup: on by default once signed in. */
-    fun autoEnabled(c: Context): Boolean = p(c).getBoolean("auto", true)
-    fun setAutoEnabled(c: Context, on: Boolean) = p(c).edit().putBoolean("auto", on).apply()
+    /**
+     * Automatic backup. 0.2.21 (owner): always on while signed in (no switch and no backup
+     * button any more); the old preference is no longer read.
+     */
+    fun autoEnabled(c: Context): Boolean =
+        com.velora.multiclone.core.backup.AutoSync.autoBackupOn(googleConfigured, account(c) != null, guest(c))
 
     fun lastBackupAt(c: Context): Long = p(c).getLong("last_backup_at", 0)
     fun lastError(c: Context): String? = p(c).getString("last_error", null)
@@ -65,6 +68,30 @@ object BackupPrefs {
     /** 0.2.20 «ادامه به‌عنوان مهمان»: the app without Google sign-in / cloud backup (remembered; ends on sign-in). */
     fun guest(c: Context): Boolean = p(c).getBoolean("guest", false)
     fun setGuest(c: Context, on: Boolean) = p(c).edit().putBoolean("guest", on).apply()
+
+    // ---- 0.2.21 automatic restore after sign-in (AutoRestore, core AutoSync) ----
+
+    /** The account whose sign-in check (restore / first backup) has not finished yet, or null. */
+    fun autoRestorePending(c: Context): String? = p(c).getString("auto_restore_pending", null)
+    fun setAutoRestorePending(c: Context, email: String?) {
+        val e = p(c).edit()
+        if (email == null) e.remove("auto_restore_pending").remove("auto_restore_attempts") else e.putString("auto_restore_pending", email)
+        e.apply()
+    }
+
+    /** Runs of the pending check so far (a check that keeps failing stops, AutoSync.MAX_FAILED_ATTEMPTS). */
+    fun autoRestoreAttempts(c: Context): Int = p(c).getInt("auto_restore_attempts", 0)
+    fun countAutoRestoreAttempt(c: Context): Int {
+        val n = autoRestoreAttempts(c) + 1
+        p(c).edit().putInt("auto_restore_attempts", n).commit()
+        return n
+    }
+
+    /** Copies ("pkg@slot") an automatic restore has made but not finished (AutoSync.withoutInflight). */
+    fun autoRestoreInflight(c: Context): Set<String> = p(c).getStringSet("auto_restore_inflight", emptySet())?.toSet() ?: emptySet()
+    fun setAutoRestoreInflight(c: Context, keys: Set<String>) {
+        p(c).edit().putStringSet("auto_restore_inflight", HashSet(keys)).commit()
+    }
 
     // ---- cached account key ----
 

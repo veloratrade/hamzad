@@ -8,6 +8,8 @@ object ErrorReport {
         "AndroidRuntime", "DEBUG", "libc",
         // 0.2.15: engine link, restore and keep-alive lines (info level).
         "MultiCloneLink", "MultiCloneRestore", "MultiCloneKeep", "MultiCloneProc",
+        // 0.2.21: copy launch path (proxy fallback in a copy, launch watch in Hamzad).
+        "MultiCloneLaunch", "ProxyActivity",
     )
 
     /** Arguments for `logcat` reading this app's own recent log. */

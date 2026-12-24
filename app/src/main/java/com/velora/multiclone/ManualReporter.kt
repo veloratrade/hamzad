@@ -117,6 +117,8 @@ object ManualReporter {
             if (runAttemptCount < 8) Result.retry() else { file(applicationContext).delete(); Result.success(sent(false)) }
         } catch (t: Throwable) {
             Log.w(TAG, "manual report worker failed", t)
+            NonFatal.report(applicationContext, com.velora.multiclone.core.ProblemReports.Event.WORKER_FAILED,
+                "manual report worker threw ${t.javaClass.name}\n" + CrashLog.stack(t))
             file(applicationContext).delete()
             Result.success(sent(false))
         }

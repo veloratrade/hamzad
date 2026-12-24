@@ -28,7 +28,7 @@ object CloneActions {
 
     private fun launchNow(activity: Activity, clone: Clone) {
         Toast.makeText(activity, activity.getString(R.string.launching, clone.displayName), Toast.LENGTH_SHORT).show()
-        Engine.run({ Engine.launch(activity.applicationContext, clone) }) { result ->
+        Engine.run({ Engine.launch(activity.applicationContext, clone, source = "card") }) { result ->
             if (activity.isFinishing || activity.isDestroyed) return@run
             val error = result.exceptionOrNull()
             if (error == null && result.getOrNull() == true) Shortcuts.onLaunched(activity, clone)
@@ -84,6 +84,8 @@ object CloneActions {
                 }) { result ->
                     result.onSuccess {
                         EventStore.add(app, AppEvent.Kind.RENAMED, app.getString(R.string.event_renamed, clone.displayName, it.displayName))
+                        // 0.2.21: backups are automatic; one a few minutes after a change
+                        com.velora.multiclone.backup.BackupWorker.afterChange(app, com.velora.multiclone.core.backup.AutoSync.Change.RENAMED, 1)
                         Toast.makeText(app, app.getString(R.string.renamed, it.displayName), Toast.LENGTH_SHORT).show()
                     }.onFailure {
                         Toast.makeText(app, app.getString(R.string.rename_failed, it.message ?: ""), Toast.LENGTH_LONG).show()
@@ -196,9 +198,14 @@ object CloneActions {
                 Shortcuts.remove(app, clone)
                 LaunchLog.forget(app, clone)
                 EventStore.add(app, AppEvent.Kind.DELETED, app.getString(R.string.event_deleted, clone.displayName))
+                com.velora.multiclone.backup.BackupWorker.afterChange(app, com.velora.multiclone.core.backup.AutoSync.Change.DELETED, 1)
                 Toast.makeText(app, app.getString(R.string.deleted, clone.displayName), Toast.LENGTH_SHORT).show()
             } else {
                 EventStore.add(app, AppEvent.Kind.ERROR, app.getString(R.string.event_delete_failed, clone.displayName))
+                result.exceptionOrNull()?.let { e ->
+                    NonFatal.report(app, com.velora.multiclone.core.ProblemReports.Event.DELETE_FAILED,
+                        "copy delete threw ${e.javaClass.name}\napp=${clone.packageName} slot=${clone.slot}\n" + CrashLog.stack(e))
+                }
                 Toast.makeText(app, app.getString(R.string.delete_failed, result.exceptionOrNull()?.message ?: ""), Toast.LENGTH_LONG).show()
             }
             done(result.isSuccess)

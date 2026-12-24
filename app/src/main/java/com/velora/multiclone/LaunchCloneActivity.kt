@@ -17,20 +17,29 @@ class LaunchCloneActivity : Activity() {
         }
         val clone = Clone(pkg, slot, Engine.appLabel(this, pkg))
         Engine.run({
-            if (!Engine.isInstalled(pkg, slot)) null else Engine.launch(applicationContext, clone)
+            if (!Engine.isInstalled(pkg, slot)) null else Engine.launch(applicationContext, clone, source = "shortcut")
         }) { result ->
             val error = result.exceptionOrNull()
             when {
-                error != null -> Toast.makeText(
-                    applicationContext,
-                    getString(R.string.launch_error, ErrorReport.userMessage(error.message)),
-                    Toast.LENGTH_LONG,
-                ).show()
+                error != null -> {
+                    Toast.makeText(
+                        applicationContext,
+                        getString(R.string.launch_error, ErrorReport.userMessage(error.message)),
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    NonFatal.report(applicationContext, com.velora.multiclone.core.ProblemReports.Event.LAUNCH_FAILED,
+                        "copy launch threw ${error.javaClass.name}\napp=$pkg slot=$slot source=shortcut sdk=${android.os.Build.VERSION.SDK_INT}\n" + CrashLog.stack(error))
+                }
                 // counts for the dynamic shortcuts (most-used copies) like «اجرا» in Hamzad
                 result.getOrNull() == true -> Shortcuts.onLaunched(applicationContext, clone)
                 result.getOrNull() == null ->
                     Toast.makeText(applicationContext, R.string.clone_missing, Toast.LENGTH_LONG).show()
-                else -> Toast.makeText(applicationContext, R.string.launch_failed, Toast.LENGTH_LONG).show()
+                else -> {
+                    Toast.makeText(applicationContext, R.string.launch_failed, Toast.LENGTH_LONG).show()
+                    // 0.2.21: like «اجرا» in Hamzad, a shortcut launch that fails is reported automatically
+                    NonFatal.report(applicationContext, com.velora.multiclone.core.ProblemReports.Event.LAUNCH_FAILED,
+                        "copy launch returned false\napp=$pkg slot=$slot source=shortcut sdk=${android.os.Build.VERSION.SDK_INT}")
+                }
             }
             finish()
         }

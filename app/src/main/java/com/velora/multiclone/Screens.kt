@@ -1,6 +1,7 @@
 package com.velora.multiclone
 
 import android.content.Intent
+import com.velora.multiclone.core.SignInScreen
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -181,6 +182,11 @@ class CleanupActivity : HzScreen() {
 
 /** «تنظیمات پیشرفته»: the existing settings — Google services in copies, «گزارش خطا», «درباره». */
 class AdvancedSettingsActivity : HzScreen() {
+    companion object {
+        /** Debug builds only (smoke screenshots): guest | signed_in, how the Google account row looks. */
+        const val EXTRA_SMOKE_PREVIEW = "smoke_preview"
+    }
+
     override val titleRes = R.string.settings_title
 
     override fun build() {
@@ -189,9 +195,16 @@ class AdvancedSettingsActivity : HzScreen() {
         row(p, gold(R.drawable.hz_ic_google), getString(R.string.google_services), getString(R.string.settings_google_hint), sw) {
             sw.isChecked = SettingsMenu.toggleGoogle(this)
         }
-        // #5 (0.2.7): Google Drive backup / restore, same row style as the others
-        row(p, gold(R.drawable.hz_ic_db), getString(R.string.backup_menu), getString(R.string.settings_backup_hint)) {
-            startActivity(Intent(this, com.velora.multiclone.backup.BackupActivity::class.java))
+        // #5 (0.2.7): Google account; 0.2.21 (owner): backups are automatic and a guest sees no
+        // backup entry at all, only «ورود با حساب گوگل» (SignInScreen.entry)
+        when (SettingsMenu.accountEntry(this, intent.getStringExtra(EXTRA_SMOKE_PREVIEW))) {
+            SignInScreen.Entry.NONE -> Unit
+            SignInScreen.Entry.SIGN_IN -> row(p, gold(R.drawable.hz_ic_google), getString(R.string.sign_in_menu), getString(R.string.sign_in_hint)) {
+                startActivity(Intent(this, com.velora.multiclone.backup.BackupActivity::class.java))
+            }
+            SignInScreen.Entry.ACCOUNT -> row(p, gold(R.drawable.hz_ic_db), getString(R.string.account_menu), getString(R.string.account_hint)) {
+                startActivity(Intent(this, com.velora.multiclone.backup.BackupActivity::class.java))
+            }
         }
         row(p, gold(R.drawable.hz_ic_bug), getString(R.string.report), getString(R.string.settings_report_hint)) { ReportDialog.open(this) }
         row(p, gold(R.drawable.hz_ic_info), getString(R.string.about), getString(R.string.settings_about_hint)) {

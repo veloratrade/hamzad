@@ -10,7 +10,7 @@ class SignInScreenTest {
         data class Row(val name: String, val google: Boolean, val signedIn: Boolean, val needs: Boolean, val guest: Boolean, val want: View)
         val t = listOf(
             Row("signed out, first time", true, false, false, false, View(true, true, true, false, true)),
-            Row("guest", true, false, false, true, View(true, true, false, true, true)),
+            Row("guest (0.2.21: no backup note)", true, false, false, true, View(true, true, false, false, true)),
             Row("signed in", true, true, false, false, View(false, false, false, false, false)),
             Row("signed in, must sign in again", true, true, true, false, View(false, true, false, false, true)),
             Row("signed in, guest flag left over", true, true, false, true, View(false, false, false, false, false)),
@@ -32,5 +32,19 @@ class SignInScreenTest {
         for ((a, want) in t) assertEquals("$a", want, SignInScreen.offerFirstRun(a[0], a[1], a[2], a[3]))
         val g = listOf(Triple(true, false, true), Triple(true, true, false), Triple(false, false, false), Triple(false, true, false))
         for ((guest, signed, want) in g) assertEquals("$guest/$signed", want, SignInScreen.guestAfter(guest, signed))
+    }
+
+    @Test fun entryTable() {
+        // configured, signed in -> entry
+        val t = listOf(
+            Triple(true, true, SignInScreen.Entry.ACCOUNT),
+            Triple(true, false, SignInScreen.Entry.SIGN_IN),
+            Triple(false, false, SignInScreen.Entry.NONE),
+            Triple(false, true, SignInScreen.Entry.NONE),
+        )
+        for ((g, s, want) in t) assertEquals("$g/$s", want, SignInScreen.entry(g, s))
+        // guest, signed in -> backup settings of a copy shown
+        val c = listOf(Triple(true, false, false), Triple(false, false, true), Triple(false, true, true), Triple(true, true, true))
+        for ((guest, signed, want) in c) assertEquals("$guest/$signed", want, SignInScreen.copyBackupSettings(guest, signed))
     }
 }

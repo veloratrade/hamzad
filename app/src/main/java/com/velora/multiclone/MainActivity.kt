@@ -173,6 +173,9 @@ class MainActivity : AppCompatActivity() {
         drawer.visibility = View.VISIBLE
         refresh()
         bindBadge()
+        // 0.2.21: an automatic restore after sign-in that did not finish (no network, app closed) goes on
+        runCatching { com.velora.multiclone.backup.AutoRestore.resumeIfPending(this) }
+            .onFailure { CrashLog.record("auto restore resume", it) }
     }
 
     @Deprecated("Deprecated in Java")

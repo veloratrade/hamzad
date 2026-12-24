@@ -218,12 +218,19 @@ object Engine {
         GmsPolicy.GOOGLE_PACKAGES.filter { runCatching { core().isInstalled(it, slot) }.getOrDefault(false) }.toSet()
 
     /** Opens a copy. Returns false when the engine reports it could not. Call on the engine thread. */
-    fun launch(context: Context, clone: Clone): Boolean {
+    fun launch(context: Context, clone: Clone, source: String? = null): Boolean {
         // The copy's task in recents reads its color from the presentation store: make sure
         // it is there before the copy's first activity starts.
         CloneLook.ensure(listOf(clone))
         syncGoogleServices(context, clone.slot)
         val ok = core().launchApk(clone.packageName, clone.slot)
+        // 0.2.21: a user's launch is watched; ending on Hamzad's own screen is reported (LaunchWatch)
+        if (source != null) runCatching {
+            val component = runCatching {
+                BlackBoxCore.getBPackageManager().getLaunchIntentForPackage(clone.packageName, clone.slot)?.component?.flattenToShortString()
+            }.getOrNull()
+            LaunchWatch.watch(context, clone, ok, component, source)
+        }
         // 0.2.15 «اجرای نسخه‌ها»: keeps Hamzad, its engine and the running copies important to
         // Android while copies run (EngineKeepService); ends by itself when none runs.
         if (ok) EngineKeepService.start(context)

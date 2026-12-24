@@ -165,4 +165,49 @@ object ManualReports {
         queuedNow -> Button.QUEUED
         else -> Button.READY
     }
+
+    // ---------------------------------------------------------------- report screen (0.2.21)
+
+    /**
+     * 0.2.21 (owner): the report screen has one button, «ارسال گزارش»; a tap sends at once (no
+     * confirm, no copy / share). What the button and its status line show.
+     */
+    enum class Ui {
+        /** Build without the reports token: disabled, «ارسال گزارش در این نسخه فعال نیست». */
+        OFF,
+        READY,
+        /** The tap was taken; the report is being read and redacted. */
+        PREPARING,
+        /** Queued, waiting for a network (WorkManager ENQUEUED / BLOCKED). */
+        QUEUED,
+        /** The worker is sending it now. */
+        SENDING,
+        SENT,
+        /** Not sent (refused / gave up): the button works again. */
+        FAILED,
+    }
+
+    /** The send worker's state as the screen sees it; NONE = no report of this screen in WorkManager. */
+    enum class Work { NONE, WAITING, RUNNING, SENT, NOT_SENT }
+
+    /**
+     * [tokenPresent]: the build can send; [preparing]: the tap is being handled; [work]: the
+     * queued report's worker; [queuedBefore]: a report from earlier is still waiting.
+     */
+    fun ui(tokenPresent: Boolean, preparing: Boolean, work: Work, queuedBefore: Boolean): Ui = when {
+        !tokenPresent -> Ui.OFF
+        preparing -> Ui.PREPARING
+        work == Work.RUNNING -> Ui.SENDING
+        work == Work.WAITING -> Ui.QUEUED
+        work == Work.SENT -> Ui.SENT
+        work == Work.NOT_SENT -> Ui.FAILED
+        queuedBefore -> Ui.QUEUED
+        else -> Ui.READY
+    }
+
+    /** The button takes a tap only when ready, or again after a failure. */
+    fun tappable(u: Ui): Boolean = u == Ui.READY || u == Ui.FAILED
+
+    /** A spinner on the button while something runs. */
+    fun spinning(u: Ui): Boolean = u == Ui.PREPARING || u == Ui.SENDING
 }
