@@ -962,13 +962,26 @@ verdict copiesgrid $OK
 # proxy stub in a ":pN" process), not Hamzad's MainActivity. Twice: a cold start of the copy, then
 # again while it runs (the second tap goes through the engine's "task to front" path).
 phase launchfg
+tap_run_visible() {  # tap_run_visible <ui.xml> : taps the first «اجرا» (id/run) that ends above id/bottom_nav
+  local navtop b
+  navtop=$(grep -oE 'resource-id="[^"]*:id/bottom_nav"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]"' "$1" | head -1 | grep -oE '[0-9]+' | tail -3 | head -1)
+  [ -n "$navtop" ] || navtop=99999
+  b=$(grep -oE 'resource-id="[^"]*:id/run"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]"' "$1" | grep -oE 'bounds=.*' | grep -oE '[0-9]+' | paste - - - - | awk -v t=$navtop '$4 <= t {print; exit}')
+  [ -n "$b" ] || return 1
+  set -- $b
+  echo "launchfg: tap «اجرا» at $(( ($1 + $3) / 2 )),$(( ($2 + $4) / 2 )) (nav top $navtop)"
+  timeout 20 adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 ))
+}
 OK=1
 for LF in 1 2; do
   go_home; sleep 3
   [ $LF = 1 ] && { timeout 20 adb shell am force-stop $HOST >/dev/null 2>&1; sleep 3; }
   timeout 60 adb shell am start -W -n $HOST/.MainActivity >/dev/null 2>&1; sleep 12
+  # the first row of cards sits under the bottom navigation on a small screen (320x640: «اجرا» at
+  # y 560-596, nav from 556): scroll the home up first, then tap an «اجرا» that ends above the nav
+  timeout 20 adb shell input swipe 160 470 160 190 600; sleep 3
   ui_dump $SHOTS/launchfg-$LF-main-ui.xml
-  if ! tap_id $SHOTS/launchfg-$LF-main-ui.xml run; then echo "launchfg $LF: no «اجرا» on the main screen"; OK=0; continue; fi
+  if ! tap_run_visible $SHOTS/launchfg-$LF-main-ui.xml; then echo "launchfg $LF: no «اجرا» above the bottom navigation on the main screen"; OK=0; continue; fi
   sleep 4
   ui_dump $SHOTS/launchfg-$LF-after-tap-ui.xml
   # the stability question (first «اجرا» only): «بعداً» launches the copy
