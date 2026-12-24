@@ -49,7 +49,7 @@
     <string name="engine_init_message">همزاد باز شد ولی موتور ساخت و اجرای نسخه‌ها روی این گوشی بالا نیامد، پس فعلاً نسخه‌ها اجرا نمی‌شوند.\n\n%1$s\n\nبا «گزارش خطا» متن کامل خطا را کپی یا ارسال کنید.</string>
     <string name="launch_error">این نسخه باز نشد: %1$s\nبرای جزئیات «گزارش خطا» را بزنید.</string>
     <string name="report">گزارش خطا</string>
-    <string name="report_message">گزارش آماده است: مشخصات گوشی، خطاهای ثبت‌شده‌ی همزاد و نسخه‌ها و بخش اخیر لاگ همین برنامه. هیچ‌چیز خودکار فرستاده نمی‌شود؛ فقط اگر خودتان کپی یا ارسال کنید.</string>
+    <string name="report_message">گزارش آماده است: مشخصات گوشی، خطاهای ثبت‌شده‌ی همزاد و نسخه‌ها و بخش اخیر لاگ همین برنامه. این گزارش فقط وقتی فرستاده می‌شود که خودتان کپی، ارسال یا «ارسال گزارش» را بزنید.</string>
     <string name="report_copy">کپی</string>
     <string name="report_share">ارسال</string>
     <string name="report_copied">گزارش کپی شد.</string>
@@ -185,7 +185,7 @@ https://github.com/Black00Z/Blacks-BlackBox
     <string name="measuring">در حال اندازه‌گیری…</string>
     <string name="settings_title">تنظیمات پیشرفته</string>
     <string name="settings_google_hint">نصب سرویس‌های گوگل (Google Play) در هر کلون، از اجرای بعدی آن کلون.</string>
-    <string name="settings_report_hint">ساخت گزارش برای ارسال به پشتیبانی؛ چیزی خودکار فرستاده نمی‌شود.</string>
+    <string name="settings_report_hint">ساخت گزارش برای ارسال به پشتیبانی؛ این گزارش فقط با انتخاب خودتان فرستاده می‌شود.</string>
     <string name="settings_about_hint">نسخه، حریم خصوصی و مجوزها</string>
     <string name="security_title">امنیت و حریم خصوصی</string>
     <string name="lock_title">قفل همزاد</string>

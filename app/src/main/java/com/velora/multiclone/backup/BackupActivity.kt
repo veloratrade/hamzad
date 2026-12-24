@@ -57,6 +57,18 @@ class BackupActivity : AppCompatActivity() {
     private lateinit var fullRestoreBtn: TextView
     private lateinit var mainStatus: TextView
     private lateinit var mainSignIn: MaterialButton
+    // 0.2.20 sign-in screen redesign (hero, guest)
+    private lateinit var guestBtn: MaterialButton
+    private lateinit var guestNote: TextView
+    private lateinit var privacyLine: TextView
+    private lateinit var heroBox: View
+    private lateinit var heroLogo: View
+    private lateinit var heroTitle: TextView
+    private lateinit var heroTagline: TextView
+    /** Debug builds only: «signed_out» / «signed_in» / «guest» drawn for the smoke's screenshots (nothing is saved). */
+    private var preview: String? = null
+
+    private val googleOn: Boolean get() = BackupPrefs.googleConfigured || preview != null
     private lateinit var relogin: TextView
     private lateinit var safetyToggle: TextView
     private lateinit var advancedToggle: TextView
@@ -118,6 +130,18 @@ class BackupActivity : AppCompatActivity() {
         fullRestoreBtn = findViewById(R.id.b_full_restore)
         mainStatus = findViewById(R.id.b_main_status)
         mainSignIn = findViewById(R.id.b_main_sign_in)
+        preview = if (com.velora.multiclone.BuildConfig.DEBUG) intent.getStringExtra(EXTRA_SMOKE_PREVIEW) else null
+        guestBtn = findViewById(R.id.b_guest)
+        guestNote = findViewById(R.id.b_guest_note)
+        privacyLine = findViewById(R.id.b_signin_privacy)
+        heroBox = findViewById(R.id.b_hero_box)
+        heroLogo = findViewById(R.id.b_hero_logo)
+        heroTitle = findViewById(R.id.b_hero_title)
+        heroTagline = findViewById(R.id.b_hero_tagline)
+        findViewById<View>(R.id.b_hero_glow).background = com.velora.multiclone.RadialGlowDrawable(android.graphics.Color.argb(120, 201, 163, 90))
+        HzGold.goldText(heroTitle)
+        mainSignIn.iconTint = null // the Google "G" keeps its four colours
+        guestBtn.setOnClickListener { continueAsGuest() }
         relogin = findViewById(R.id.b_relogin)
         safetyToggle = findViewById(R.id.b_safety_toggle)
         advancedToggle = findViewById(R.id.b_advanced_toggle)
@@ -134,7 +158,7 @@ class BackupActivity : AppCompatActivity() {
         pendingAutoRestore = savedInstanceState?.getBoolean("auto_restore") == true
         bindToggles()
 
-        if (!BackupPrefs.googleConfigured) {
+        if (!googleOn) {
             findViewById<View>(R.id.b_google_card).visibility = View.GONE
             findViewById<View>(R.id.b_google_off).visibility = View.VISIBLE
         }
@@ -184,7 +208,11 @@ class BackupActivity : AppCompatActivity() {
     // ---- UI state ----
 
     private fun refreshUi() {
-        val email = BackupPrefs.account(this)
+        val email = when (preview) {
+            null -> BackupPrefs.account(this)
+            "signed_in" -> "you@example.com"
+            else -> null
+        }
         val signedIn = email != null
         account.text = if (signedIn) getString(R.string.backup_signed_in, email) else getString(R.string.backup_signed_out)
         signIn.visibility = if (signedIn && BackupPrefs.lastError(this) != BackupWorker.NEEDS_SIGN_IN) View.GONE else View.VISIBLE
@@ -201,16 +229,48 @@ class BackupActivity : AppCompatActivity() {
         else if (!err.isNullOrBlank()) lines += getString(R.string.backup_last_error, err)
         last.text = lines.joinToString("\n")
         val main = ArrayList<String>()
-        main += if (signedIn && BackupPrefs.googleConfigured) getString(R.string.backup_main_drive, email) else getString(R.string.backup_main_file)
+        main += if (signedIn && googleOn) getString(R.string.backup_main_drive, email) else getString(R.string.backup_main_file)
         main += lines
-        if (signedIn && BackupPrefs.googleConfigured && BackupPrefs.autoEnabled(this)) main += getString(R.string.backup_main_auto_on)
+        if (signedIn && googleOn && BackupPrefs.autoEnabled(this)) main += getString(R.string.backup_main_auto_on)
         mainStatus.text = main.joinToString("\n")
-        mainSignIn.visibility = if (BackupPrefs.googleConfigured && (!signedIn || err == BackupWorker.NEEDS_SIGN_IN)) View.VISIBLE else View.GONE
+        // 0.2.20: hero + Google / guest buttons (SignInScreen); the Google button rule is unchanged
+        val guest = if (preview != null) preview == "guest" else BackupPrefs.guest(this)
+        val v = com.velora.multiclone.core.SignInScreen.view(googleOn, signedIn, err == BackupWorker.NEEDS_SIGN_IN, guest)
+        mainSignIn.visibility = if (v.google) View.VISIBLE else View.GONE
+        guestBtn.visibility = if (v.guestButton) View.VISIBLE else View.GONE
+        guestNote.visibility = if (v.guestNote) View.VISIBLE else View.GONE
+        privacyLine.visibility = if (v.privacy) View.VISIBLE else View.GONE
+        bindHero(v.heroLarge)
         setBusy(running)
     }
 
+    /** Large hero (signed out) or a compact one (signed in), same look. */
+    private fun bindHero(large: Boolean) {
+        val d = resources.displayMetrics.density
+        heroBox.layoutParams = heroBox.layoutParams.apply { height = ((if (large) 250 else 150) * d).toInt() }
+        heroLogo.layoutParams = heroLogo.layoutParams.apply {
+            val px = ((if (large) 210 else 120) * d).toInt(); width = px; height = px
+        }
+        heroTitle.textSize = if (large) 46f else 32f
+        heroTagline.visibility = if (large) View.VISIBLE else View.GONE
+        heroBox.requestLayout()
+    }
+
+    /**
+     * «ادامه به‌عنوان مهمان»: the app without Google sign-in / cloud backup; nothing leaves the
+     * phone. Remembered (the first-run offer is not shown again); signing in here later ends it.
+     * This screen is not a gate, so it just closes.
+     */
+    private fun continueAsGuest() {
+        if (preview == null) {
+            BackupPrefs.setGuest(this, true)
+            BackupPrefs.setFirstRunPromptShown(this)
+        }
+        finish()
+    }
+
     private fun setBusy(busy: Boolean) {
-        for (b in listOf(signIn, signOut, backupNow, restoreBtn, exportBtn, importBtn, auto, passphrase, mainSignIn)) b.isEnabled = !busy
+        for (b in listOf(signIn, signOut, backupNow, restoreBtn, exportBtn, importBtn, auto, passphrase, mainSignIn, guestBtn)) b.isEnabled = !busy
         for (b in listOf(fullBackupBtn, fullRestoreBtn)) { b.isEnabled = !busy; b.alpha = if (busy) 0.5f else 1f }
         progressBox.visibility = if (busy) View.VISIBLE else View.GONE
     }
@@ -334,6 +394,7 @@ class BackupActivity : AppCompatActivity() {
     private fun onAuthorized(email: String, name: String?) {
         val previous = BackupPrefs.account(this)
         BackupPrefs.setAccount(this, email, name)
+        BackupPrefs.setGuest(this, com.velora.multiclone.core.SignInScreen.guestAfter(BackupPrefs.guest(this), signedIn = true))
         if (BackupPrefs.lastError(this) == BackupWorker.NEEDS_SIGN_IN) BackupPrefs.recordError(this, null)
         BackupWorker.sync(this)
         refreshUi()
@@ -1001,6 +1062,8 @@ class BackupActivity : AppCompatActivity() {
     companion object {
         /** Opened from the first-launch offer: start Google sign-in at once. */
         const val EXTRA_SIGN_IN = "com.velora.multiclone.backup.SIGN_IN"
+        /** Debug builds only (smoke screenshots): signed_out | signed_in | guest. */
+        const val EXTRA_SMOKE_PREVIEW = "smoke_preview"
         /** One backup job at a time for the whole process (survives the screen being recreated). */
         private val jobs = Executors.newSingleThreadExecutor { r -> Thread(r, "multiclone-backup") }
         @Volatile private var running = false

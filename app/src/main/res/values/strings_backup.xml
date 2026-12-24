@@ -111,6 +111,13 @@
     <string name="backup_intro_simple">همه‌ی نسخه‌ها با داده، کلیدهای ورود و نامشان در یک پشتیبان رمزدار. بازگردانی همه را برمی‌گرداند؛ داده‌ی فعلی پاک نمی‌شود و کنار گذاشته می‌شود.</string>
     <string name="backup_full">پشتیبان‌گیری کامل</string>
     <string name="restore_full">بازگردانی کامل</string>
+    <!-- 0.2.20 sign-in screen redesign -->
+    <string name="signin_brand">همزاد</string>
+    <string name="signin_tagline">همراه شما در دنیای دیجیتال</string>
+    <string name="signin_google">ورود با گوگل</string>
+    <string name="signin_guest">ادامه به‌عنوان مهمان</string>
+    <string name="signin_guest_note">حالت مهمان: پشتیبان‌گیری ابری غیرفعال است</string>
+    <string name="signin_privacy">ورود فقط برای پشتیبان رمزدار در گوگل درایو خودتان است؛ همزاد به ایمیل و فایل‌های دیگر شما دسترسی ندارد.</string>
     <string name="backup_main_sign_in">ورود با گوگل (پشتیبان خودکار در درایو)</string>
     <string name="backup_main_drive">پشتیبان در گوگل درایو (%1$s)</string>
     <string name="backup_main_file">بدون حساب گوگل: پشتیبان در یک فایل رمزدار روی گوشی</string>

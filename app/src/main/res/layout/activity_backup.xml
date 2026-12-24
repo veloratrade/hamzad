@@ -1,6 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- 0.2.20 redesign (owner mockup hz-signin-2.png): black silk background, thin gold frame,
+     large logo with a gold glow, «همزاد» in gold, tagline, white «ورود با گوگل», gold-outlined
+     «ادامه به‌عنوان مهمان», privacy line; below them the backup actions as before. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/b_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/hz_signin_silk"
+    android:layoutDirection="rtl">
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_margin="8dp"
+        android:background="@drawable/hz_signin_frame"
+        android:importantForAccessibility="no" />
+
+<ScrollView
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:fitsSystemWindows="true"
@@ -10,7 +27,101 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="16dp">
+        android:padding="20dp">
+
+        <!-- hero: logo with a soft gold glow, «همزاد», tagline (compact when signed in) -->
+        <FrameLayout
+            android:id="@+id/b_hero_box"
+            android:layout_width="match_parent"
+            android:layout_height="250dp">
+
+            <View
+                android:id="@+id/b_hero_glow"
+                android:layout_width="300dp"
+                android:layout_height="300dp"
+                android:layout_gravity="center"
+                android:importantForAccessibility="no" />
+
+            <ImageView
+                android:id="@+id/b_hero_logo"
+                android:layout_width="210dp"
+                android:layout_height="210dp"
+                android:layout_gravity="center"
+                android:contentDescription="@string/signin_brand"
+                android:scaleType="fitCenter"
+                android:src="@drawable/hz_logo" />
+        </FrameLayout>
+
+        <TextView
+            android:id="@+id/b_hero_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="@font/vazirmatn_bold"
+            android:gravity="center"
+            android:text="@string/signin_brand"
+            android:textColor="@color/hz_gold_light"
+            android:textSize="46sp" />
+
+        <TextView
+            android:id="@+id/b_hero_tagline"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:gravity="center"
+            android:text="@string/signin_tagline"
+            android:textColor="@color/hz_text_caption"
+            android:textSize="15sp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/b_main_sign_in"
+            style="@style/HzSheetButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="28dp"
+            android:text="@string/signin_google"
+            android:textColor="#FF1F1F1F"
+            android:visibility="gone"
+            app:backgroundTint="#FFFFFFFF"
+            app:icon="@drawable/hz_ic_google_g"
+            app:iconGravity="textEnd"
+            app:iconPadding="12dp"
+            app:iconSize="22dp"
+            app:iconTint="@null"
+            app:rippleColor="#22000000"
+            app:strokeColor="#FF747775"
+            app:strokeWidth="1dp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/b_guest"
+            style="@style/HzSheetButton.Outline"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="@string/signin_guest"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/b_guest_note"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:gravity="center"
+            android:text="@string/signin_guest_note"
+            android:textColor="@color/hz_gold"
+            android:textSize="13sp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/b_signin_privacy"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:layout_marginBottom="18dp"
+            android:gravity="center"
+            android:text="@string/signin_privacy"
+            android:textColor="@color/hz_text_caption"
+            android:textSize="12sp"
+            android:visibility="gone" />
 
         <TextView
             android:layout_width="match_parent"
@@ -81,15 +192,6 @@
             android:layout_marginTop="10dp"
             android:textColor="@color/hz_text_dim"
             android:textSize="13sp" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/b_main_sign_in"
-            style="?attr/materialButtonOutlinedStyle"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:text="@string/backup_main_sign_in"
-            android:visibility="gone" />
 
         <TextView
             android:id="@+id/b_relogin"
@@ -319,3 +421,4 @@
         </LinearLayout>
     </LinearLayout>
 </ScrollView>
+</FrameLayout>

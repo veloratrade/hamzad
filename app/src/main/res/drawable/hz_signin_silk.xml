@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 0.2.20 sign-in screen: dark silk folds (a few soft gradient curves, vector: no bitmap). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="360dp"
+    android:height="780dp"
+    android:viewportWidth="360"
+    android:viewportHeight="780">
+    <path android:fillColor="#FF050505" android:pathData="M0,0h360v780h-360z" />
+    <path android:pathData="M-40,120 C80,40 160,220 260,160 C330,118 370,60 420,80 L420,300 C340,260 300,360 200,330 C100,300 40,420 -40,380 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="0" android:startY="120" android:endX="360" android:endY="330"
+                android:startColor="#00FFFFFF" android:centerColor="#14FFFFFF" android:endColor="#03FFFFFF" />
+        </aapt:attr>
+    </path>
+    <path android:pathData="M-40,470 C60,400 150,520 240,470 C310,430 350,380 420,400 L420,560 C330,540 280,620 180,600 C90,582 30,650 -40,630 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="360" android:startY="400" android:endX="0" android:endY="630"
+                android:startColor="#12FFFFFF" android:centerColor="#08FFFFFF" android:endColor="#00FFFFFF" />
+        </aapt:attr>
+    </path>
+    <path android:pathData="M420,620 C330,600 270,700 170,690 C90,682 40,740 -40,730 L-40,800 L420,800 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="0" android:startY="690" android:endX="360" android:endY="780"
+                android:startColor="#0AFFFFFF" android:endColor="#00FFFFFF" />
+        </aapt:attr>
+    </path>
+    <path android:strokeWidth="1.2" android:strokeAlpha="0.35" android:pathData="M-20,250 C90,180 170,330 270,270 C320,240 350,200 380,190">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:type="linear" android:startX="0" android:startY="250" android:endX="380" android:endY="190"
+                android:startColor="#00D9B566" android:centerColor="#66D9B566" android:endColor="#00D9B566" />
+        </aapt:attr>
+    </path>
+</vector>

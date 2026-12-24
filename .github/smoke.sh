@@ -454,7 +454,7 @@ for S in drawer copies stats cleanup settings security notifications about pick;
 done
 # 0.2.17 (info): dialogs, the settings menu and «پشتیبان‌گیری» (owner: restyle of the old look)
 # as ui-<name>.png; nothing in them is confirmed (BACK closes each)
-for G in error report report_send stability delete rename color missing popup backup; do
+for G in error report report_send stability delete rename color missing popup backup signin_out signin_in signin_guest; do
   timeout 30 adb shell am start -n $HOST/.UiGallerySmokeActivity --es show $G >/dev/null 2>&1; sleep 7
   # «گزارش خطا» reads logcat: Android 13+ first asks "Allow access to all device logs?" (system
   # dialog, not Hamzad's); BACK declines it, then the report dialog itself is shown
@@ -954,7 +954,11 @@ verdict copiesgrid $OK
 # 0.2.20 (info): automatic problem reports waiting on the phone (debug builds save them but never
 # send: no token). The host was restarted many times above, so its exit history was read.
 timeout 60 adb shell am start -W -n $HOST/.MainActivity >/dev/null 2>&1; sleep 8; go_home; sleep 2
-timeout 30 adb shell run-as $HOST sh -c 'for f in files/crash-reports/*.txt; do [ -f "$f" ] && sed -n "s/^kind=//p;s/^subject=//p;s/^count=//p" "$f" | tr "\n" "|"; echo; done' > $OUT/problem-reports.txt 2>&1 || true
+: > $OUT/problem-reports.txt
+for F in $(timeout 20 adb shell run-as $HOST ls files/crash-reports 2>/dev/null | tr -d '\r' | grep -E '^[0-9a-f]{12}[.]txt$'); do
+  timeout 20 adb exec-out run-as $HOST cat files/crash-reports/$F 2>/dev/null | sed -n 's/^kind=//p;s/^subject=//p;s/^count=//p' | tr '\n' '|' >> $OUT/problem-reports.txt
+  echo >> $OUT/problem-reports.txt
+done
 res "problem-reports (info) pending=$(grep -c . $OUT/problem-reports.txt) kinds=$(cut -d'|' -f2 $OUT/problem-reports.txt | sort | uniq -c | tr -s ' ' | tr '\n' ';')"
 head -20 $OUT/problem-reports.txt | sed 's/^/  report: /'
 
