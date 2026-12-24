@@ -91,6 +91,7 @@ class MainActivity : AppCompatActivity() {
         }
         buildDrawer()
         if (intent?.getBooleanExtra(EXTRA_OPEN_DRAWER, false) == true) drawer.post { drawer.openDrawer(Gravity.LEFT, false) }
+        scrollToCopiesIfAsked(intent)
         askNotificationsOnce()
         MultiCloneApp.initError?.let { err ->
             if (savedInstanceState == null) {
@@ -147,6 +148,29 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.getBooleanExtra(EXTRA_OPEN_DRAWER, false)) drawer.post { drawer.openDrawer(Gravity.LEFT, false) }
+        scrollToCopiesIfAsked(intent)
+    }
+
+    /**
+     * Debug builds only (emulator smoke «launchfg», 0.2.21): opens the home scrolled so the
+     * «کلون‌های من» cards are on screen above the bottom bar (320x640 emulator: the first row sits
+     * under it), so the smoke taps «اجرا» without a swipe gesture. Waits up to ~10 s for the cards.
+     */
+    private fun scrollToCopiesIfAsked(i: Intent?) {
+        if (!BuildConfig.DEBUG || i?.getBooleanExtra(EXTRA_SCROLL_COPIES, false) != true) return
+        val scroll = findViewById<androidx.core.widget.NestedScrollView>(R.id.home_scroll)
+        var tries = 0
+        fun attempt() {
+            if (isFinishing || isDestroyed) return
+            if ((adapter.itemCount == 0 || list.height == 0) && tries++ < 20) { list.postDelayed({ attempt() }, 500); return }
+            val r = android.graphics.Rect()
+            list.getDrawingRect(r)
+            scroll.offsetDescendantRectToMyCoords(list, r)
+            val y = (r.top - HzGold.dp(56f)).toInt().coerceAtLeast(0)
+            scroll.scrollTo(0, y)
+            android.util.Log.i("MultiCloneHome", "smoke: home scrolled to the copies (y=$y, cards=${adapter.itemCount})")
+        }
+        list.post { attempt() }
     }
 
     /**
@@ -280,6 +304,9 @@ class MainActivity : AppCompatActivity() {
     companion object {
         /** Opens the ☰ drawer on start (used by the debug screenshot hook). */
         const val EXTRA_OPEN_DRAWER = "hz_open_drawer"
+
+        /** Debug builds: opens the home scrolled to the copy cards (emulator smoke). */
+        const val EXTRA_SCROLL_COPIES = "hz_scroll_copies"
 
         /** One «فهرست خوانده نشد» event per app start, not one per retry. */
         private var listErrorLogged = false

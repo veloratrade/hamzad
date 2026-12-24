@@ -166,6 +166,12 @@ object EngineLink {
                     steps += "rebind"
                     SystemClock.sleep(1500)
                 }
+                // 0.2.21: give the server that is starting now time to answer (EngineRecovery.keepWaitingForNewServer)
+                if (waitForNewServer(steps)) {
+                    lastRecovery = "engine server recovered after ${steps.joinToString(", ")}"
+                    CrashLog.note(lastRecovery!!)
+                    return
+                }
             }
             val poked = withTimeout(6000) { BlackBoxCore.get().pokeServerProcess() } == true
             steps += "poke=$poked"
@@ -201,6 +207,28 @@ object EngineLink {
             }
         }
         steps += "starting server (age ${age / 1000}s) did not answer in 20s"
+        return false
+    }
+
+    /**
+     * 0.2.21: after a restart or rebind, asks the new ":black" every 2 s while it is still starting
+     * (bounded by [com.velora.multiclone.core.EngineRecovery.keepWaitingForNewServer]). Each ask
+     * also goes through the server's provider, which makes Android start the process if needed.
+     */
+    private fun waitForNewServer(steps: MutableList<String>): Boolean {
+        val t0 = SystemClock.elapsedRealtime()
+        var asks = 0
+        while (com.velora.multiclone.core.EngineRecovery.keepWaitingForNewServer(serverAgeMs(), SystemClock.elapsedRealtime() - t0)) {
+            runCatching { BlackBoxCore.get().resetServiceConnections() }
+            asks++
+            if (answers()) {
+                steps += "new server answered after ${(SystemClock.elapsedRealtime() - t0) / 1000}s"
+                return true
+            }
+            SystemClock.sleep(2000)
+        }
+        val age = serverAgeMs()
+        steps += "new server silent ${(SystemClock.elapsedRealtime() - t0) / 1000}s (asks=$asks, age=${age?.let { "${it / 1000}s" } ?: "none"})"
         return false
     }
 

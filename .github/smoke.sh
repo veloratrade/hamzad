@@ -961,7 +961,36 @@ verdict copiesgrid $OK
 # answered «بعداً», which launches), then the activity in front must be the copy's (the engine's
 # proxy stub in a ":pN" process), not Hamzad's MainActivity. Twice: a cold start of the copy, then
 # again while it runs (the second tap goes through the engine's "task to front" path).
+# Loop 2 (74d2912, API 34 lost the emulator 3 of 3 right after an adb swipe on the freshly
+# started main screen): no swipe gesture. On the 320x640 screen the first row of cards sits under
+# the bottom navigation, so the debug build opens the main screen already scrolled to «کلون‌های من»
+# (extra hz_scroll_copies, MainActivity, debug builds only); the tap itself is still a real
+# `input tap` on an «اجرا» found by uiautomator above the navigation. Before the phase the emulator
+# must be up and idle (adb, sys.boot_completed); if adb loses it, what the runner saw is saved
+# (emulator-lost.txt) so an infrastructure loss can be told from a test failure.
 phase launchfg
+emu_lost_info() {  # emu_lost_info <where> : runner-side facts when adb cannot see the emulator
+  {
+    echo "---- $1 $(date -u +%FT%TZ)"
+    adb devices 2>&1 | sed 's/^/adb: /'
+    pgrep -fa "qemu-system|emulator" 2>/dev/null | cut -c1-200 | sed 's/^/proc: /' || echo "proc: no emulator process"
+    free -m 2>/dev/null | sed 's/^/mem: /'
+    sudo -n dmesg 2>/dev/null | grep -iE "oom|killed process|qemu|kvm" | tail -15 | sed 's/^/dmesg: /'
+  } >> $OUT/emulator-lost.txt 2>&1
+  tail -25 $OUT/emulator-lost.txt
+}
+emu_settle() {  # emu_settle <where> : 0 when the emulator answers adb and has booted
+  local i b
+  timeout 150 adb wait-for-device >/dev/null 2>&1
+  for i in $(seq 1 30); do
+    b=$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
+    [ "$b" = 1 ] && break
+    sleep 2
+  done
+  if [ "$b" != 1 ]; then echo "launchfg: emulator not reachable before $1"; emu_lost_info "$1"; return 1; fi
+  timeout 20 adb shell "cat /proc/meminfo | head -3; cat /proc/loadavg" 2>/dev/null | tr -d '\r' | tr '\n' ' ' | sed "s/^/launchfg health ($1): /"; echo
+  return 0
+}
 tap_run_visible() {  # tap_run_visible <ui.xml> : taps the first «اجرا» (id/run) that ends above id/bottom_nav
   local navtop b
   navtop=$(grep -oE 'resource-id="[^"]*:id/bottom_nav"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]"' "$1" | head -1 | grep -oE '[0-9]+' | tail -3 | head -1)
@@ -973,15 +1002,21 @@ tap_run_visible() {  # tap_run_visible <ui.xml> : taps the first «اجرا» (i
   timeout 20 adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 ))
 }
 OK=1
+sleep 5
 for LF in 1 2; do
+  emu_settle "launchfg $LF" || { OK=0; continue; }
   go_home; sleep 3
   [ $LF = 1 ] && { timeout 20 adb shell am force-stop $HOST >/dev/null 2>&1; sleep 3; }
-  timeout 60 adb shell am start -W -n $HOST/.MainActivity >/dev/null 2>&1; sleep 12
-  # the first row of cards sits under the bottom navigation on a small screen (320x640: «اجرا» at
-  # y 560-596, nav from 556): scroll the home up first, then tap an «اجرا» that ends above the nav
-  timeout 20 adb shell input swipe 160 470 160 190 600; sleep 3
+  timeout 60 adb shell am start -W -n $HOST/.MainActivity --ez hz_scroll_copies true >/dev/null 2>&1; sleep 12
   ui_dump $SHOTS/launchfg-$LF-main-ui.xml
-  if ! tap_run_visible $SHOTS/launchfg-$LF-main-ui.xml; then echo "launchfg $LF: no «اجرا» above the bottom navigation on the main screen"; OK=0; continue; fi
+  # the screen may still be settling after a cold start: look once more before giving up
+  if ! grep -q 'id/run"' $SHOTS/launchfg-$LF-main-ui.xml; then sleep 8; ui_dump $SHOTS/launchfg-$LF-main-ui.xml; fi
+  shot $SHOTS/launchfg-$LF-main.png
+  if ! tap_run_visible $SHOTS/launchfg-$LF-main-ui.xml; then
+    echo "launchfg $LF: no «اجرا» above the bottom navigation on the main screen"; OK=0
+    timeout 10 adb get-state >/dev/null 2>&1 || emu_lost_info "launchfg $LF main screen"
+    continue
+  fi
   sleep 4
   ui_dump $SHOTS/launchfg-$LF-after-tap-ui.xml
   # the stability question (first «اجرا» only): «بعداً» launches the copy

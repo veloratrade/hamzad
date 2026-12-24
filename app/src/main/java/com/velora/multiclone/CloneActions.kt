@@ -28,6 +28,9 @@ object CloneActions {
 
     private fun launchNow(activity: Activity, clone: Clone) {
         Toast.makeText(activity, activity.getString(R.string.launching, clone.displayName), Toast.LENGTH_SHORT).show()
+        // 0.2.21 (phone report 2026-12-24): «اجرای نسخه‌ها» is started now, while Hamzad is in
+        // front; started only after a slow launch, Android refused it (background start).
+        EngineKeepService.start(activity.applicationContext)
         Engine.run({ Engine.launch(activity.applicationContext, clone, source = "card") }) { result ->
             if (activity.isFinishing || activity.isDestroyed) return@run
             val error = result.exceptionOrNull()
