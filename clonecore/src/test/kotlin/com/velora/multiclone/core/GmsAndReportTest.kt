@@ -79,6 +79,19 @@ class GmsPolicyTest {
 }
 
 class ErrorReportTest {
+    /** 0.2.21: «علت‌های توقف» is newest first; a long one keeps the newest (first) lines. */
+    @org.junit.Test fun exitsKeepNewest() {
+        val lines = (1..400).map { "2026-12-24 16:%02d:00  :p$it  reason".format(it % 60) }
+        val text = lines.joinToString("\n")
+        val r = ErrorReport.build(linkedMapOf("v" to "1"), null, null, "", exits = text)
+        org.junit.Assert.assertTrue(r.contains(lines.first()))
+        org.junit.Assert.assertTrue(r.contains(ErrorReport.OLDER_REMOVED))
+        org.junit.Assert.assertTrue(!r.contains(lines.last()))
+        data class R(val text: String, val max: Int, val want: String)
+        val t = listOf(R("a\nb\nc", 100, "a\nb\nc"), R("aaaa\nbbbb\ncccc" + "x".repeat(40), 9 + ErrorReport.OLDER_REMOVED.length + 1, "aaaa\nbbbb\n" + ErrorReport.OLDER_REMOVED))
+        for (x in t) org.junit.Assert.assertEquals(x.text, x.want, ErrorReport.firstLines(x.text, x.max))
+    }
+
     @Test fun logcatArgsKeepTagsAndWarnings() {
         val a = ErrorReport.logcatArgs(500)
         assertEquals(listOf("logcat", "-d", "-v", "threadtime", "-t", "500"), a.take(6))

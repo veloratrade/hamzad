@@ -51,14 +51,15 @@ object LaunchWatch {
         if (!started) return
         val app = context.applicationContext
         val launchAt = SystemClock.elapsedRealtime()
+        val launchWall = System.currentTimeMillis()
         val fallbackBefore = runCatching { fallbackFile(app).length() }.getOrDefault(0L)
         Thread({
-            runCatching { check(app, clone, launchAt, fallbackBefore, component, source) }
+            runCatching { check(app, clone, launchAt, launchWall, fallbackBefore, component, source) }
                 .onFailure { Log.w(TAG, "launch watch failed", it) }
         }, "hamzad-launch-watch").start()
     }
 
-    private fun check(app: Context, clone: Clone, launchAt: Long, fallbackBefore: Long, component: String?, source: String) {
+    private fun check(app: Context, clone: Clone, launchAt: Long, launchWall: Long, fallbackBefore: Long, component: String?, source: String) {
         val am = app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         var copyFg = false
         val seen = LinkedHashSet<String>()
@@ -88,7 +89,42 @@ object LaunchWatch {
         }.getOrDefault(emptyList())
         NonFatal.report(app, ProblemReports.Event.LAUNCH_SHOWED_HOST, LaunchCheck.detail(
             clone.packageName, clone.slot, component, "started", android.os.Build.VERSION.SDK_INT, source,
-            seen.toList(), top, fallback, elapsed,
+            seen.toList(), top, fallback, elapsed, context(app, am, launchWall),
         ))
+    }
+
+    /**
+     * What else the report needs (owner, issue #4: a new copy process started and then nothing):
+     * Hamzad's processes that ended since the launch (Android's exit reasons), memory, how many
+     * copy processes run and how important they are, and Hamzad's own launch-path log lines
+     * (MultiCloneLaunch / MultiCloneProc / BlackBoxCore of all its processes; Android's own
+     * ActivityTaskManager lines cannot be read by an app).
+     */
+    private fun context(app: Context, am: ActivityManager, since: Long): List<String> {
+        val out = ArrayList<String>()
+        if (android.os.Build.VERSION.SDK_INT >= 30) runCatching {
+            val exits = am.getHistoricalProcessExitReasons(app.packageName, 0, 20).filter { it.timestamp >= since - 2_000 }
+            out += "exits since launch=" + if (exits.isEmpty()) "none" else exits.joinToString(" | ") {
+                "${it.processName.substringAfterLast(':')} pid=${it.pid} ${ProblemReports.reasonName(it.reason)} imp=${it.importance} ${it.description.orEmpty().take(80)}"
+            }
+        }
+        runCatching {
+            val mi = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+            out += "memory avail=${mi.availMem / (1024 * 1024)}MB total=${mi.totalMem / (1024 * 1024)}MB low=${mi.lowMemory}"
+        }
+        runCatching {
+            val copies = am.runningAppProcesses.orEmpty().filter { it.processName.startsWith(app.packageName + ":p") }
+            out += "copy processes running=${copies.size} importances=" + copies.groupingBy { it.importance }.eachCount()
+        }
+        runCatching {
+            val p = ProcessBuilder("logcat", "-d", "-v", "threadtime", "-t", "400",
+                "MultiCloneLaunch:V", "MultiCloneProc:V", "BlackBoxCore:I", "ProxyActivity:V", "AndroidRuntime:E", "*:S")
+                .redirectErrorStream(true).start()
+            val lines = p.inputStream.bufferedReader().readLines().filter { it.isNotBlank() }.takeLast(60)
+            p.waitFor()
+            out += "launch log (last ${lines.size} lines):"
+            out += lines
+        }
+        return out
     }
 }

@@ -48,6 +48,7 @@ object LaunchCheck {
     fun detail(
         pkg: String, userId: Int, launchComponent: String?, launchResult: String, sdk: Int, source: String,
         copyProcesses: List<String>, hostTop: String?, proxyFallback: List<String>, elapsedMs: Long,
+        extra: List<String> = emptyList(),
     ): String = buildString {
         append("copy launch showed Hamzad instead of the copy (source=").append(source).append(")\n")
         append("app=").append(pkg).append(" slot=").append(userId).append(" sdk=").append(sdk).append('\n')
@@ -56,5 +57,6 @@ object LaunchCheck {
         append("Hamzad screen in front=").append(hostTop ?: "?").append('\n')
         append("copy processes seen=").append(if (copyProcesses.isEmpty()) "none" else copyProcesses.joinToString(", ")).append('\n')
         append("proxy fallback in copy=").append(if (proxyFallback.isEmpty()) "none" else proxyFallback.takeLast(5).joinToString(" | "))
+        for (l in extra) append('\n').append(l)
     }
 }

@@ -161,6 +161,11 @@ public class HCallbackProxy implements IInjectHook, Handler.Callback {
 
         ProxyActivityRecord stubRecord = ProxyActivityRecord.create(intent);
         ActivityInfo activityInfo = stubRecord.mActivityInfo;
+        // 0.2.21: the copy side of the launch path (tag MultiCloneLaunch, kept in reports)
+        android.util.Log.i("MultiCloneLaunch", "copy launch item: stub=" + (intent.getComponent() == null ? "?" : intent.getComponent().getShortClassName())
+                + " target=" + (activityInfo == null ? "none" : activityInfo.packageName + "/" + activityInfo.name)
+                + " user=" + stubRecord.mUserId + " appConfig=" + (BActivityThread.getAppConfig() != null)
+                + " init=" + BActivityThread.currentActivityThread().isInit() + " token=" + (token != null));
         if (activityInfo != null) {
             if (BActivityThread.getAppConfig() == null) {
                 BlackBoxCore.getBActivityManager().restartProcess(activityInfo.packageName, activityInfo.processName, stubRecord.mUserId);
