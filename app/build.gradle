@@ -21,7 +21,8 @@ def hamzadPrivateTest = (env["HAMZAD_PRIVATE_TEST"]?.trim() == "1") ||
 def hamzadReportsToken = hamzadPrivateTest ? (env["HAMZAD_REPORTS_TOKEN"]?.trim() ?: "") : ""
 def hamzadRelayUrlRaw = (env["HAMZAD_REPORTS_RELAY_URL"]?.trim() ?: "") ?:
         (project.findProperty("hamzadReportsRelayUrl")?.toString()?.trim() ?: "")
-def hamzadRelayUrl = hamzadRelayUrlRaw.startsWith("https://") ? hamzadRelayUrlRaw : ""
+def hamzadRelayUrl = hamzadRelayUrlRaw ==~ /https:\/\/[A-Za-z0-9._~:\/?#\[\]@!$&'()*+,;=%-]+/ ? hamzadRelayUrlRaw : ""
+if (!(hamzadReportsToken ==~ /[A-Za-z0-9_\-]*/)) throw new GradleException("HAMZAD_REPORTS_TOKEN has unexpected characters")
 
 android {
     namespace 'com.velora.multiclone'

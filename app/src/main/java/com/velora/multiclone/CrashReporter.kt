@@ -448,6 +448,8 @@ object CrashReporter {
                 if (!CrashReports.mayPost(state.issues, now, CrashReports.MAX_NEW_PER_DAY)) break
                 if (CrashReports.route(state.known, p.sig, state.lastBySig[p.sig], now) == CrashReports.Route.WAIT) continue
                 val payload = JSONObject()
+                    .put("schemaVersion", 1)
+                    .put("idempotencyKey", installId(context) + ":" + p.sig + ":" + p.count + ":" + p.time)
                     .put("manual", false)
                     .put("kind", p.kind)
                     .put("sig", p.sig)
@@ -459,7 +461,9 @@ object CrashReporter {
                 try {
                     relayPost(context, payload)
                 } catch (e: HttpError) {
-                    if (e.code == 429 || e.code >= 500) return false
+                    // 429/5xx and relay misconfiguration (401/403/404) keep the report queued;
+                    // only a malformed payload (400/413/422) is dropped.
+                    if (e.code == 429 || e.code >= 500 || e.code in intArrayOf(401, 403, 404)) return false
                     Log.w(TAG, "relay refused report ${p.sig}: ${e.code}")
                     f.delete(); continue
                 }
