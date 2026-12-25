@@ -3,6 +3,7 @@ package top.niunaijun.blackbox.core.system.pm;
 import org.junit.Test;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 
 import top.niunaijun.blackbox.entity.pm.InstallOption;
 
@@ -13,10 +14,13 @@ import static org.junit.Assert.assertTrue;
 public class SettingsAdoptReinstalledPackageTest {
     /** BPackage only has hidden-API constructors; make a bare instance for the field wiring. */
     private static BPackage barePackage() throws Exception {
-        Field f = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        // sun.misc.Unsafe via reflection: the unit-test compile classpath is android.jar
+        Class<?> unsafeClass = Class.forName("sun.misc.Unsafe");
+        Field f = unsafeClass.getDeclaredField("theUnsafe");
         f.setAccessible(true);
-        sun.misc.Unsafe unsafe = (sun.misc.Unsafe) f.get(null);
-        return (BPackage) unsafe.allocateInstance(BPackage.class);
+        Object unsafe = f.get(null);
+        Method allocate = unsafeClass.getMethod("allocateInstance", Class.class);
+        return (BPackage) allocate.invoke(unsafe, BPackage.class);
     }
 
     @Test
