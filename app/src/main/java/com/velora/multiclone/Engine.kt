@@ -43,6 +43,8 @@ object Engine {
                 MultiCloneApp.initError?.let { throw EngineUnavailable(it) }
                 waitForServices()
                 EngineLink.ensureServer()
+                // «کلون‌های حذف‌شده»: finish a delete/restore a kill interrupted before anything else
+                TrashService.recoverIfNeeded(BlackBoxCore.getContext())
                 Result.success(
                     try {
                         task()
@@ -101,7 +103,17 @@ object Engine {
      * Throws when the engine server could not be asked: an unreachable server must never read
      * as "no copies" (0.2.1 showed an empty list then, and adding would have reused slot 0).
      */
-    fun listClones(context: Context): List<Clone> {
+    fun listClones(context: Context): List<Clone> = withoutDeleting(listClonesAll(context))
+
+    /** «کلون‌های حذف‌شده»: a copy whose delete is still being finished is never shown. */
+    private fun withoutDeleting(list: List<Clone>): List<Clone> {
+        val hidden = TrashService.hiddenKeys()
+        if (hidden.isEmpty()) return list
+        return list.filter { "${it.packageName}@${it.slot}" !in hidden }
+    }
+
+    /** Every installed copy, including one being deleted (slot planning). Engine thread. */
+    fun listClonesAll(context: Context): List<Clone> {
         val out = ArrayList<Clone>()
         val users = core().usersStrict
         for (user in users) {
@@ -125,7 +137,9 @@ object Engine {
      * to show the list at once and whenever the server does not answer, so copies never vanish
      * from the screen because ":black" is busy or restarting. Any thread; never throws.
      */
-    fun listClonesFromDisk(context: Context): List<Clone> = runCatching {
+    fun listClonesFromDisk(context: Context): List<Clone> = withoutDeleting(listClonesFromDiskAll(context))
+
+    fun listClonesFromDiskAll(context: Context): List<Clone> = runCatching {
         val out = ArrayList<Clone>()
         for ((pkg, slots) in top.niunaijun.blackbox.core.system.pm.PersistedClones.read()) {
             if (GmsPolicy.isGooglePackage(pkg) || GmsCore.isGoogleAppOrService(pkg)) continue
@@ -153,7 +167,7 @@ object Engine {
         }
         // Occupied = live + on-disk. A clone the engine did not load still owns its slot;
         // reusing it would collide with its data and make the new clone fail.
-        val existing = CloneList.slotsOf(CloneList.union(listClones(context), listClonesFromDisk(context)), pkg)
+        val existing = CloneList.slotsOf(CloneList.union(listClonesAll(context), listClonesFromDiskAll(context)), pkg)
         val plan = ClonePlanner.plan(existing, count)
         val created = ArrayList<Int>()
         val failed = LinkedHashMap<Int, String>()
@@ -268,24 +282,16 @@ object Engine {
         return clone.copy(customName = name)
     }
 
+    /**
+     * «حذف» (0.2.22, owner: «درستش کن که حذف شد بشه، با بازیابی برگردون»): the copy goes into
+     * «کلون‌های حذف‌شده» with its data, software keys and AccountManager accounts (TrashService),
+     * and is uninstalled, so a new copy in this slot starts with nothing. Kept 30 days.
+     */
     fun delete(context: Context, clone: Clone) {
-        runCatching { core().stopPackage(clone.packageName, clone.slot) }
-        try {
-            core().uninstallPackageAsUser(clone.packageName, clone.slot)
-        } catch (t: Throwable) {
-            // Older engine/server: committed deletion with deferred quarantine cleanup is
-            // success, not failure; continue label/key/GMS cleanup below.
-            if (t.message?.contains("Uninstall committed but quarantine cleanup") != true) throw t
-            CrashLog.note("delete committed, quarantine cleanup deferred: ${clone.packageName}@${clone.slot}")
-        }
+        TrashService.delete(context, clone)
         CloneLabels.clear(clone.packageName, clone.slot)
-        // Full restore: the removed copy's software keys are renamed aside (never deleted), so a
-        // new copy in this slot starts with its own empty keystore.
-        if (!top.niunaijun.blackbox.core.softks.FullRestore.moveAside(clone.slot, clone.packageName, "removed-${System.currentTimeMillis()}")) {
-            CrashLog.record("delete: keys of ${clone.packageName}@${clone.slot} not moved aside", IllegalStateException("rename failed"))
-        }
         // Unknown (server error after the uninstall): keep Google services rather than guess.
-        val left = runCatching { listClones(context) }.getOrNull()?.count { it.slot == clone.slot } ?: return
+        val left = runCatching { listClonesAll(context) }.getOrNull()?.count { it.slot == clone.slot } ?: return
         if (GmsPolicy.removeAfterDelete(left)) {
             runCatching { if (core().isInstallGms(clone.slot)) core().uninstallGms(clone.slot) }
                 .onFailure { CrashLog.record("uninstallGms(${clone.slot})", it) }

@@ -349,4 +349,32 @@ public class BAccountManager extends BlackManager<IBAccountManagerService> {
         if (s == null) throw new RemoteException("account service unavailable");
         return s.importAccounts(userId, packageName, data);
     }
+
+    /**
+     * Hamzad «کلون‌های حذف‌شده»: removes from slot [userId] exactly the accounts listed in [data]
+     * (exportAccounts bytes, kept in the trash entry). Returns how many were removed. Throws when
+     * the engine could not be asked or the blob is damaged.
+     */
+    public int removeAccounts(int userId, byte[] data) throws RemoteException {
+        IBAccountManagerService s = getService();
+        if (s == null) throw new RemoteException("account service unavailable");
+        java.util.List<top.niunaijun.blackbox.core.system.accounts.AccountsCodec.Record> records;
+        try {
+            records = top.niunaijun.blackbox.core.system.accounts.AccountsCodec.decode(data);
+        } catch (java.io.IOException e) {
+            throw new IllegalArgumentException("damaged accounts blob", e);
+        }
+        int n = 0;
+        for (top.niunaijun.blackbox.core.system.accounts.AccountsCodec.Record r : records) {
+            if (r == null || r.name == null || r.type == null) continue;
+            Account a;
+            try {
+                a = new Account(r.name, r.type);
+            } catch (Throwable bad) {
+                continue;
+            }
+            if (s.removeAccountExplicitly(a, userId)) n++;
+        }
+        return n;
+    }
 }

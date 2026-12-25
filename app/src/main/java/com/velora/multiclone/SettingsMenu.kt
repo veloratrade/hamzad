@@ -9,7 +9,7 @@ import android.widget.Toast
 /**
  * «تنظیمات» (⚙ on the main screen, the bottom bar of the copy detail): the options of 0.2.3's
  * overflow menu, unchanged — «سرویس‌های گوگل در نسخه‌ها», «گزارش خطا», «درباره»; 0.2.7 adds
- * «پشتیبان‌گیری و بازیابی».
+ * «پشتیبان‌گیری و بازیابی»; 0.2.22 adds «کلون‌های حذف‌شده».
  */
 object SettingsMenu {
     fun show(activity: Activity, anchor: View, onChanged: () -> Unit = {}) {
@@ -30,6 +30,7 @@ object SettingsMenu {
                 R.id.menu_backup -> {
                     activity.startActivity(Intent(activity, com.velora.multiclone.backup.BackupActivity::class.java)); true
                 }
+                R.id.menu_trash -> { activity.startActivity(Intent(activity, DeletedClonesActivity::class.java)); true }
                 R.id.menu_report -> { ReportDialog.open(activity); true }
                 R.id.menu_about -> { activity.startActivity(Intent(activity, AboutActivity::class.java)); true }
                 else -> false

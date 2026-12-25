@@ -12,6 +12,15 @@
 #                login none, NO AccountManager account                              (gate)
 #   D  unloaded: phone app uninstalled (copy not loadable) -> copy in slot 1 kept with data;
 #                phone app back -> copy loads, same login token, account still there (gate)
+#   «کلون‌های حذف‌شده» (fix/delete-restore): A/B also check the deleted copy is in the trash;
+#   F  restore : the old slot-0 copy restored while slot 0 has the new clean copy -> lands in the
+#                free slot 2 with its login token, account and password; slot 0 untouched   (gate)
+#   G  killdel1: Hamzad killed right after the trash entry is written (BEFORE the account step)
+#                while deleting slot 2: restart finishes it, account gone, re-clone clean   (gate)
+#   H  killres : Hamzad killed mid-restore (after the data is moved back, before accounts):
+#                restart finishes it into slot 3 with data + account + password             (gate)
+#   I  purge   : «حذف دائمی» of every trash entry: trash folders gone, account only where a
+#                live copy has one                                                          (gate)
 #   E  killdel : slot 0 deleted again, then the LAST copy (slot 1, 20000 extra files so cleanup is
 #                slow) is deleted and Hamzad is killed once the delete is committed and the
 #                cleanup is running: after restart the copy must stay deleted, quarantine/journal
@@ -46,6 +55,22 @@ dw() {
   done
   res "  $LINE"
 }
+# dwkill <step> <killAt> [extra am args...]: runs a step that kills Hamzad at <killAt>; waits for the death
+dwkill() {
+  local step=$1 at=$2; shift 2
+  adb logcat -c >/dev/null 2>&1 || true
+  timeout 30 adb shell am start -f 0x18000000 -n $HOST/.DeleteWipeSmokeActivity --es pkg $PKG --es step $step --es killAt $at "$@" >/dev/null 2>&1
+  local dead=0
+  for i in $(seq 1 40); do
+    sleep 2
+    if timeout 30 adb logcat -d -s HamzadTrash:W 2>/dev/null | grep -q "debug kill at $at"; then
+      if [ -z "$(timeout 20 adb shell pidof $HOST | tr -d '\r')" ]; then dead=1; break; fi
+    fi
+  done
+  res "  killed at $at: $dead ($(timeout 30 adb logcat -d -s HamzadTrash:I 2>/dev/null | grep -oE 'step [a-z:-]+' | tr '\n' ' '))"
+  timeout 30 adb shell am force-stop $PKG >/dev/null 2>&1; sleep 2
+  KILLED=$dead
+}
 PROBE=""
 # probe_wait : waits for the copy's probe line (TARGET_STARTED ... login=... acct=...)
 probe_wait() {
@@ -65,6 +90,7 @@ ondisk() { timeout 60 adb shell "run-as $HOST sh -c 'find blackbox -name \".blac
 echo "======== P prepare"
 dw prepare; probe_wait
 P0=$(kv "$PROBE" login); A0=$(kv "$PROBE" acct)
+TOK0=$(echo "$P0" | sed -n 's/^prefs:\([0-9a-f]*\),.*/\1/p')
 dw launch --ei slot 1; probe_wait
 P1=$(kv "$PROBE" login); A1=$(kv "$PROBE" acct)
 TOK1=$(echo "$P1" | sed -n 's/^prefs:\([0-9a-f]*\),.*/\1/p')
@@ -101,7 +127,8 @@ OK=1
 [ "$(kv "$LINE" view)" = absent ] || { res "  B: deleted copy back as $(kv "$LINE" view)"; OK=0; }
 echo "$(kv "$LINE" live) $(kv "$LINE" disk)" | grep -qE '\[0[],]' && { res "  B: slot 0 listed again"; OK=0; }
 [ "$(kv "$LINE" ce)" = false ] || OK=0
-verdict B-restart-stays-deleted $OK
+[ "$(kv "$LINE" trash)" = "[0]" ] || { res "  B: deleted copy not in «کلون‌های حذف‌شده» (trash=$(kv "$LINE" trash))"; OK=0; }
+verdict B-restart-stays-deleted-and-in-trash $OK
 
 # ---- C
 echo "======== C re-clone into slot 0"
@@ -114,6 +141,82 @@ dw launch --ei slot 0; probe_wait
 CA=$(kv "$PROBE" acct)
 if [ "${CA%%:*}" != 0 ]; then res "  C: OLD ACCOUNTMANAGER ACCOUNT visible in the new copy: acct=$CA acctPw=$(kv "$PROBE" acctPw)"; OK=0; fi
 verdict C-reclone-starts-empty $OK
+
+
+# ---- F
+echo "======== F restore the old slot-0 copy (slot 0 now has the new clean copy)"
+stop_all
+dw trash
+res "  trash before restore: $(kv "$LINE" entries)"
+dw restore --ei slot 0
+OK=1
+[ "$(kv "$LINE" restored)" = 2 ] || { res "  F: restored into $(kv "$LINE" restored), expected free slot 2 (error=$(kv "$LINE" error))"; OK=0; }
+[ "$(kv "$LINE" view)" = active ] || { res "  F: restored copy shown as $(kv "$LINE" view)"; OK=0; }
+[ "$(kv "$LINE" trash)" = "[]" ] || { res "  F: trash still lists $(kv "$LINE" trash)"; OK=0; }
+dw launch --ei slot 2; probe_wait
+T=$(kv "$PROBE" login | sed -n 's/^prefs:\([0-9a-f]*\),.*/\1/p')
+[ -n "$T" ] && [ "$T" = "$TOK0" ] || { res "  F: login token not back ($TOK0 -> $T)"; OK=0; }
+FA=$(kv "$PROBE" acct); [ "${FA%%:*}" = 1 ] || { res "  F: account not back (acct=$FA)"; OK=0; }
+[ "$(kv "$PROBE" acctPw)" = ok ] || { res "  F: password not back (acctPw=$(kv "$PROBE" acctPw))"; OK=0; }
+stop_all
+dw launch --ei slot 0; probe_wait
+[ "$(kv "$PROBE" login)" = "prefs:none,db:none,file:none" ] || { res "  F: the new copy in slot 0 was overwritten"; OK=0; }
+F0=$(kv "$PROBE" acct); [ "${F0%%:*}" = 0 ] || { res "  F: slot 0 got an account (acct=$F0)"; OK=0; }
+verdict F-restore-into-free-slot $OK
+
+# ---- G
+echo "======== G kill Hamzad right after the trash entry (before the account step) while deleting slot 2"
+stop_all
+dw state --ei slot 2; NB=$(kv "$LINE" acctNames)
+dwkill delete delete:entry --ei slot 2
+OK=1
+[ "$KILLED" = 1 ] || { res "  G: kill point not reached"; OK=0; }
+dw state --ei slot 2
+[ "$(kv "$LINE" view)" = absent ] || { res "  G: copy shown as $(kv "$LINE" view) after restart"; OK=0; }
+echo "$(kv "$LINE" trash)" | grep -qE '(\[|,)2(\]|,)' || { res "  G: not in the trash: $(kv "$LINE" trash)"; OK=0; }
+[ "$(kv "$LINE" hidden)" = 0 ] || { res "  G: delete still pending after restart"; OK=0; }
+for k in ce session prefs db; do [ "$(kv "$LINE" $k)" = false ] || { res "  G: $k still there"; OK=0; }; done
+NA=$(kv "$LINE" acctNames); res "  G: account names in accounts.conf before=$NB after=$NA"
+[ "$NA" -lt "$NB" ] 2>/dev/null || { res "  G: account of slot 2 not removed"; OK=0; }
+dw reclone
+[ "$(kv "$LINE" created)" = "[2]" ] || { res "  G: re-clone did not reuse slot 2 ($(kv "$LINE" created))"; OK=0; }
+dw launch --ei slot 2; probe_wait
+[ "$(kv "$PROBE" login)" = "prefs:none,db:none,file:none" ] || { res "  G: old login in the re-cloned copy"; OK=0; }
+GA=$(kv "$PROBE" acct); [ "${GA%%:*}" = 0 ] || { res "  G: OLD ACCOUNT in the re-cloned copy: acct=$GA"; OK=0; }
+verdict G-kill-before-account-step $OK
+
+# ---- H
+echo "======== H kill Hamzad mid-restore (data moved back, accounts not yet)"
+stop_all
+dwkill restore restore:moved --ei slot 2
+OK=1
+[ "$KILLED" = 1 ] || { res "  H: kill point not reached"; OK=0; }
+dw state --ei slot 3
+[ "$(kv "$LINE" view)" = active ] || { res "  H: slot 3 shown as $(kv "$LINE" view) after restart"; OK=0; }
+echo "$(kv "$LINE" trash)" | grep -qE '(\[|,)2(\]|,)' && { res "  H: entry still in the trash: $(kv "$LINE" trash)"; OK=0; }
+dw launch --ei slot 3; probe_wait
+T=$(kv "$PROBE" login | sed -n 's/^prefs:\([0-9a-f]*\),.*/\1/p')
+[ -n "$T" ] && [ "$T" = "$TOK0" ] || { res "  H: login token not back ($TOK0 -> $T)"; OK=0; }
+HA=$(kv "$PROBE" acct); [ "${HA%%:*}" = 1 ] || { res "  H: account not back (acct=$HA)"; OK=0; }
+[ "$(kv "$PROBE" acctPw)" = ok ] || { res "  H: password not back (acctPw=$(kv "$PROBE" acctPw))"; OK=0; }
+stop_all
+dw launch --ei slot 2; probe_wait
+[ "$(kv "$PROBE" login)" = "prefs:none,db:none,file:none" ] || { res "  H: the clean copy in slot 2 was overwritten"; OK=0; }
+verdict H-kill-mid-restore $OK
+
+# ---- I
+echo "======== I permanent delete"
+stop_all
+dw delete --ei slot 3
+dw delete --ei slot 2
+dw trash; res "  trash: $(kv "$LINE" entries)"
+dw purgeall --ei slot 3
+OK=1
+[ "$(kv "$LINE" trash)" = "[]" ] || { res "  I: trash still lists $(kv "$LINE" trash)"; OK=0; }
+[ "$(kv "$LINE" trashDirs)" = 0 ] || { res "  I: $(kv "$LINE" trashDirs) trash folders of the app left on disk"; OK=0; }
+[ "$(kv "$LINE" acctNames)" = 1 ] || { res "  I: account names in accounts.conf: $(kv "$LINE" acctNames) (expected 1: slot 1 only)"; OK=0; }
+echo "$(kv "$LINE" live)" | grep -qE '^\[0, ?1\]$|^\[0,1\]$' || res "  I: live slots now $(kv "$LINE" live)"
+verdict I-permanent-delete $OK
 
 # ---- D
 echo "======== D unloaded copy keeps its data (phone app removed, then back)"
@@ -129,7 +232,18 @@ adb install -r apks/probe.apk 2>&1 | tail -1
 sleep 3; stop_all
 dw state --ei slot 1
 [ "$(kv "$LINE" view)" = active ] || { res "  D: not active after the app is back: $(kv "$LINE" view)"; OK=0; }
-dw launch --ei slot 1; probe_wait
+dw launch --ei slot 1
+D1=$(kv "$LINE" ok); res "  D: first launch after the phone app came back: ok=$D1"
+probe_wait
+if [ "$D1" != true ] || [ -z "$PROBE" ]; then
+  timeout 90 adb logcat -d -v threadtime > $OUT/caseD-logcat.txt 2>/dev/null || true
+  res "  D: log of the failed first launch (caseD-logcat.txt):"
+  grep -E "MultiCloneEngine|HamzadTrash|CrashLog|launchApk|launch returned|BActivityManager|BPackageManager|PackageManagerService|mcsmoke|AndroidRuntime|FATAL|ActivityTaskManager: START|BlackBox" $OUT/caseD-logcat.txt | grep -v "MCSMOKE" | tail -40 | sed 's/^/    /' | tee -a $OUT/result.txt
+  stop_all
+  dw launch --ei slot 1
+  res "  D: second launch: ok=$(kv "$LINE" ok)"
+  probe_wait
+fi
 T2=$(kv "$PROBE" login | sed -n 's/^prefs:\([0-9a-f]*\),.*/\1/p')
 [ -n "$T2" ] && [ "$T2" = "$TOK1" ] || { res "  D: login token changed/lost ($TOK1 -> $T2)"; OK=0; }
 DA=$(kv "$PROBE" acct); [ "${DA%%:*}" = 1 ] || { res "  D: account lost (acct=$DA)"; OK=0; }

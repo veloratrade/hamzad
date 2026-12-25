@@ -5,7 +5,7 @@ name: Delete data wipe smoke
 # branches below; separate from build.yml so the release pipeline is untouched.
 on:
   push:
-    branches: ['test/delete-data-wipe', 'test/delete-data-wipe-fix']
+    branches: ['test/delete-data-wipe', 'test/delete-data-wipe-fix', 'fix/delete-restore']
   workflow_dispatch:
 
 permissions:
@@ -63,6 +63,10 @@ jobs:
         run: |
           if [ -f Bcore/src/test/java/top/niunaijun/blackbox/core/system/pm/PersistedClonesDirTest.java ]; then
             ./gradlew --no-daemon :Bcore:testDebugUnitTest --tests '*PersistedClonesDirTest*'
+          fi
+          # «کلون‌های حذف‌شده» (fix/delete-restore): trash / restore / accounts / recovery
+          if [ -f clonecore/src/test/kotlin/com/velora/multiclone/core/trash/CloneTrashTest.kt ]; then
+            ./gradlew --no-daemon :clonecore:test
           fi
       - uses: actions/upload-artifact@v4
         with:

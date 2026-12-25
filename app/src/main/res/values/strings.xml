@@ -34,7 +34,7 @@
     <string name="renamed">نام نسخه «%1$s» شد.</string>
     <string name="rename_failed">نام ذخیره نشد: %1$s</string>
     <string name="delete_title">حذف «%1$s»؟</string>
-    <string name="delete_message">همه‌ی داده‌ها و حساب این نسخه پاک می‌شود و قابل برگشت نیست. برنامه‌ی اصلی و نسخه‌های دیگر دست نمی‌خورند.</string>
+    <string name="delete_message">نسخه از فهرست برداشته می‌شود و یک نسخه‌ی تازه در جای آن خالی شروع می‌شود. داده‌ها و حساب‌هایش ۳۰ روز در «کلون‌های حذف‌شده» (تنظیمات) می‌ماند و با «بازیابی» برمی‌گردد؛ بعد برای همیشه پاک می‌شود. برنامه‌ی اصلی و نسخه‌های دیگر دست نمی‌خورند.</string>
     <string name="deleted">«%1$s» حذف شد.</string>
     <string name="delete_failed">حذف انجام نشد: %1$s</string>
     <string name="shortcut_requested">درخواست میانبر فرستاده شد؛ اگر صفحه‌ی تأیید آمد، «افزودن» را بزنید.</string>

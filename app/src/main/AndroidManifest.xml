@@ -55,6 +55,14 @@
         <activity android:name=".SecurityActivity" android:exported="false" android:theme="@style/Theme.Hamzad.Gold" />
         <activity android:name=".NotificationsActivity" android:exported="false" android:theme="@style/Theme.Hamzad.Gold" />
 
+        <!-- 0.2.22 «کلون‌های حذف‌شده»: deleted copies (30 days), «بازیابی» / «حذف دائمی». -->
+        <activity
+            android:name=".DeletedClonesActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Hamzad.Bar"
+            android:label="@string/trash_title"
+            android:parentActivityName=".MainActivity" />
+
         <activity
             android:name=".AboutActivity"
             android:exported="false"

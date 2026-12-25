@@ -11,6 +11,10 @@
         android:title="@string/backup_menu"
         app:showAsAction="never" />
     <item
+        android:id="@+id/menu_trash"
+        android:title="@string/trash_menu"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/menu_report"
         android:title="@string/report"
         app:showAsAction="never" />

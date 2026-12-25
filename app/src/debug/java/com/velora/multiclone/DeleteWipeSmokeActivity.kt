@@ -21,6 +21,13 @@ import top.niunaijun.blackbox.core.system.pm.PersistedClones
  *   --es step reclone            : Engine.addClones(pkg, 1) (the same call as «افزودن»)
  *   --es step bloat --ei slot N --ei files K : K small files in the copy's files dir (slow cleanup)
  *   --es step mark --ei slot N   : writes the probe markers (login-add, acct-add) into that copy
+ * «کلون‌های حذف‌شده» (0.2.22 fix/delete-restore):
+ *   --es killAt <step>           : with delete/restore/purge: Hamzad kills itself right after that
+ *                                  CloneTrash step (delete:entry, delete:moved, restore:moved ...)
+ *   --es step trash              : trash entries of <pkg> (id:slot:state:accounts)
+ *   --es step restore --ei slot N: «بازیابی» of the newest trash entry of <pkg> deleted from slot N
+ *   --es step purge --ei slot N  : «حذف دائمی» of the newest trash entry of <pkg> from slot N
+ *   --es step purgeall           : «حذف دائمی» of every trash entry of <pkg>
  */
 class DeleteWipeSmokeActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -29,6 +36,7 @@ class DeleteWipeSmokeActivity : Activity() {
         val step = intent.getStringExtra("step") ?: "state"
         val slot = intent.getIntExtra("slot", 0)
         val app = applicationContext
+        TrashService.killAt = intent.getStringExtra("killAt")
         Engine.run({
             when (step) {
                 "prepare" -> {
@@ -55,6 +63,23 @@ class DeleteWipeSmokeActivity : Activity() {
                     val r = runCatching { Engine.delete(app, Clone(pkg, slot, Engine.appLabel(app, pkg))) }
                     "slot=$slot deleted=${r.isSuccess} error=${r.exceptionOrNull()?.let { "${it.javaClass.simpleName}:${it.message}".replace(' ', '_').take(300) }} " + state(pkg, slot)
                 }
+                "trash" -> "entries=" + trashOf(pkg).joinToString(",", "[", "]") { "${it.id}:${it.slot}:${it.state}:${it.accounts}" }
+                "restore" -> {
+                    val e = trashOf(pkg).firstOrNull { it.slot == slot } ?: error("no trash entry of $pkg@$slot")
+                    val r = runCatching { TrashService.restore(app, e.id) }
+                    "from=$slot restored=${r.getOrNull()} error=${r.exceptionOrNull()?.let { "${it.javaClass.simpleName}:${it.message}".replace(' ', '_').take(300) }} " +
+                        (r.getOrNull()?.let { state(pkg, it) } ?: state(pkg, slot))
+                }
+                "purge" -> {
+                    val e = trashOf(pkg).firstOrNull { it.slot == slot } ?: error("no trash entry of $pkg@$slot")
+                    TrashService.purge(app, e.id)
+                    "purged=${e.id} " + state(pkg, slot)
+                }
+                "purgeall" -> {
+                    val all = trashOf(pkg)
+                    for (e in all) TrashService.purge(app, e.id)
+                    "purged=${all.size} " + state(pkg, slot)
+                }
                 "reclone" -> {
                     val r = Engine.addClones(app, pkg, 1)
                     "created=${r.created} failed=${r.failed}"
@@ -67,6 +92,12 @@ class DeleteWipeSmokeActivity : Activity() {
             finish()
         }
     }
+
+    private fun trashOf(pkg: String) = TrashService.list().filter { it.packageName == pkg }
+
+    /** Trash folders of <pkg> on disk (internal + external, finished ".done-" ones included). */
+    private fun trashDirs(pkg: String): Int = listOfNotNull(BEnvironment.getVirtualRoot(), BEnvironment.getExternalVirtualRoot())
+        .sumOf { r -> java.io.File(r, "trash").listFiles()?.count { it.name.endsWith("-$pkg") } ?: 0 }
 
     private fun mark(pkg: String, slot: Int) {
         val dir = BEnvironment.getDataFilesDir(pkg, slot)
@@ -108,7 +139,8 @@ class DeleteWipeSmokeActivity : Activity() {
             " db=${File(ce, "databases/mail.db").exists()} quarantine=${quarantine.size} qFiles=$qFiles qConf=$qConf" +
             " journals=$journals appDir=${BEnvironment.getAppDir(pkg).exists()} acctNames=${accountNameCount()}" +
             " live=${live.getOrNull()?.filter { it.packageName == pkg }?.map { it.slot }?.sorted() ?: "ERR"}" +
-            " disk=${disk.filter { it.packageName == pkg }.map { it.slot }.sorted()} persisted=$persisted view=$view"
+            " disk=${disk.filter { it.packageName == pkg }.map { it.slot }.sorted()} persisted=$persisted view=$view" +
+            " trash=${trashOf(pkg).map { it.slot }.sorted()} trashAll=${TrashService.list().size} trashDirs=${trashDirs(pkg)} hidden=${TrashService.hiddenKeys().size}"
     }
 
     /** Occurrences of the probe's account name in accounts.conf (a Parcel: strings are UTF-16). */

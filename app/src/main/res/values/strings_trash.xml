@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 0.2.22 «کلون‌های حذف‌شده» (owner 2026-12-25): deleted copies kept 30 days, restorable -->
+    <string name="trash_menu">کلون‌های حذف‌شده</string>
+    <string name="trash_title">کلون‌های حذف‌شده</string>
+    <string name="trash_note">کلونی که حذف می‌کنید با داده‌ها و حساب‌هایش ۳۰ روز این‌جا می‌ماند. «بازیابی» آن را برمی‌گرداند؛ اگر جای قبلی‌اش را نسخه‌ی دیگری گرفته باشد، در جای خالی بعدی برمی‌گردد و هیچ نسخه‌ای جایگزین نمی‌شود. بعد از ۳۰ روز برای همیشه پاک می‌شود.</string>
+    <string name="trash_empty">کلون حذف‌شده‌ای نیست.</string>
+    <string name="trash_deleted_at">حذف: %1$s</string>
+    <string name="trash_days_left">پاک شدن خودکار تا %1$s روز دیگر</string>
+    <string name="trash_today">امروز برای همیشه پاک می‌شود</string>
+    <string name="trash_accounts">با حساب</string>
+    <string name="trash_restore">بازیابی</string>
+    <string name="trash_purge">حذف دائمی</string>
+    <string name="trash_restore_done">«%1$s» برگشت.</string>
+    <string name="trash_restore_other_slot">«%1$s» برگشت؛ چون جای قبلی‌اش پر بود، به‌عنوان نسخه‌ی %2$s برگشت.</string>
+    <string name="trash_restore_failed">بازیابی انجام نشد: %1$s</string>
+    <string name="trash_app_missing">برنامه‌ی اصلی «%1$s» روی گوشی نیست. اول آن را نصب کنید، بعد بازیابی کنید.</string>
+    <string name="trash_no_slot">جای خالی برای این برنامه نیست. یکی از نسخه‌هایش را حذف کنید و دوباره امتحان کنید.</string>
+    <string name="trash_purge_title">حذف دائمی «%1$s»؟</string>
+    <string name="trash_purge_message">داده‌ها و حساب‌های این کلون برای همیشه پاک می‌شود و دیگر برنمی‌گردد.</string>
+    <string name="trash_purge_done">«%1$s» برای همیشه پاک شد.</string>
+    <string name="trash_purge_failed">حذف دائمی انجام نشد: %1$s</string>
+    <string name="trash_busy">صبر کنید تا کار قبلی تمام شود.</string>
+</resources>
