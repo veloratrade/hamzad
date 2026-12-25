@@ -22,6 +22,8 @@ static std::string g_product = "oriole";
 static std::string g_fingerprint = "google/oriole/oriole:12/SP1A.210812.015/7679548:user/release-keys";
 static std::string g_serial = "1A2B3C4D5E6F";
 
+void install_property_get_hook();
+
 static int copy_spoofed_value(const std::string &source, char *value) {
     strcpy(value, source.c_str());
     return static_cast<int>(source.size());
@@ -35,6 +37,7 @@ void setDeviceSpoofValues(
         const char *product,
         const char *fingerprint,
         const char *serial) {
+    {
     std::lock_guard<std::mutex> lock(g_spoof_mutex);
     if (manufacturer != nullptr) g_manufacturer = manufacturer;
     if (brand != nullptr) g_brand = brand;
@@ -44,6 +47,13 @@ void setDeviceSpoofValues(
     if (fingerprint != nullptr) g_fingerprint = fingerprint;
     if (serial != nullptr) g_serial = serial;
     LOGD("[spoof] Updated profile: %s %s", g_manufacturer.c_str(), g_model.c_str());
+    }
+    // outside the lock: installing may read properties itself (logging), which would re-enter
+    static bool hook_installed = false;
+    if (!hook_installed) {
+        hook_installed = true;
+        install_property_get_hook();
+    }
 }
 
 
@@ -94,8 +104,7 @@ void install_property_get_hook() {
 }
 
 
-__attribute__((constructor)) void init_virtual_spoof()
-{
-    install_property_get_hook();
-    LOGD("VirtualSpoof: __system_property_get hook loaded");
-}
+// harden (anti-detection): no hook at library load. The old constructor patched libc's
+// __system_property_get in every copy with a fixed "Pixel 6 / Android 12" profile, so native
+// code saw a different phone than Build.* (real values) and found an inline patch in libc.
+// The hook is installed only when a device profile is explicitly applied (setDeviceSpoof).

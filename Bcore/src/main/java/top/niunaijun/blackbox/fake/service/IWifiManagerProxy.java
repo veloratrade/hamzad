@@ -54,11 +54,10 @@ public class IWifiManagerProxy extends BinderInvocationStub {
         
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            WifiInfo wifiInfo = (WifiInfo) method.invoke(who, args);
-            BRWifiInfo.get(wifiInfo)._set_mBSSID("ac:62:5a:82:65:c4");
-            BRWifiInfo.get(wifiInfo)._set_mMacAddress("ac:62:5a:82:65:c4");
-            BRWifiInfo.get(wifiInfo)._set_mWifiSsid(BRWifiSsid.get().createFromAsciiEncoded("BlackBox_Wifi"));
-            return wifiInfo;
+            // harden: the phone's own answer (the system already redacts SSID/BSSID/MAC for
+            // callers without location permission). A fixed "BlackBox_Wifi" network with the
+            // same BSSID on every phone was a well-known clone signature.
+            return method.invoke(who, args);
         }
 
         public static String intIP2StringIP(int ip) {

@@ -219,6 +219,9 @@ public class BActivityManagerService extends IBActivityManagerService.Stub imple
             ActivityManager.RunningAppProcessInfo runningAppProcessInfo = runningProcessMap.get(processRecord.pid);
             if (runningAppProcessInfo != null) {
                 runningAppProcessInfo.processName = processRecord.processName;
+                // harden: a normal install lists itself, not the host package
+                runningAppProcessInfo.pkgList = top.niunaijun.blackbox.utils.GuestDisguise.runningPkgList(
+                        runningAppProcessInfo.pkgList, BlackBoxCore.getHostPkg(), callerPackage);
                 appProcessInfo.mAppProcessInfoList.add(runningAppProcessInfo);
             }
         }

@@ -57,7 +57,7 @@ public class IDevicePolicyManagerProxy extends BinderInvocationStub {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            return "BlackBox";
+            return top.niunaijun.blackbox.utils.GuestDisguise.deviceOwnerName(); // harden: no owner on an unmanaged phone
         }
     }
 
@@ -66,7 +66,7 @@ public class IDevicePolicyManagerProxy extends BinderInvocationStub {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            return "BlackBox";
+            return top.niunaijun.blackbox.utils.GuestDisguise.deviceOwnerName(); // harden: no owner on an unmanaged phone
         }
     }
 

@@ -139,8 +139,10 @@ public class WebViewProxy extends ClassInvocationStub {
 
                     
                     String userAgent = settings.getUserAgentString();
-                    if (userAgent != null && !userAgent.contains("BlackBox")) {
-                        settings.setUserAgentString(userAgent + " BlackBox");
+                    // harden: the user agent stays the phone's own (no engine token)
+                    String cleanUa = top.niunaijun.blackbox.utils.GuestDisguise.cleanUserAgent(userAgent);
+                    if (userAgent != null && !userAgent.equals(cleanUa)) {
+                        settings.setUserAgentString(cleanUa);
                     }
 
                     
