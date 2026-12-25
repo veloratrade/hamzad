@@ -87,9 +87,19 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
         IntentFilter filter = new IntentFilter();
         filter.addAction("android.intent.action.PACKAGE_ADDED");
         filter.addAction("android.intent.action.PACKAGE_REMOVED");
+        // 0.2.22: an update / downgrade of a phone app over itself (install -r) also ends with
+        // PACKAGE_REPLACED; rescanning is idempotent.
+        filter.addAction("android.intent.action.PACKAGE_REPLACED");
         filter.addDataScheme("package");
-        BlackBoxCore.getContext()
-                .registerReceiver(mPackageChangedHandler, filter);
+        // Only protected system broadcasts here, so Android 14+ (API 34..37) would also take it
+        // without a flag; pass the flag explicitly like BroadcastManager does (API 33+ knows it).
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            BlackBoxCore.getContext()
+                    .registerReceiver(mPackageChangedHandler, filter, Context.RECEIVER_EXPORTED);
+        } else {
+            BlackBoxCore.getContext()
+                    .registerReceiver(mPackageChangedHandler, filter);
+        }
     }
 
     private final BroadcastReceiver mPackageChangedHandler = new BroadcastReceiver() {
@@ -97,15 +107,25 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
         public void onReceive(Context context, Intent intent) {
             String action = intent.getAction();
             if (!TextUtils.isEmpty(action)) {
-                if ("android.intent.action.PACKAGE_ADDED".equals(action) || "android.intent.action.PACKAGE_REMOVED".equals(action)) {
+                if ("android.intent.action.PACKAGE_ADDED".equals(action)
+                        || "android.intent.action.PACKAGE_REMOVED".equals(action)
+                        || "android.intent.action.PACKAGE_REPLACED".equals(action)) {
                     synchronized (mInstallLock) {
                         // 0.2.22: recovery failure must never abort the scan (that hid every clone).
                         try { recoverUninstallTransactions(); } catch (RuntimeException e) {
                             Slog.w(TAG, "uninstall recovery deferred on package change: " + e);
                         }
                         recoverInterruptedPackageInstalls();
+                        Map<String, BPackage> before = mSettings.snapshotLoadedPackages();
                         mSettings.scanPackage();
+                        // 0.2.22 (case D): the rescan replaced the packages; the component
+                        // resolver kept the old ones (old code path, old user state) until the
+                        // engine restarted.
+                        Set<String> changed = refreshChangedComponentsLocked(before);
                         recoverPendingEnabledStateTransaction();
+                        Uri data = intent.getData();
+                        Slog.i(TAG, action + " " + (data == null ? "" : data.getSchemeSpecificPart())
+                                + ": reloaded " + changed.size() + " packages");
                     }
                 }
             }
@@ -2207,6 +2227,83 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
             return absoluteFile.isFile() && CanonicalPaths.isCanonical(absoluteFile);
         } catch (Throwable invalidPath) {
             return false;
+        }
+    }
+
+    /**
+     * Re-registers in the component resolver every package whose BPackage a rescan replaced.
+     * Caller holds mInstallLock.
+     */
+    private Set<String> refreshChangedComponentsLocked(Map<String, BPackage> before) {
+        Set<String> changed = new HashSet<>();
+        synchronized (mPackages) {
+            for (Map.Entry<String, BPackageSettings> e : mPackages.entrySet()) {
+                BPackageSettings ps = e.getValue();
+                BPackage now = ps == null ? null : ps.pkg;
+                BPackage old = before.get(e.getKey());
+                if (now == null || now == old) continue;
+                try {
+                    if (old != null) mComponentResolver.removeAllComponents(old);
+                    mComponentResolver.addAllComponents(now);
+                    changed.add(e.getKey());
+                } catch (RuntimeException error) {
+                    Slog.w(TAG, "could not refresh components of " + e.getKey(), error);
+                }
+            }
+        }
+        return changed;
+    }
+
+    /**
+     * 0.2.22 (case D): synchronous reload of one package, asked by a launch that found no launch
+     * activity. Right after the phone app is (re)installed, upgraded or downgraded the copy can be
+     * asked to start before PACKAGE_ADDED reached the engine, or the engine has the copy without
+     * its components. Reloads the package (settings, code path, components; the user state stays)
+     * when the phone app's code path differs from the loaded one, when the package is on disk but
+     * not loaded, or when the loaded package does not point at its settings. Returns true when
+     * something was reloaded.
+     */
+    @Override
+    public boolean refreshPackage(String packageName) {
+        if (TextUtils.isEmpty(packageName) || packageName.equals(BlackBoxCore.getHostPkg())
+                || isPackageBlockedByUninstallTransaction(packageName)) {
+            return false;
+        }
+        String phoneSource = null;
+        try {
+            ApplicationInfo ai = BlackBoxCore.getPackageManager().getApplicationInfo(packageName, 0);
+            phoneSource = ai == null ? null : ai.sourceDir;
+        } catch (Throwable notOnPhone) {
+            phoneSource = null;
+        }
+        synchronized (mInstallLock) {
+            BPackageSettings ps;
+            synchronized (mPackages) {
+                ps = mPackages.get(packageName);
+            }
+            boolean loaded = ps != null && ps.pkg != null;
+            boolean system = !loaded || (ps.installOption != null
+                    && ps.installOption.isFlag(InstallOption.FLAG_SYSTEM));
+            PackageReloadDecision.Reason reason = PackageReloadDecision.decide(
+                    loaded,
+                    BEnvironment.getPackageConf(packageName).isFile(),
+                    system,
+                    loaded ? ps.pkg.baseCodePath : null,
+                    phoneSource,
+                    loaded && ps.pkg.mExtras == ps);
+            if (reason == PackageReloadDecision.Reason.NONE) {
+                return false;
+            }
+            Slog.w(TAG, "refreshPackage " + packageName + ": " + reason);
+            Map<String, BPackage> before = mSettings.snapshotLoadedPackages();
+            if (reason == PackageReloadDecision.Reason.DETACHED) {
+                synchronized (mPackages) {
+                    Settings.adoptReinstalledPackage(ps, ps.pkg);
+                }
+                return true;
+            }
+            mSettings.scanPackage(packageName);
+            return refreshChangedComponentsLocked(before).contains(packageName);
         }
     }
 

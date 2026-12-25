@@ -54,4 +54,5 @@ interface IBPackageManagerService {
     InstallResult installPackageForRestore(String file, in InstallOption option, int userId, String restoreInstallId);
     String getPackageRestoreInstallId(String packageName, int userId);
     void recoverUninstallTransactions(String packageName);
+    boolean refreshPackage(String packageName);
 }

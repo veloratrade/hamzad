@@ -31,7 +31,20 @@ object CloneActions {
         // 0.2.21 (phone report 2026-12-24): «اجرای نسخه‌ها» is started now, while Hamzad is in
         // front; started only after a slow launch, Android refused it (background start).
         EngineKeepService.start(activity.applicationContext)
+        // 0.2.22 (case D): a copy whose phone app was just reinstalled/updated can take a few
+        // seconds while the engine reloads it; keep the «در حال باز کردن» toast up meanwhile
+        // instead of an error.
+        val done = java.util.concurrent.atomic.AtomicBoolean(false)
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        val again = Runnable {
+            if (!done.get() && !activity.isFinishing && !activity.isDestroyed) {
+                Toast.makeText(activity, activity.getString(R.string.launching, clone.displayName), Toast.LENGTH_LONG).show()
+            }
+        }
+        main.postDelayed(again, 1800)
         Engine.run({ Engine.launch(activity.applicationContext, clone, source = "card") }) { result ->
+            done.set(true)
+            main.removeCallbacks(again)
             if (activity.isFinishing || activity.isDestroyed) return@run
             val error = result.exceptionOrNull()
             if (error == null && result.getOrNull() == true) Shortcuts.onLaunched(activity, clone)

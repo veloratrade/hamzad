@@ -11,7 +11,10 @@
 #   C  reclone : clone the app again -> slot 0; the new copy starts empty: runs=1,
 #                login none, NO AccountManager account                              (gate)
 #   D  unloaded: phone app uninstalled (copy not loadable) -> copy in slot 1 kept with data;
-#                phone app back -> copy loads, same login token, account still there (gate)
+#                phone app back -> copy loads on the FIRST launch, same login token, account (gate)
+#   D2 upgrade : phone app updated to versionCode 2 while Hamzad runs -> first launch works     (gate)
+#   D3 downgrade: back to versionCode 1 (install -r -d), cold engine -> first launch works       (gate)
+#   D4 hot reinstall: uninstall + install while Hamzad runs -> first launch works               (gate)
 #   «کلون‌های حذف‌شده» (fix/delete-restore): A/B also check the deleted copy is in the trash;
 #   F  restore : the old slot-0 copy restored while slot 0 has the new clean copy -> lands in the
 #                free slot 2 with its login token, account and password; slot 0 untouched   (gate)
@@ -70,6 +73,12 @@ dwkill() {
   res "  killed at $at: $dead ($(timeout 30 adb logcat -d -s HamzadTrash:I 2>/dev/null | grep -oE 'step [a-z:-]+' | tr '\n' ' '))"
   timeout 30 adb shell am force-stop $PKG >/dev/null 2>&1; sleep 2
   KILLED=$dead
+}
+# caselog <case> : saves the logcat of a failed first launch
+caselog() {
+  timeout 90 adb logcat -d -v threadtime > $OUT/case$1-logcat.txt 2>/dev/null || true
+  res "  $1: log of the failed first launch (case$1-logcat.txt):"
+  grep -E "MultiCloneEngine|HamzadTrash|CrashLog|launchApk|launch returned|launch activity|refreshPackage|reloaded|BActivityManager|BPackageManager|PackageManagerService|mcsmoke|AndroidRuntime|FATAL|ActivityTaskManager: START|BlackBox" $OUT/case$1-logcat.txt | grep -v "MCSMOKE" | tail -40 | sed 's/^/    /' | tee -a $OUT/result.txt
 }
 PROBE=""
 # probe_wait : waits for the copy's probe line (TARGET_STARTED ... login=... acct=...)
@@ -235,19 +244,53 @@ dw state --ei slot 1
 dw launch --ei slot 1
 D1=$(kv "$LINE" ok); res "  D: first launch after the phone app came back: ok=$D1"
 probe_wait
-if [ "$D1" != true ] || [ -z "$PROBE" ]; then
-  timeout 90 adb logcat -d -v threadtime > $OUT/caseD-logcat.txt 2>/dev/null || true
-  res "  D: log of the failed first launch (caseD-logcat.txt):"
-  grep -E "MultiCloneEngine|HamzadTrash|CrashLog|launchApk|launch returned|BActivityManager|BPackageManager|PackageManagerService|mcsmoke|AndroidRuntime|FATAL|ActivityTaskManager: START|BlackBox" $OUT/caseD-logcat.txt | grep -v "MCSMOKE" | tail -40 | sed 's/^/    /' | tee -a $OUT/result.txt
-  stop_all
-  dw launch --ei slot 1
-  res "  D: second launch: ok=$(kv "$LINE" ok)"
-  probe_wait
-fi
+# fix/reinstall-launch: the FIRST launch must work (it used to fail: "No launch activity found")
+[ "$D1" = true ] && [ -n "$PROBE" ] || { res "  D: FIRST launch after reinstall failed"; OK=0; caselog D; }
 T2=$(kv "$PROBE" login | sed -n 's/^prefs:\([0-9a-f]*\),.*/\1/p')
 [ -n "$T2" ] && [ "$T2" = "$TOK1" ] || { res "  D: login token changed/lost ($TOK1 -> $T2)"; OK=0; }
 DA=$(kv "$PROBE" acct); [ "${DA%%:*}" = 1 ] || { res "  D: account lost (acct=$DA)"; OK=0; }
-verdict D-unloaded-keeps-data $OK
+verdict D-unloaded-keeps-data-first-launch $OK
+
+# ---- D2 / D3 / D4: phone app upgraded / downgraded / reinstalled under its copy
+# d_launch_first <case> : launches slot 1 once; the first launch must start the copy with its data
+d_launch_first() {
+  dw launch --ei slot 1
+  local ok1=$(kv "$LINE" ok); res "  $1: first launch: ok=$ok1"
+  probe_wait
+  [ "$ok1" = true ] && [ -n "$PROBE" ] || { res "  $1: FIRST launch failed"; OK=0; caselog $1; }
+  local t=$(kv "$PROBE" login | sed -n 's/^prefs:\([0-9a-f]*\),.*/\1/p')
+  [ -n "$t" ] && [ "$t" = "$TOK1" ] || { res "  $1: login token changed/lost ($TOK1 -> $t)"; OK=0; }
+  local a=$(kv "$PROBE" acct); [ "${a%%:*}" = 1 ] || { res "  $1: account lost (acct=$a)"; OK=0; }
+}
+echo "======== D2 phone app UPGRADED (versionCode 1 -> 2) while Hamzad runs; launch right away"
+OK=1
+if [ ! -f apks/probe-v2.apk ]; then res "  D2: apks/probe-v2.apk missing"; OK=0; else
+  stop_all
+  dw state --ei slot 1
+  adb install -r apks/probe-v2.apk 2>&1 | tail -1
+  res "  D2: phone app versionCode now $(timeout 30 adb shell dumpsys package $PKG | grep -m1 -oE 'versionCode=[0-9]+')"
+  d_launch_first D2
+fi
+verdict D2-upgrade-first-launch $OK
+
+echo "======== D3 phone app DOWNGRADED (2 -> 1), Hamzad restarted (cold engine); launch right away"
+OK=1
+stop_all
+adb install -r -d apks/probe.apk 2>&1 | tail -1
+res "  D3: phone app versionCode now $(timeout 30 adb shell dumpsys package $PKG | grep -m1 -oE 'versionCode=[0-9]+')"
+sleep 2; stop_all
+d_launch_first D3
+verdict D3-downgrade-first-launch $OK
+
+echo "======== D4 phone app uninstalled and installed again while Hamzad runs; launch right away"
+OK=1
+stop_all
+dw state --ei slot 1
+adb uninstall $PKG 2>&1 | tail -1
+sleep 2
+adb install -r apks/probe.apk 2>&1 | tail -1
+d_launch_first D4
+verdict D4-hot-reinstall-first-launch $OK
 
 # ---- E
 echo "======== E kill Hamzad after the delete commit, during cleanup (last copy)"

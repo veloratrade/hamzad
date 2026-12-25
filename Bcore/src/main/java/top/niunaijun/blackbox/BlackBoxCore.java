@@ -1122,7 +1122,12 @@ public class BlackBoxCore extends ClientConfiguration {
             }
         }
 
+        mLastLaunchWaitedForPackage = false;
         Intent launchIntentForPackage = getBPackageManager().getLaunchIntentForPackage(packageName, userId);
+        if (launchIntentForPackage == null) {
+            launchIntentForPackage = awaitLaunchIntent(packageName, userId);
+            mLastLaunchWaitedForPackage = launchIntentForPackage == null;
+        }
         if (launchIntentForPackage == null) {
             Slog.w(TAG, "No launch activity found for package " + packageName + " in user " + userId);
             return false;
@@ -1138,6 +1143,47 @@ public class BlackBoxCore extends ClientConfiguration {
         }
         return launchResult >= 0;
     }
+    /**
+     * 0.2.22 (delete-wipe smoke case D): right after the phone app of a copy is reinstalled,
+     * upgraded or downgraded the engine may not have reloaded the package yet. Reload it
+     * synchronously and ask again with a bounded backoff (LaunchRetryPolicy, about 4 s) before the
+     * launch fails. Runs on the caller's background thread (Engine.run); the «launching» toast
+     * stays the progress UI.
+     */
+    private volatile boolean mLastLaunchWaitedForPackage;
+
+    /** True when the last launchApk failed after the full package-reload wait (no launch activity). */
+    public boolean lastLaunchWaitedForPackage() {
+        return mLastLaunchWaitedForPackage;
+    }
+
+    private Intent awaitLaunchIntent(String packageName, int userId) {
+        long started = android.os.SystemClock.uptimeMillis();
+        for (int i = 0; i < top.niunaijun.blackbox.core.LaunchRetryPolicy.attempts(); i++) {
+            long pause = top.niunaijun.blackbox.core.LaunchRetryPolicy.delayBefore(i);
+            if (pause > 0) {
+                try {
+                    Thread.sleep(pause);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return null;
+                }
+            }
+            if (top.niunaijun.blackbox.core.LaunchRetryPolicy.reloadBefore(i)) {
+                boolean reloaded = getBPackageManager().refreshPackage(packageName);
+                Slog.w(TAG, "No launch activity yet for " + packageName + " in user " + userId
+                        + "; package reload " + (reloaded ? "done" : "not needed") + ", retrying");
+            }
+            Intent intent = getBPackageManager().getLaunchIntentForPackage(packageName, userId);
+            if (intent != null) {
+                Slog.i(TAG, "launch activity of " + packageName + " in user " + userId + " found after "
+                        + (android.os.SystemClock.uptimeMillis() - started) + " ms (attempt " + (i + 2) + ")");
+                return intent;
+            }
+        }
+        return null;
+    }
+
     public boolean isInstalled(String packageName, int userId) {
         return getBPackageManager().isInstalled(packageName, userId);
     }

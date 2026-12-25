@@ -11,8 +11,10 @@ android {
         applicationId "com.velora.mcsmoke"
         minSdk 26
         targetSdk 35
-        versionCode 1
-        versionName "1"
+        // delete-wipe smoke case D2/D3 builds a second probe with -PprobeVersionCode=2 to
+        // upgrade / downgrade the phone app under its copies (default stays 1).
+        versionCode((project.findProperty("probeVersionCode") ?: "1").toString().toInteger())
+        versionName((project.findProperty("probeVersionCode") ?: "1").toString())
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

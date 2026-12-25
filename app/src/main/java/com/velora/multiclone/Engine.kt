@@ -253,7 +253,12 @@ object Engine {
             .onFailure { CrashLog.note("launch reconcile deferred for ${clone.packageName}: ${it.message}") }
         syncGoogleServices(context, clone.slot)
         var ok = core().launchApk(clone.packageName, clone.slot)
-        if (!ok) {
+        // 0.2.22 (case D): launchApk itself now reloads the package and retries for ~4 s when the
+        // copy has no launch activity yet. When that bounded wait already ran against a live
+        // engine, do not wait a second time; the engine-recovery retry is for other failures.
+        if (!ok && core().lastLaunchWaitedForPackage()) {
+            CrashLog.note("launch returned false for ${clone.packageName}@${clone.slot} after the package reload wait")
+        } else if (!ok) {
             CrashLog.note("launch returned false for ${clone.packageName}@${clone.slot}; recovering engine and retrying once")
             runCatching { EngineLink.ensureServer() }
             runCatching { core().recoverUninstallTransactions(clone.packageName) }

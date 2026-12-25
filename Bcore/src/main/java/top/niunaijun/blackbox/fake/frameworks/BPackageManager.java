@@ -684,6 +684,20 @@ public class BPackageManager extends BlackManager<IBPackageManagerService> {
         }
     }
 
+    /** 0.2.22: synchronous reload of a copy's package in the engine (see BPackageManagerService). */
+    public boolean refreshPackage(String packageName) {
+        try {
+            IBPackageManagerService service = getService();
+            return service != null && service.refreshPackage(packageName);
+        } catch (RemoteException e) {
+            clearServiceCache();
+            return false;
+        } catch (RuntimeException e) {
+            Log.w(TAG, "refreshPackage " + packageName + " failed", e);
+            return false;
+        }
+    }
+
     public void uninstallPackage(String packageName) {
         try {
             getService().uninstallPackage(packageName);

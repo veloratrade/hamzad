@@ -721,7 +721,9 @@ import top.niunaijun.blackbox.utils.compat.PackageParserCompat;
                     BProcessManagerService.get().killAllByPackageName(bPackageSettings.pkg.packageName);
                     registrySnapshot = snapshotAppIdRegistryLPw();
                     BPackageSettings newPkg = reInstallBySystem(packageInfo, bPackageSettings.installOption);
-                    bPackageSettings.pkg = newPkg.pkg;
+                    adoptReinstalledPackage(bPackageSettings, newPkg.pkg);
+                    Slog.i(TAG, "reloaded " + packageName + " after the phone app changed: "
+                            + currPackageSourcePath);
                 }
             } else {
                 bPackageSettings.pkg.applicationInfo = PackageManagerCompat.generateApplicationInfo(bPackageSettings.pkg, 0, BPackageUserState.create(), 0);
@@ -758,6 +760,32 @@ import top.niunaijun.blackbox.utils.compat.PackageParserCompat;
         }
         aPackage.applicationInfo = BlackBoxCore.getPackageManager().getPackageInfo(aPackage.packageName, 0).applicationInfo;
         return getPackageLPw(aPackage.packageName, aPackage, option);
+    }
+
+    /**
+     * 0.2.22 (delete-wipe smoke case D): the phone app was reinstalled / upgraded / downgraded, so
+     * its code path changed and the package was parsed again. The new BPackage must point back at
+     * the settings that are kept (their per-user install state and AppId). Before this, the new
+     * package's {@code mExtras} stayed on the throw-away settings made by getPackageLPw, whose user
+     * state is empty when the engine starts cold: every component of every copy then resolved as
+     * "not installed" ("No launch activity found ... in user N") until the engine restarted.
+     */
+    static void adoptReinstalledPackage(BPackageSettings kept, BPackage reparsed) {
+        if (kept == null || reparsed == null) return;
+        reparsed.mExtras = kept;
+        reparsed.installOption = kept.installOption;
+        kept.pkg = reparsed;
+    }
+
+    /** Identity of every loaded BPackage, to tell which packages a rescan replaced. */
+    Map<String, BPackage> snapshotLoadedPackages() {
+        synchronized (mPackages) {
+            Map<String, BPackage> out = new HashMap<>();
+            for (Map.Entry<String, BPackageSettings> e : mPackages.entrySet()) {
+                if (e.getValue() != null) out.put(e.getKey(), e.getValue().pkg);
+            }
+            return out;
+        }
     }
 
     public void removePackage(String packageName) {

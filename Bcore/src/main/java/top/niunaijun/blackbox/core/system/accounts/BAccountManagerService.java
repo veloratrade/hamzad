@@ -97,6 +97,17 @@ public class BAccountManagerService extends IBAccountManagerService.Stub impleme
         return sService;
     }
 
+    private AccountTypeStore mAccountTypesStore;
+
+    /** Lazily: BEnvironment's root is set after the services are created. */
+    private synchronized AccountTypeStore accountTypes() {
+        if (mAccountTypesStore == null) {
+            mAccountTypesStore = new AccountTypeStore(new java.io.File(
+                    top.niunaijun.blackbox.core.env.BEnvironment.getSystemDir(), "account_types"));
+        }
+        return mAccountTypesStore;
+    }
+
     public BAccountManagerService() {
         mContext = BlackBoxCore.getContext();
         mPms = BPackageManagerService.get();
@@ -1387,15 +1398,50 @@ public class BAccountManagerService extends IBAccountManagerService.Stub impleme
     private java.util.Set<String> typesAuthenticatedBy(String packageName) {
         java.util.Set<String> types = new java.util.HashSet<>();
         if (packageName == null) return types;
+        java.util.Set<String> ownedByOthers = new java.util.HashSet<>();
         synchronized (mAuthenticatorCache.authenticators) {
             for (Map.Entry<String, AuthenticatorInfo> e : mAuthenticatorCache.authenticators.entrySet()) {
                 AuthenticatorInfo info = e.getValue();
                 if (info != null && info.serviceInfo != null && packageName.equals(info.serviceInfo.packageName)) {
                     types.add(e.getKey());
+                } else if (info != null && info.serviceInfo != null) {
+                    ownedByOthers.add(e.getKey());
                 }
             }
         }
+        // 0.2.22: with the phone app uninstalled the cache knows nothing about the package; use the
+        // types remembered when it was cloned (never a type another loaded package authenticates).
+        try {
+            for (String t : accountTypes().read(packageName)) {
+                if (!ownedByOthers.contains(t)) types.add(t);
+            }
+        } catch (RuntimeException e) {
+            Slog.w(TAG, "could not read remembered account types of " + packageName, e);
+        }
         return types;
+    }
+
+    private void rememberAccountTypes(Map<String, AuthenticatorInfo> authenticators) {
+        Map<String, java.util.Set<String>> byPackage = new HashMap<>();
+        for (Map.Entry<String, AuthenticatorInfo> e : authenticators.entrySet()) {
+            AuthenticatorInfo info = e.getValue();
+            if (info == null || info.serviceInfo == null || info.serviceInfo.packageName == null) continue;
+            java.util.Set<String> set = byPackage.get(info.serviceInfo.packageName);
+            if (set == null) {
+                set = new java.util.HashSet<>();
+                byPackage.put(info.serviceInfo.packageName, set);
+            }
+            set.add(e.getKey());
+        }
+        for (Map.Entry<String, java.util.Set<String>> e : byPackage.entrySet()) {
+            try {
+                if (!accountTypes().remember(e.getKey(), e.getValue())) {
+                    Slog.w(TAG, "could not remember account types of " + e.getKey());
+                }
+            } catch (RuntimeException error) {
+                Slog.w(TAG, "could not remember account types of " + e.getKey(), error);
+            }
+        }
     }
 
     @Override
@@ -1782,6 +1828,7 @@ public class BAccountManagerService extends IBAccountManagerService.Stub impleme
             }
             mAuthenticatorCache.authenticators.putAll(updatedAuthenticators);
         }
+        rememberAccountTypes(updatedAuthenticators);
     }
 
     private AuthenticatorInfo getAuthenticatorInfo(String accountType) {

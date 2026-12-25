@@ -1,11 +1,13 @@
 name: Delete data wipe smoke
 
 # 0.2.22 (owner question, 2026-12-25): after «حذف», is a copy's login/private data really gone and
-# does the deleted copy stay gone? Runs only .github/deletewipe.sh on API 35/36 for the test
+# does the deleted copy stay gone? Runs only .github/deletewipe.sh on API 33/35/36/37 for the test
 # branches below; separate from build.yml so the release pipeline is untouched.
+# fix/reinstall-launch: case D must launch the copy on the FIRST try after its phone app is
+# reinstalled; D2/D3 upgrade / downgrade the phone app (probe-v2.apk, versionCode 2).
 on:
   push:
-    branches: ['test/delete-data-wipe', 'test/delete-data-wipe-fix', 'fix/delete-restore']
+    branches: ['test/delete-data-wipe', 'test/delete-data-wipe-fix', 'fix/delete-restore', 'fix/reinstall-launch']
   workflow_dispatch:
 
 permissions:
@@ -58,6 +60,9 @@ jobs:
           mkdir -p apks
           cp app/build/outputs/apk/debug/MultiClone-*-debug.apk apks/host.apk
           cp smoketarget/build/outputs/apk/debug/smoketarget-debug.apk apks/probe.apk
+          # same probe, versionCode 2 (upgrade/downgrade of the phone app under its copies)
+          ./gradlew --no-daemon :smoketarget:assembleDebug -PmcAbis=x86_64 -PprobeVersionCode=2
+          cp smoketarget/build/outputs/apk/debug/smoketarget-debug.apk apks/probe-v2.apk
           unzip -l apks/host.apk | grep '\.so$'
       - name: Unit test of the proposed fix (only where it exists)
         run: |
@@ -67,6 +72,12 @@ jobs:
           # «کلون‌های حذف‌شده» (fix/delete-restore): trash / restore / accounts / recovery
           if [ -f clonecore/src/test/kotlin/com/velora/multiclone/core/trash/CloneTrashTest.kt ]; then
             ./gradlew --no-daemon :clonecore:test
+          fi
+          # fix/reinstall-launch: package reload decision, launch backoff, remembered account types
+          if [ -f Bcore/src/test/java/top/niunaijun/blackbox/core/system/pm/PackageReloadDecisionTest.java ]; then
+            ./gradlew --no-daemon :Bcore:testDebugUnitTest --tests '*PackageReloadDecisionTest*' \
+              --tests '*SettingsAdoptReinstalledPackageTest*' --tests '*LaunchRetryPolicyTest*' \
+              --tests '*AccountTypeStoreTest*' --tests '*AccountsCodecTest*'
           fi
       - uses: actions/upload-artifact@v4
         with:
@@ -78,11 +89,12 @@ jobs:
     name: Delete data wipe API ${{ matrix.api }}
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        api: ['35', '36']
+        # Android 13..17; Android 17's image is published as "android-37.0" (as in build.yml)
+        api: ['33', '35', '36', '37.0']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
