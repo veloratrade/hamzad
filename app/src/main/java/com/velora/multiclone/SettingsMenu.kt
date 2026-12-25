@@ -9,26 +9,22 @@ import android.widget.Toast
 /**
  * «تنظیمات» (⚙ on the main screen, the bottom bar of the copy detail): the options of 0.2.3's
  * overflow menu, unchanged — «سرویس‌های گوگل در نسخه‌ها», «گزارش خطا», «درباره»; 0.2.7 adds
- * «پشتیبان‌گیری و بازیابی»; 0.2.22 adds «کلون‌های حذف‌شده».
+ * «پشتیبان‌گیری و بازیابی»; 0.2.22 adds «کلون‌های حذف‌شده» and turns «پشتیبان‌گیری و بازیابی»
+ * into the password backup screen (SafeBackupActivity) for every user.
  */
 object SettingsMenu {
     fun show(activity: Activity, anchor: View, onChanged: () -> Unit = {}) {
         val popup = PopupMenu(activity, anchor)
         popup.menuInflater.inflate(R.menu.main, popup.menu)
         popup.menu.findItem(R.id.menu_google)?.isChecked = Settings.googleServices(activity)
-        // 0.2.21: no backup item for a guest; «ورود با حساب گوگل» / «حساب گوگل» otherwise
-        popup.menu.findItem(R.id.menu_backup)?.let { item ->
-            when (accountEntry(activity, null)) {
-                com.velora.multiclone.core.SignInScreen.Entry.NONE -> item.isVisible = false
-                com.velora.multiclone.core.SignInScreen.Entry.SIGN_IN -> item.setTitle(R.string.sign_in_menu)
-                com.velora.multiclone.core.SignInScreen.Entry.ACCOUNT -> item.setTitle(R.string.account_menu)
-            }
-        }
+        // 0.2.22: «پشتیبان‌گیری و بازیابی» for everyone (guest too): the password backup screen, which
+        // also links to the Google account screen («حساب گوگل») where this build has the sign-in
+        popup.menu.findItem(R.id.menu_backup)?.setTitle(R.string.backup_menu)
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 R.id.menu_google -> { toggleGoogle(activity); onChanged(); true }
                 R.id.menu_backup -> {
-                    activity.startActivity(Intent(activity, com.velora.multiclone.backup.BackupActivity::class.java)); true
+                    activity.startActivity(Intent(activity, com.velora.multiclone.backup.SafeBackupActivity::class.java)); true
                 }
                 R.id.menu_trash -> { activity.startActivity(Intent(activity, DeletedClonesActivity::class.java)); true }
                 R.id.menu_report -> { ReportDialog.open(activity); true }

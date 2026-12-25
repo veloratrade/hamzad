@@ -329,6 +329,8 @@ object BackupService {
                     accounts = blobs.containsKey(BackupArchive.ACCOUNTS_FILE),
                     color = styleColors[CloneStyles.key(c.packageName, c.slot)],
                     pinSeq = stylePins[CloneStyles.key(c.packageName, c.slot)],
+                    // 0.2.22: the account types in the backup (manifest, informational)
+                    accountTypes = accountTypes(blobs[BackupArchive.ACCOUNTS_FILE]),
                 ),
                 parts(c.packageName, c.slot),
                 blobs,
@@ -354,6 +356,10 @@ object BackupService {
         }
         return manifest
     }
+
+    private fun accountTypes(blob: ByteArray?): List<String> = if (blob == null) emptyList() else runCatching {
+        top.niunaijun.blackbox.core.system.accounts.AccountsCodec.decode(blob).mapNotNull { it.type }.distinct().sorted()
+    }.getOrDefault(emptyList())
 
     private fun tempDir(context: Context): File = File(context.cacheDir, "backup-tmp").apply { mkdirs() }
 

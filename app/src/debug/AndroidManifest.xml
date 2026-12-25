@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- 0.2.10 io smoke: cleartext to the device's loopback only (see res/xml/smoke_network_security.xml). -->
+    <!-- Debug builds only (0.2.22 offdevice smoke): read the smoke's backup folder in /sdcard/Documents
+         after Hamzad was uninstalled and reinstalled (granted with appops by .github/offdevice.sh). -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <application android:networkSecurityConfig="@xml/smoke_network_security">
         <!-- Debug builds only: lets the emulator smoke test add and launch a copy via adb. -->
         <activity
@@ -44,6 +47,11 @@
         <!-- Debug builds only (0.2.22): delete-data-wipe smoke (.github/deletewipe.sh). -->
         <activity
             android:name=".DeleteWipeSmokeActivity"
+            android:exported="true"
+            android:theme="@style/Theme.MultiClone.Transparent" />
+        <!-- Debug builds only (0.2.22): «پشتیبان رمزدار» smoke (.github/offdevice.sh). -->
+        <activity
+            android:name=".SafeBackupSmokeActivity"
             android:exported="true"
             android:theme="@style/Theme.MultiClone.Transparent" />
         <!-- Debug builds only (0.2.5+): real-app side of the share test from a copy. -->

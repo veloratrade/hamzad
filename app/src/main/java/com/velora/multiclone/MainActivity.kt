@@ -54,6 +54,9 @@ class MainActivity : AppCompatActivity() {
         // 0.2.9 final: «بازگردانی کامل حساب» on for every existing copy, once (flag files only)
         Thread({ runCatching { com.velora.multiclone.backup.BackupService.migrateFullRestoreDefault(applicationContext) } }, "hamzad-fr-default").start()
         if (savedInstanceState == null) offerBackupSignInOnce()
+        // 0.2.22 «پشتیبان رمزدار»: first start after a reinstall with a backup found -> offer to restore
+        if (savedInstanceState == null) runCatching { com.velora.multiclone.backup.SafeRestoreOffer.maybeOffer(this) }
+            .onFailure { CrashLog.record("safe restore offer", it) }
         drawer = findViewById(R.id.main_root)
         // DrawerLayout paints the status bar itself (theme colour); the mockup shows the art there.
         drawer.setStatusBarBackgroundColor(Color.TRANSPARENT)

@@ -28,6 +28,10 @@ import javax.crypto.spec.SecretKeySpec
  *                             (read only: files made before 0.2.9 final)
  *   keyMode 3 (recovery code): memKiB | iterations | parallelism (int32 each) | salt (16)
  *                             key = Argon2id(recovery code), see Argon2Kdf / RecoveryCode
+ *   keyMode 4 (user password, 0.2.22): memKiB | iterations | parallelism (int32 each) | salt (16) |
+ *                             check (16) | hintLen (1) | hint (UTF-8, <= 120)
+ *                             key = Argon2id(normalized password), see PasswordKey; check = a
+ *                             public check value of the key (wrong password vs damaged file)
  * chunks  repeated: last (1: 0/1) | ctLen (int32) | AES-256-GCM(chunk) incl. 16-byte tag
  *   nonce = noncePrefix | chunkIndex (int32 BE) | last ; AAD = the whole header
  * ```
@@ -47,6 +51,7 @@ object BackupCrypto {
     const val MODE_ACCOUNT_KEY: Byte = 1
     const val MODE_PASSPHRASE: Byte = 2
     const val MODE_RECOVERY: Byte = 3
+    const val MODE_PASSWORD: Byte = 4
     const val KEY_BYTES = 32
     const val KEY_ID_BYTES = 8
     const val SALT_BYTES = 16
@@ -92,6 +97,10 @@ object BackupCrypto {
         class Recovery(val code: CharArray, val params: Argon2Kdf.Params = Argon2Kdf.Params()) : KeySpec()
         /** Opening only: any key of the account's keyring, picked by the header's key id. */
         class Ring(val keyring: Keyring) : KeySpec()
+        /** 0.2.22: the user's own backup password (derived with the header's salt when opening). */
+        class Password(val password: CharArray, val params: Argon2Kdf.Params = Argon2Kdf.Params(), val hint: String? = null) : KeySpec()
+        /** 0.2.22: a key already derived from the user's password (automatic backups; no prompt). */
+        class PasswordKey(val derived: com.velora.multiclone.core.backup.PasswordKey.Derived, val hint: String? = null) : KeySpec()
     }
 
     /** What a file header says about its key, read before any key is needed. */
@@ -99,6 +108,8 @@ object BackupCrypto {
         data class Account(val keyIdHex: String) : HeaderInfo()
         data class Passphrase(val iterations: Int) : HeaderInfo()
         data class Recovery(val params: Argon2Kdf.Params) : HeaderInfo()
+        /** 0.2.22 user password; [hint] is the optional hint the user wrote (stored in the clear). */
+        data class Password(val params: Argon2Kdf.Params, val hint: String?) : HeaderInfo()
     }
 
     class WrongKey(message: String) : GeneralSecurityException(message)
@@ -137,12 +148,32 @@ object BackupCrypto {
                 header.write(keyId(k))
                 k
             }
+            is KeySpec.Password -> {
+                val d = PasswordKey.derive(spec.password, params = spec.params)
+                writePasswordHeader(header, d, spec.hint)
+                d.key
+            }
+            is KeySpec.PasswordKey -> {
+                writePasswordHeader(header, spec.derived, spec.hint)
+                spec.derived.key
+            }
         }
         header.write(randomBytes(NONCE_PREFIX))
         header.write(ByteBuffer.allocate(4).putInt(chunkSize).array())
         val h = header.toByteArray()
         out.write(h)
         return EncryptingStream(out, SecretKeySpec(key, "AES"), h, chunkSize)
+    }
+
+    private fun writePasswordHeader(header: ByteArrayOutputStream, d: PasswordKey.Derived, hint: String?) {
+        require(d.key.size == KEY_BYTES && d.salt.size == SALT_BYTES && d.params.valid())
+        header.write(MODE_PASSWORD.toInt())
+        header.write(ByteBuffer.allocate(12).putInt(d.params.memoryKiB).putInt(d.params.iterations).putInt(d.params.parallelism).array())
+        header.write(d.salt)
+        header.write(d.check)
+        val h = PasswordKey.cleanHint(hint)?.toByteArray(Charsets.UTF_8) ?: ByteArray(0)
+        header.write(h.size)
+        header.write(h)
     }
 
     /** Reads only the header of [input] (the stream is consumed up to the first chunk). */
@@ -174,11 +205,22 @@ object BackupCrypto {
                 val p = (spec as? KeySpec.Passphrase)?.passphrase ?: throw WrongKey("backup needs a passphrase")
                 deriveKey(p, header.salt!!, info.iterations)
             }
+            is HeaderInfo.Password -> {
+                val k = when (spec) {
+                    is KeySpec.Password -> PasswordKey.derive(spec.password, header.salt!!, info.params).key
+                    is KeySpec.PasswordKey ->
+                        if (spec.derived.sameSalt(header.salt!!, info.params)) spec.derived.key
+                        else throw WrongKey("backup was made with another password")
+                    else -> throw WrongKey("backup needs its password")
+                }
+                if (!MessageDigest.isEqual(PasswordKey.checkOf(k), header.check)) throw WrongKey("wrong password")
+                k
+            }
         }
         return DecryptingStream(din, SecretKeySpec(key, "AES"), header.bytes, header.chunkSize)
     }
 
-    private class Header(val info: HeaderInfo, val salt: ByteArray?, val chunkSize: Int, val bytes: ByteArray)
+    private class Header(val info: HeaderInfo, val salt: ByteArray?, val chunkSize: Int, val bytes: ByteArray, val check: ByteArray? = null)
 
     private fun readHeader(din: DataInputStream): Header {
         val raw = ByteArrayOutputStream()
@@ -196,6 +238,7 @@ object BackupCrypto {
         val version = read(1)[0]
         if (version != VERSION) throw CorruptBackup("unsupported backup file version $version")
         var salt: ByteArray? = null
+        var check: ByteArray? = null
         val info = when (read(1)[0]) {
             MODE_ACCOUNT_KEY -> HeaderInfo.Account(read(KEY_ID_BYTES).joinToString("") { "%02x".format(it) })
             MODE_PASSPHRASE -> {
@@ -211,12 +254,23 @@ object BackupCrypto {
                 salt = read(SALT_BYTES)
                 HeaderInfo.Recovery(p)
             }
+            MODE_PASSWORD -> {
+                val b = ByteBuffer.wrap(read(12))
+                val p = Argon2Kdf.Params(b.int, b.int, b.int)
+                if (!p.valid()) throw CorruptBackup("bad Argon2 parameters")
+                salt = read(SALT_BYTES)
+                check = read(PasswordKey.CHECK_BYTES)
+                val n = read(1)[0].toInt() and 0xff
+                if (n > PasswordKey.MAX_HINT_BYTES) throw CorruptBackup("bad hint length")
+                val hint = if (n == 0) null else String(read(n), Charsets.UTF_8)
+                HeaderInfo.Password(p, hint)
+            }
             else -> throw CorruptBackup("unknown key mode")
         }
         read(NONCE_PREFIX)
         val chunk = ByteBuffer.wrap(read(4)).int
         if (chunk !in 1..MAX_CHUNK) throw CorruptBackup("bad chunk size")
-        return Header(info, salt, chunk, raw.toByteArray())
+        return Header(info, salt, chunk, raw.toByteArray(), check)
     }
 
     private fun nonce(header: ByteArray, index: Int, last: Boolean): ByteArray {

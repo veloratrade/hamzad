@@ -50,6 +50,8 @@ data class BackupManifest(
         val color: Int? = null,
         /** Its pin sequence («سنجاق») when it was pinned; lower = pinned earlier (0.2.11). */
         val pinSeq: Long? = null,
+        /** 0.2.22: the account types of its AccountManager accounts in the backup (informational). */
+        val accountTypes: List<String> = emptyList(),
     ) {
         val key: String get() = BackupArchive.cloneKey(packageName, slot)
     }
@@ -84,6 +86,7 @@ data class BackupManifest(
                     if (it.accounts) put("accounts", true)
                     it.color?.let { c -> put("color", c) }
                     it.pinSeq?.let { p -> put("pin", p) }
+                    if (it.accountTypes.isNotEmpty()) put("accountTypes", it.accountTypes)
                 }
             },
         )
@@ -141,6 +144,7 @@ data class BackupManifest(
                     accounts = c["accounts"] == true,
                     color = c.int("color"),
                     pinSeq = c.long("pin"),
+                    accountTypes = (c["accountTypes"] as? List<Any?>)?.mapNotNull { (it as? String)?.take(200) }?.take(32) ?: emptyList(),
                 )
             }
             return BackupManifest(

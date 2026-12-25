@@ -70,6 +70,14 @@
             android:label="@string/about"
             android:parentActivityName=".MainActivity" />
 
+        <!-- 0.2.22 «پشتیبان‌گیری و بازیابی»: password backups to a phone folder (SAF) and Google Drive. -->
+        <activity
+            android:name=".backup.SafeBackupActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Hamzad.Bar"
+            android:label="@string/safe_title"
+            android:parentActivityName=".MainActivity" />
+
         <!-- «پشتیبان‌گیری و بازیابی»: Google sign-in + Drive appDataFolder backup, local file export. -->
         <activity
             android:name=".backup.BackupActivity"

@@ -103,6 +103,7 @@ class BackupWorker(context: Context, params: WorkerParameters) : Worker(context,
          * install that had the 0.2.9 daily/charging request gets the 12-hour one (KEEP kept it).
          */
         fun sync(context: Context) {
+            SafeBackupWorker.sync(context) // 0.2.22 «پشتیبان رمزدار» (independent of the Google sign-in)
             val wm = WorkManager.getInstance(context.applicationContext)
             if (!enabled(context)) {
                 wm.cancelUniqueWork(NAME)
@@ -120,6 +121,7 @@ class BackupWorker(context: Context, params: WorkerParameters) : Worker(context,
 
         /** 0.2.21: one backup a few minutes after [count] copies changed (replaces a pending one). */
         fun afterChange(context: Context, change: AutoSync.Change, count: Int) {
+            SafeBackupWorker.afterChange(context, change, count) // 0.2.22 «پشتیبان رمزدار»
             runCatching {
                 if (!AutoSync.backupAfterChange(change, count, enabled(context))) return
                 once(context, BackupSchedule.AFTER_ADD_DELAY_MINUTES)

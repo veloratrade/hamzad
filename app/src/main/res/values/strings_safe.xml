@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 0.2.22 «پشتیبان رمزدار» (owner 2026-12-25): backups that survive uninstalling Hamzad and a factory reset. -->
+<resources>
+    <string name="safe_title">پشتیبان‌گیری و بازیابی</string>
+    <string name="safe_note">نسخه‌ها، داده‌ها و ورودِ حساب‌هایشان با رمزی که خودتان انتخاب می‌کنید رمزگذاری و در پوشه‌ای روی گوشی و/یا Google Drive خودتان نگه داشته می‌شوند؛ پس با حذف همزاد یا ریست کارخانه از بین نمی‌روند. رمز هیچ‌جا ذخیره نمی‌شود و اگر فراموشش کنید، این پشتیبان‌ها باز نمی‌شوند.</string>
+    <string name="safe_hw_note">بعضی برنامه‌ها کلیدشان را به سخت‌افزار امن گوشی گره می‌زنند؛ این برنامه‌ها ممکن است بعد از بازیابی دوباره ورود بخواهند.</string>
+
+    <string name="safe_password">تنظیم رمز پشتیبان</string>
+    <string name="safe_password_set">رمز تنظیم شده است. برای تغییر بزنید.</string>
+    <string name="safe_password_unset">هنوز تنظیم نشده</string>
+    <string name="safe_folder">پوشهٔ پشتیبان روی گوشی</string>
+    <string name="safe_folder_unset">انتخاب نشده (پیشنهاد: Documents/Hamzad)</string>
+    <string name="safe_folder_lost">دسترسی به پوشه از دست رفته؛ دوباره انتخاب کنید.</string>
+    <string name="safe_drive">اتصال Google Drive</string>
+    <string name="safe_drive_unset">وصل نیست</string>
+    <string name="safe_drive_on">وصل به %1$s</string>
+    <string name="safe_now">پشتیبان‌گیری الان</string>
+    <string name="safe_restore">بازیابی از پشتیبان</string>
+    <string name="safe_account">حساب گوگل</string>
+
+    <string name="safe_last">آخرین پشتیبان: %1$s</string>
+    <string name="safe_last_never">هنوز پشتیبانی گرفته نشده است.</string>
+    <string name="safe_auto_on">پشتیبان خودکار روشن است: روزی یک بار هنگام شارژ و چند دقیقه بعد از افزودن یا حذف نسخه.</string>
+    <string name="safe_auto_off">برای پشتیبان خودکار، رمز و دست‌کم یکی از دو مقصد (پوشهٔ گوشی یا Google Drive) را تنظیم کنید.</string>
+    <string name="safe_last_error">آخرین تلاش کامل نشد: %1$s</string>
+    <string name="safe_err_consent">Google Drive دوباره اجازه می‌خواهد؛ «اتصال Google Drive» را بزنید.</string>
+
+    <string name="safe_pw_title">رمز پشتیبان</string>
+    <string name="safe_pw_text">رمزی بگذارید که فراموش نکنید (دست‌کم ۸ نویسه). همزاد این رمز را ذخیره نمی‌کند و بدون آن پشتیبان‌ها باز نمی‌شوند. اعداد فارسی و انگلیسی یکسان حساب می‌شوند.</string>
+    <string name="safe_pw_change_text">رمز تازه فقط برای پشتیبان‌های بعدی است؛ پشتیبان‌های قبلی با رمز قبلی باز می‌شوند.</string>
+    <string name="safe_pw_hint_field">رمز</string>
+    <string name="safe_pw_repeat_field">تکرار رمز</string>
+    <string name="safe_pw_hint_label">یادآور (اختیاری، بدون رمز پیدا است)</string>
+    <string name="safe_pw_short">رمز باید دست‌کم ۸ نویسه باشد.</string>
+    <string name="safe_pw_long">رمز خیلی بلند است.</string>
+    <string name="safe_pw_mismatch">دو رمز یکی نیستند.</string>
+    <string name="safe_pw_hint_bad">یادآور نباید خودِ رمز را داشته باشد.</string>
+    <string name="safe_pw_saved">رمز پشتیبان تنظیم شد.</string>
+    <string name="safe_pw_working">در حال آماده کردن کلید…</string>
+
+    <string name="safe_need_password">اول «تنظیم رمز پشتیبان» را بزنید.</string>
+    <string name="safe_need_place">اول پوشهٔ روی گوشی یا Google Drive را تنظیم کنید.</string>
+    <string name="safe_no_copies">هنوز نسخه‌ای برای پشتیبان‌گیری نیست.</string>
+    <string name="safe_backing_up">در حال پشتیبان‌گیری…</string>
+    <string name="safe_backup_done">پشتیبان %1$s نسخه گرفته شد: %2$s</string>
+    <string name="safe_where_phone">روی گوشی</string>
+    <string name="safe_where_drive">Google Drive</string>
+    <string name="safe_backup_partial">به %1$s نرسید: %2$s</string>
+    <string name="safe_backup_failed">پشتیبان‌گیری انجام نشد: %1$s</string>
+
+    <string name="safe_drive_connecting">در حال اتصال به Google Drive…</string>
+    <string name="safe_drive_done">Google Drive وصل شد.</string>
+    <string name="safe_drive_failed">اتصال Google Drive انجام نشد: %1$s</string>
+    <string name="safe_drive_disconnect_title">قطع اتصال Google Drive؟</string>
+    <string name="safe_drive_disconnect_text">پشتیبان‌های قبلی در Drive می‌مانند؛ فقط پشتیبان‌های بعدی به Drive نمی‌روند.</string>
+    <string name="safe_drive_disconnect">قطع اتصال</string>
+    <string name="safe_drive_reconnect">اتصال دوباره</string>
+
+    <string name="safe_loading">در حال جستجوی پشتیبان‌ها…</string>
+    <string name="safe_pick_backup">کدام پشتیبان؟</string>
+    <string name="safe_none_found">پشتیبانی پیدا نشد. اگر قبلاً پشتیبان گرفته‌اید، پوشهٔ آن را روی گوشی یا خودِ فایل را انتخاب کنید، یا Google Drive را وصل کنید.</string>
+    <string name="safe_pick_folder">انتخاب پوشه</string>
+    <string name="safe_pick_file">انتخاب فایل</string>
+    <string name="safe_item">%1$s · %2$s</string>
+    <string name="safe_item_count">%1$s · %2$s · %3$s نسخه</string>
+    <string name="safe_fetching">در حال آوردن پشتیبان…</string>
+    <string name="safe_enter_password">رمز این پشتیبان را وارد کنید.</string>
+    <string name="safe_hint_is">یادآور: %1$s</string>
+    <string name="safe_opening">در حال باز کردن…</string>
+    <string name="safe_wrong_password">رمز درست نیست. چیزی تغییر نکرد؛ دوباره امتحان کنید.</string>
+    <string name="safe_choose_copies">کدام نسخه‌ها برگردند؟</string>
+    <string name="safe_choose_note">نسخه‌های فعلی گوشی دست نمی‌خورند؛ هر نسخه در جای خالی برمی‌گردد.</string>
+    <string name="safe_copy_item">%1$s %2$s</string>
+    <string name="safe_copy_accounts">(با حساب)</string>
+    <string name="safe_restoring">در حال بازیابی…</string>
+    <string name="safe_restore_done">برگشت: %1$s</string>
+    <string name="safe_restore_missing">برنامهٔ اصلی روی گوشی نیست؛ اول نصبش کنید: %1$s</string>
+    <string name="safe_restore_noslot">جای خالی نبود: %1$s</string>
+    <string name="safe_restore_failed_list">برنگشت: %1$s</string>
+    <string name="safe_restore_nothing">چیزی انتخاب نشد.</string>
+    <string name="safe_restore_error">بازیابی انجام نشد: %1$s</string>
+    <string name="restore_btn">بازیابی</string>
+
+    <string name="safe_offer_title">پشتیبان همزاد پیدا شد</string>
+    <string name="safe_offer_text">پشتیبان رمزدار نسخه‌های قبلی شما پیدا شد. می‌خواهید نسخه‌ها را با داده و حساب‌هایشان برگردانید؟</string>
+    <string name="safe_offer_later">فعلاً نه</string>
+</resources>

@@ -108,6 +108,48 @@ object GoogleAuth {
         return Authz.Token(r.accessToken ?: throw IllegalStateException("no access token"))
     }
 
+    // ---- 0.2.22 «اتصال Google Drive» for «پشتیبان رمزدار» (works without the Google sign-in) ----
+
+    /** drive.appdata (+ email to learn which account was picked when none is given). */
+    private fun driveRequest(email: String?) = AuthorizationRequest.Builder().apply {
+        if (email != null) {
+            setRequestedScopes(listOf(Scope(DRIVE_APPDATA)))
+            setAccount(Account(email, "com.google"))
+        } else {
+            setRequestedScopes(listOf(Scope(DRIVE_APPDATA), Scope("email")))
+        }
+    }.build()
+
+    sealed class DriveAuthz {
+        data class Token(val accessToken: String, val email: String?) : DriveAuthz()
+        data class NeedsConsent(val pendingIntent: PendingIntent) : DriveAuthz()
+    }
+
+    private fun emailOf(r: AuthorizationResult): String? = runCatching { r.toGoogleSignInAccount()?.email }.getOrNull()
+
+    /** Asynchronous, for the UI: Google shows its account picker / consent when needed. */
+    fun authorizeDrive(activity: Activity, email: String?, done: (Result<DriveAuthz>) -> Unit) {
+        Identity.getAuthorizationClient(activity).authorize(driveRequest(email))
+            .addOnSuccessListener { r ->
+                done(runCatching {
+                    if (r.hasResolution()) DriveAuthz.NeedsConsent(r.pendingIntent!!)
+                    else DriveAuthz.Token(r.accessToken ?: throw IllegalStateException("no access token"), emailOf(r) ?: email)
+                })
+            }
+            .addOnFailureListener { done(Result.failure(it)) }
+    }
+
+    fun driveResultFromIntent(context: Context, data: Intent?): Result<DriveAuthz.Token> = runCatching {
+        val r = Identity.getAuthorizationClient(context).getAuthorizationResultFromIntent(data)
+        DriveAuthz.Token(r.accessToken ?: throw IllegalStateException("no access token"), emailOf(r))
+    }
+
+    /** Blocking, no screen: a token for the single already-approved account, or null (first-run probe). */
+    fun silentDriveTokenBlocking(context: Context, email: String?): Pair<String, String?>? = runCatching {
+        val r = Tasks.await(Identity.getAuthorizationClient(context).authorize(driveRequest(email)), 30, TimeUnit.SECONDS)
+        if (r.hasResolution()) null else r.accessToken?.let { it to (emailOf(r) ?: email) }
+    }.getOrNull()
+
     /** Blocking, for background work. Null when the user has to approve again (open the app). */
     fun tokenBlocking(context: Context, email: String): String? {
         val r = Tasks.await(Identity.getAuthorizationClient(context).authorize(request(email)), 60, TimeUnit.SECONDS)
