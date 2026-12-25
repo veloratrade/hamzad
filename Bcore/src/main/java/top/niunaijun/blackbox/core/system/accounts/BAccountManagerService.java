@@ -111,7 +111,42 @@ public class BAccountManagerService extends IBAccountManagerService.Stub impleme
 
     @Override
     public void onPackageUninstalled(String packageName, boolean isRemove, int userId) {
+        // 0.2.22 (delete-data-wipe smoke): a deleted copy's own AccountManager accounts (password,
+        // user data, auth tokens) lived on in accounts.conf under its slot and came back in a copy
+        // cloned into the same slot. Drop the accounts of the types this package authenticates,
+        // read from the cache BEFORE it is reloaded without the package.
+        try {
+            removeOwnedAccounts(packageName, userId);
+        } catch (RuntimeException e) {
+            Slog.w(TAG, "could not remove accounts of " + packageName + "@" + userId, e);
+        }
         loadAuthenticatorCache(null);
+    }
+
+    private void removeOwnedAccounts(String packageName, int userId) {
+        java.util.Set<String> types = typesAuthenticatedBy(packageName);
+        if (types.isEmpty() || userId < 0) return;
+        BUserAccounts accounts;
+        synchronized (mUserAccountsMap) {
+            accounts = mUserAccountsMap.get(userId);
+        }
+        if (accounts == null) return;
+        int removed = 0;
+        synchronized (accounts.lock) {
+            Iterator<BAccount> it = accounts.accounts.iterator();
+            while (it.hasNext()) {
+                BAccount a = it.next();
+                if (a != null && a.account != null && types.contains(a.account.type)) {
+                    it.remove();
+                    removed++;
+                }
+            }
+            if (removed > 0 && !saveAllAccounts()) {
+                Slog.w(TAG, "removed " + removed + " accounts of " + packageName + "@" + userId
+                        + " but could not persist accounts.conf");
+            }
+        }
+        if (removed > 0) Slog.i(TAG, "removed " + removed + " accounts of uninstalled " + packageName + "@" + userId);
     }
 
     @Override

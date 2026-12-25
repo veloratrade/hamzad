@@ -40,7 +40,7 @@ public final class PersistedClones {
         File[] dirs = root == null ? null : root.listFiles();
         if (dirs == null) return out;
         for (File dir : dirs) {
-            if (!dir.isDirectory()) continue;
+            if (!dir.isDirectory() || !isPackageDir(dir.getName())) continue;
             File conf = new File(dir, "package.conf");
             if (!conf.isFile()) continue;
             Parcel parcel = Parcel.obtain();
@@ -51,6 +51,8 @@ public final class PersistedClones {
                 parcel.setDataPosition(0);
                 BPackageSettings settings = new BPackageSettings(parcel);
                 String pkg = settings.pkg != null ? settings.pkg.packageName : dir.getName();
+                // 0.2.22: only data/app/<package>; never a quarantined copy of a deleted one.
+                if (!dir.getName().equals(pkg)) continue;
                 TreeSet<Integer> users = new TreeSet<>();
                 for (Map.Entry<Integer, BPackageUserState> e : settings.userState.entrySet()) {
                     if (e.getValue() != null && e.getValue().installed) users.add(e.getKey());
@@ -63,6 +65,15 @@ public final class PersistedClones {
             }
         }
         return out;
+    }
+
+    /**
+     * 0.2.22: a deleted copy's app dir is renamed to ".blackbox-uninstall-<id>-<package>" in the
+     * same folder until its cleanup finishes (deferred when it fails or Hamzad is killed). Its
+     * package.conf still lists the deleted slot, so it must never be read as a live copy.
+     */
+    static boolean isPackageDir(String name) {
+        return name != null && !name.isEmpty() && !name.startsWith(".");
     }
 
     /** [packageName, slot] pairs, sorted. */

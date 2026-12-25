@@ -566,6 +566,14 @@ import top.niunaijun.blackbox.utils.compat.PackageParserCompat;
                     mAppIdRegistrySafe = false;
                     return;
                 }
+                // 0.2.22: skip uninstall quarantine dirs (".blackbox-uninstall-<id>-<pkg>"): their
+                // name is not a package, which made the AppId reconcile fail and block every new
+                // clone until the deferred cleanup ran.
+                List<File> packageDirs = new ArrayList<>();
+                for (File app : apps) {
+                    if (PersistedClones.isPackageDir(app.getName())) packageDirs.add(app);
+                }
+                apps = packageDirs.toArray(new File[0]);
                 reconcileAppIdRegistryFromPackageSettings(apps);
                 for (File app : apps) {
                     if (!app.isDirectory()) {
