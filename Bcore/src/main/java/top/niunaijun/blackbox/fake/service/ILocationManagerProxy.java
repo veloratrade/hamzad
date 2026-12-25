@@ -69,16 +69,10 @@ public class ILocationManagerProxy extends BinderInvocationStub {
         MethodParameterUtils.replaceFirstAppPkg(args);
         
         
-        String packageName = BActivityThread.getAppPackageName();
-        if (packageName != null && packageName.equals("com.google.android.gms")) {
-            
-            if (method.getName().equals("getLastLocation") || 
-                method.getName().equals("getLastKnownLocation") ||
-                method.getName().equals("requestLocationUpdates")) {
-                Log.w(TAG, "Blocking location request from Google Play Services to prevent crash");
-                return null;
-            }
-        }
+        // No GMS special-case here: returning null for boolean-returning
+        // register/request calls unboxes to an NPE inside newer GMS. The hooks
+        // below answer coherently (null last location, registration accepted
+        // but never forwarded to the host when fake-location is off).
 
         // Privacy-first: if fake-location disabled, avoid accidentally falling through to the host
         // for location getters / update registration that may not have explicit @ProxyMethod hooks
@@ -608,6 +602,38 @@ public class ILocationManagerProxy extends BinderInvocationStub {
         @Override
         protected Object hook(Object who, Method method, Object[] args) {
             return defaultReturn(method);
+        }
+    }
+
+    @ProxyMethod("getGnssCapabilities")
+    public static class GetGnssCapabilities extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) {
+            // Never forward: host identity/capabilities do not belong to the copy.
+            // An empty capability set is what a phone without GNSS reports.
+            try {
+                Class<?> builder = Class.forName("android.location.GnssCapabilities$Builder");
+                Object b = builder.getDeclaredConstructor().newInstance();
+                return builder.getMethod("build").invoke(b);
+            } catch (Throwable t) {
+                return null;
+            }
+        }
+    }
+
+    @ProxyMethod("getGnssYearOfHardware")
+    public static class GetGnssYearOfHardware extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) {
+            return 0;
+        }
+    }
+
+    @ProxyMethod("getGnssHardwareModelName")
+    public static class GetGnssHardwareModelName extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) {
+            return null;
         }
     }
 }
