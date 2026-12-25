@@ -184,8 +184,9 @@ public class ILocationManagerProxy extends BinderInvocationStub {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            
-            return true;
+            // Fake-off: no GNSS status will ever be delivered; say so instead of
+            // registering a callback GMS then waits on forever.
+            return BLocationManager.isFakeLocationEnable();
         }
     }
 
@@ -436,10 +437,10 @@ public class ILocationManagerProxy extends BinderInvocationStub {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            if (BLocationManager.isFakeLocationEnable()) {
-                return Arrays.asList(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER);
-            }
-            return method.invoke(who, args);
+            // Providers exist whether location is on or off; only enabled-state differs.
+            // Same full list as getProviders(false), including fused.
+            return Arrays.asList(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER,
+                    LocationManager.PASSIVE_PROVIDER, LocationManager.FUSED_PROVIDER);
         }
     }
 
@@ -447,16 +448,18 @@ public class ILocationManagerProxy extends BinderInvocationStub {
     public static class GetProviders extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            if (BLocationManager.isFakeLocationEnable()) {
-                return Arrays.asList(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER);
-            }
             boolean enabledOnly = false;
             if (args != null) {
                 for (Object a : args) if (a instanceof Boolean) enabledOnly = (Boolean) a;
             }
+            if (BLocationManager.isFakeLocationEnable()) {
+                return Arrays.asList(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER,
+                        LocationManager.PASSIVE_PROVIDER, LocationManager.FUSED_PROVIDER);
+            }
             return enabledOnly
                     ? Collections.singletonList(LocationManager.PASSIVE_PROVIDER)
-                    : Arrays.asList(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER);
+                    : Arrays.asList(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER,
+                            LocationManager.PASSIVE_PROVIDER, LocationManager.FUSED_PROVIDER);
         }
     }
 
@@ -532,6 +535,72 @@ public class ILocationManagerProxy extends BinderInvocationStub {
         @Override
         protected Object hook(Object who, Method method, Object[] args) {
             return method.getReturnType() == Boolean.TYPE ? false : defaultReturn(method);
+        }
+    }
+
+    // Registration calls that must never reach the host: forwarding hands it
+    // listeners/callbacks under host identity whose results the copy never sees.
+    @ProxyMethod("registerGnssNavigationMessageCallback")
+    public static class RegisterGnssNavigationMessageCallback extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) {
+            return method.getReturnType() == Boolean.TYPE ? false : defaultReturn(method);
+        }
+    }
+
+    @ProxyMethod("unregisterGnssNavigationMessageCallback")
+    public static class UnregisterGnssNavigationMessageCallback extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) {
+            return defaultReturn(method);
+        }
+    }
+
+    @ProxyMethod("unregisterGnssMeasurementsCallback")
+    public static class UnregisterGnssMeasurementsCallback extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) {
+            return defaultReturn(method);
+        }
+    }
+
+    @ProxyMethod("addNmeaListener")
+    public static class AddNmeaListener extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) {
+            return method.getReturnType() == Boolean.TYPE ? false : defaultReturn(method);
+        }
+    }
+
+    @ProxyMethod("removeNmeaListener")
+    public static class RemoveNmeaListener extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) {
+            return defaultReturn(method);
+        }
+    }
+
+    @ProxyMethod("addProximityAlert")
+    public static class AddProximityAlert extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) {
+            return defaultReturn(method);
+        }
+    }
+
+    @ProxyMethod("sendExtraCommand")
+    public static class SendExtraCommand extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) {
+            return method.getReturnType() == Boolean.TYPE ? false : defaultReturn(method);
+        }
+    }
+
+    @ProxyMethod("requestFlush")
+    public static class RequestFlush extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) {
+            return defaultReturn(method);
         }
     }
 }

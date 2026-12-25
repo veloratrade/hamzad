@@ -34,6 +34,45 @@ public final class SettingsWrites {
         return false;
     }
 
+    /**
+     * Secure keys whose read inside a copy is answered by the copy, not the host:
+     * android_id (per-copy identity) and the location pair. The location keys must agree
+     * with ILocationManagerProxy: fake-off reports isLocationEnabled=false and only the
+     * passive provider enabled, so location_mode must read 0 and no providers allowed;
+     * forwarding the host's location_mode=3 left an impossible state newer GMS
+     * checkState-crashes on (highpool IllegalStateException crashloop, API 36/37).
+     * Returns the matched key, or null when this call is not a spoofed secure read.
+     */
+    public static String spoofedSecureReadKey(Object[] args) {
+        if (args == null) return null;
+        boolean secureRead = false;
+        String key = null;
+        for (Object a : args) {
+            if (!(a instanceof String)) continue;
+            String v = (String) a;
+            if ("GET_secure".equals(v)) secureRead = true;
+            else if ("android_id".equalsIgnoreCase(v)
+                    || "location_mode".equalsIgnoreCase(v)
+                    || "location_providers_allowed".equalsIgnoreCase(v)) key = v.toLowerCase();
+        }
+        return secureRead ? key : null;
+    }
+
+    /** The value a spoofed secure read returns inside a copy. */
+    public static String spoofedSecureValue(String key, boolean fakeLocationOn, String androidId) {
+        if (key == null) return null;
+        switch (key) {
+            case "android_id":
+                return androidId;
+            case "location_mode":
+                return fakeLocationOn ? "3" : "0";
+            case "location_providers_allowed":
+                return fakeLocationOn ? "gps,network" : "";
+            default:
+                return null;
+        }
+    }
+
     /** A refusal the copy cannot fix (permission), as opposed to a dead provider. */
     public static boolean isRefusal(Throwable t) {
         for (int i = 0; t != null && i < 6; i++, t = t.getCause()) {

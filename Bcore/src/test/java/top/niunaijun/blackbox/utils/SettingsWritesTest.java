@@ -1,6 +1,8 @@
 package top.niunaijun.blackbox.utils;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
@@ -26,6 +28,32 @@ public class SettingsWritesTest {
         assertFalse(SettingsWrites.isWriteCall(null));
         assertFalse(SettingsWrites.isWriteMethod(null));
         assertFalse(SettingsWrites.isWriteMethod("LIST_secure"));
+    }
+
+    @Test
+    public void spoofedSecureReadsAreRecognised() {
+        assertEquals("location_mode", SettingsWrites.spoofedSecureReadKey(
+                new Object[]{null, "settings", "GET_secure", "location_mode", null}));
+        assertEquals("location_providers_allowed", SettingsWrites.spoofedSecureReadKey(
+                new Object[]{"com.google.android.gms", "GET_secure", "location_providers_allowed"}));
+        assertEquals("android_id", SettingsWrites.spoofedSecureReadKey(
+                new Object[]{"GET_secure", "android_id"}));
+        assertNull(SettingsWrites.spoofedSecureReadKey(
+                new Object[]{"PUT_secure", "location_mode", null}));
+        assertNull(SettingsWrites.spoofedSecureReadKey(
+                new Object[]{"GET_secure", "backup_enabled"}));
+        assertNull(SettingsWrites.spoofedSecureReadKey(null));
+    }
+
+    @Test
+    public void spoofedSecureValuesAreCoherentWithFakeLocation() {
+        assertEquals("0", SettingsWrites.spoofedSecureValue("location_mode", false, "id"));
+        assertEquals("", SettingsWrites.spoofedSecureValue("location_providers_allowed", false, "id"));
+        assertEquals("3", SettingsWrites.spoofedSecureValue("location_mode", true, "id"));
+        assertEquals("gps,network",
+                SettingsWrites.spoofedSecureValue("location_providers_allowed", true, "id"));
+        assertEquals("id", SettingsWrites.spoofedSecureValue("android_id", false, "id"));
+        assertNull(SettingsWrites.spoofedSecureValue("other", false, "id"));
     }
 
     @Test
