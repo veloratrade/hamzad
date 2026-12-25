@@ -1383,7 +1383,11 @@ public class BActivityThread extends IBActivityThread.Stub {
                             processName, providerInfo.processName, providerInfo.multiprocess)) {
                         installProvider(BlackBoxCore.mainThread(), context, providerInfo, null);
                     }
-                } catch (Throwable ignored) {
+                } catch (Throwable t) {
+                    // Never swallow: a failed provider install (e.g. GMS chimera)
+                    // otherwise leaves no trace and proxies stay impl-less.
+                    Slog.w(TAG, "installProvider failed " + providerInfo.name
+                            + " auth=" + providerInfo.authority + ": " + t);
                 }
             }
         } finally {

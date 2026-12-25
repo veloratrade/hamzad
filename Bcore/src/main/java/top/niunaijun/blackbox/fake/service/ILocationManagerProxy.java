@@ -636,4 +636,121 @@ public class ILocationManagerProxy extends BinderInvocationStub {
             return null;
         }
     }
+
+    // Provider identity: GMS in the copy IS the fused/network provider and the
+    // extra location controller. Forwarding these asked the real system about
+    // the host package (args rewritten) -> "not a provider package" (or a
+    // SecurityException for READ_DEVICE_CONFIG), contradicting the coherent-ON
+    // state above; newer GMS checkState-crashes on that in
+    // GoogleLocationManagerChimeraService.onCreate (API 36 highpool
+    // IllegalStateException crashloop, API 37 DeadObject storm).
+    private static boolean isGmsCopy() {
+        return "com.google.android.gms".equals(BActivityThread.getAppPackageName());
+    }
+
+    @ProxyMethod("isProviderPackage")
+    public static class IsProviderPackage extends MethodHook {
+        @Override protected Object hook(Object who, Method method, Object[] args) {
+            String provider = args != null && args.length > 0 ? (String) args[0] : null;
+            return isGmsCopy() && (provider == null
+                    || LocationManager.FUSED_PROVIDER.equals(provider)
+                    || LocationManager.NETWORK_PROVIDER.equals(provider));
+        }
+    }
+
+    @ProxyMethod("getProviderPackages")
+    public static class GetProviderPackages extends MethodHook {
+        @Override protected Object hook(Object who, Method method, Object[] args) {
+            String provider = args != null && args.length > 0 ? (String) args[0] : null;
+            if (isGmsCopy() && (LocationManager.FUSED_PROVIDER.equals(provider)
+                    || LocationManager.NETWORK_PROVIDER.equals(provider))) {
+                return Collections.singletonList("com.google.android.gms");
+            }
+            return Collections.emptyList();
+        }
+    }
+
+    @ProxyMethod("getExtraLocationControllerPackage")
+    public static class GetExtraLocationControllerPackage extends MethodHook {
+        @Override protected Object hook(Object who, Method method, Object[] args) {
+            return isGmsCopy() ? "com.google.android.gms" : null;
+        }
+    }
+
+    @ProxyMethod("isExtraLocationControllerPackageEnabled")
+    public static class IsExtraLocationControllerPackageEnabled extends MethodHook {
+        @Override protected Object hook(Object who, Method method, Object[] args) {
+            return locationReportedOn();
+        }
+    }
+
+    @ProxyMethod("hasProvider")
+    public static class HasProvider extends MethodHook {
+        @Override protected Object hook(Object who, Method method, Object[] args) {
+            String provider = args != null && args.length > 0 ? (String) args[0] : null;
+            return LocationManager.GPS_PROVIDER.equals(provider)
+                    || LocationManager.NETWORK_PROVIDER.equals(provider)
+                    || LocationManager.PASSIVE_PROVIDER.equals(provider)
+                    || LocationManager.FUSED_PROVIDER.equals(provider);
+        }
+    }
+
+    // Accept-and-drop: registration/injection calls under their real AIDL names
+    // must never forward to the host (host identity, real GNSS/geofence/
+    // PendingIntent location into the copy, or SecurityException on a phone
+    // where the host lacks the grant). Boolean registrations answer false
+    // (not registered), like the existing GNSS callback hooks.
+    private abstract static class DropRegistration extends MethodHook {
+        @Override protected Object hook(Object who, Method method, Object[] args) {
+            return method.getReturnType() == Boolean.TYPE ? false : defaultReturn(method);
+        }
+    }
+
+    @ProxyMethod("addProviderRequestListener") public static class AddProviderRequestListener extends DropRegistration {}
+    @ProxyMethod("removeProviderRequestListener") public static class RemoveProviderRequestListener extends DropRegistration {}
+    @ProxyMethod("addGnssMeasurementsListener") public static class AddGnssMeasurementsListener extends DropRegistration {}
+    @ProxyMethod("removeGnssMeasurementsListener") public static class RemoveGnssMeasurementsListener extends DropRegistration {}
+    @ProxyMethod("addGnssNavigationMessageListener") public static class AddGnssNavigationMessageListener extends DropRegistration {}
+    @ProxyMethod("removeGnssNavigationMessageListener") public static class RemoveGnssNavigationMessageListener extends DropRegistration {}
+    @ProxyMethod("addGnssAntennaInfoListener") public static class AddGnssAntennaInfoListener extends DropRegistration {}
+    @ProxyMethod("removeGnssAntennaInfoListener") public static class RemoveGnssAntennaInfoListener extends DropRegistration {}
+    @ProxyMethod("registerGnssNmeaCallback") public static class RegisterGnssNmeaCallback extends DropRegistration {}
+    @ProxyMethod("unregisterGnssNmeaCallback") public static class UnregisterGnssNmeaCallback extends DropRegistration {}
+    @ProxyMethod("registerLocationPendingIntent") public static class RegisterLocationPendingIntent extends DropRegistration {}
+    @ProxyMethod("unregisterLocationPendingIntent") public static class UnregisterLocationPendingIntent extends DropRegistration {}
+    @ProxyMethod("unregisterLocationListener") public static class UnregisterLocationListener extends DropRegistration {}
+    @ProxyMethod("requestGeofence") public static class RequestGeofence extends DropRegistration {}
+    @ProxyMethod("removeGeofence") public static class RemoveGeofence extends DropRegistration {}
+    @ProxyMethod("requestListenerFlush") public static class RequestListenerFlush extends DropRegistration {}
+    @ProxyMethod("requestPendingIntentFlush") public static class RequestPendingIntentFlush extends DropRegistration {}
+    @ProxyMethod("injectLocation") public static class InjectLocation extends DropRegistration {}
+    @ProxyMethod("addTestProvider") public static class AddTestProvider extends DropRegistration {}
+    @ProxyMethod("setTestProviderLocation") public static class SetTestProviderLocation extends DropRegistration {}
+    @ProxyMethod("setTestProviderEnabled") public static class SetTestProviderEnabled extends DropRegistration {}
+    @ProxyMethod("removeTestProvider") public static class RemoveTestProvider extends DropRegistration {}
+    @ProxyMethod("setLocationEnabledForUser") public static class SetLocationEnabledForUser extends DropRegistration {}
+    @ProxyMethod("startGnssBatch") public static class StartGnssBatch extends DropRegistration {}
+    @ProxyMethod("flushGnssBatch") public static class FlushGnssBatch extends DropRegistration {}
+    @ProxyMethod("stopGnssBatch") public static class StopGnssBatch extends DropRegistration {}
+
+    @ProxyMethod("getGnssAntennaInfos")
+    public static class GetGnssAntennaInfos extends MethodHook {
+        @Override protected Object hook(Object who, Method method, Object[] args) {
+            return Collections.emptyList();
+        }
+    }
+
+    @ProxyMethod("getGnssBatchSize")
+    public static class GetGnssBatchSize extends MethodHook {
+        @Override protected Object hook(Object who, Method method, Object[] args) {
+            return 0;
+        }
+    }
+
+    @ProxyMethod("getBackgroundThrottlingWhitelist")
+    public static class GetBackgroundThrottlingWhitelist extends MethodHook {
+        @Override protected Object hook(Object who, Method method, Object[] args) {
+            return new String[0];
+        }
+    }
 }
