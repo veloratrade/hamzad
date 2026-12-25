@@ -66,8 +66,11 @@ object MissingApps {
         rememberInstallers(context, live)
         val disk = Engine.listClonesFromDisk(context)
         return CloneList.withMissingApps(live, disk) { phoneApp(context, it) }.map {
-            if (it.needsApp) CloneInfo(it.clone, running = false, googlePlay = false, needsApp = true)
-            else CloneStatus.of(it.clone)
+            when {
+                it.needsApp -> CloneInfo(it.clone, running = false, googlePlay = false, needsApp = true)
+                it.notLoaded -> CloneInfo(it.clone, running = false, googlePlay = false, notLoaded = true)
+                else -> CloneStatus.of(it.clone)
+            }
         }
     }
 

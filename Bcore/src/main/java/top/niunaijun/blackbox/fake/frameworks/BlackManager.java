@@ -1,6 +1,7 @@
 package top.niunaijun.blackbox.fake.frameworks;
 
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.IInterface;
 import android.util.Log;
 
@@ -66,7 +67,11 @@ public abstract class BlackManager<Service extends IInterface> {
             mServiceCreationFailed.set(false);
         }
 
-        if (mService != null && mService.asBinder().pingBinder() && mService.asBinder().isBinderAlive()) {
+        if (mService != null && mService.asBinder().isBinderAlive()
+                && (Looper.myLooper() == Looper.getMainLooper() || mService.asBinder().pingBinder())) {
+            // 0.2.22: pingBinder() is a synchronous Binder round-trip; on a copy's main
+            // thread it ANR'd when the engine was busy/dead (#7/#8). Death recipient +
+            // isBinderAlive are enough on the main thread; real call failure clears cache.
             return mService;
         }
 
@@ -171,7 +176,8 @@ public abstract class BlackManager<Service extends IInterface> {
             return false;
         }
         try {
-            return mService.asBinder().pingBinder() && mService.asBinder().isBinderAlive();
+            return mService.asBinder().isBinderAlive()
+                    && (Looper.myLooper() == Looper.getMainLooper() || mService.asBinder().pingBinder());
         } catch (Exception e) {
             Log.w(TAG, "Service health check failed for " + getServiceName(), e);
             return false;

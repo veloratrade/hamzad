@@ -36,6 +36,11 @@
             android:name=".CopiesSmokeActivity"
             android:exported="true"
             android:theme="@style/Theme.MultiClone.Transparent" />
+        <!-- Debug builds only (0.2.22+): delete one copy, others remain, re-clone same app. -->
+        <activity
+            android:name=".DeleteRecloneSmokeActivity"
+            android:exported="true"
+            android:theme="@style/Theme.MultiClone.Transparent" />
         <!-- Debug builds only (0.2.17+): one dialog / menu / screen for the UI screenshots. -->
         <activity
             android:name=".UiGallerySmokeActivity"

@@ -676,6 +676,14 @@ public class BPackageManager extends BlackManager<IBPackageManagerService> {
         }
     }
 
+    public void recoverUninstallTransactions(String packageName) {
+        try {
+            getService().recoverUninstallTransactions(packageName);
+        } catch (RemoteException e) {
+            throw new IllegalStateException("Could not recover uninstall state for " + packageName, e);
+        }
+    }
+
     public void uninstallPackage(String packageName) {
         try {
             getService().uninstallPackage(packageName);

@@ -11,12 +11,8 @@ def releaseSigningConfigured = releaseStoreFile != null && !releaseStoreFile.isE
 // gradle.properties (hamzadWebClientId); env / GitHub Actions secret HAMZAD_WEB_CLIENT_ID overrides
 // it. Empty = the Google part of backup is hidden (local file export/import still works).
 def hamzadWebClientId = (env["HAMZAD_WEB_CLIENT_ID"]?.trim() ?: "") ?: (project.findProperty("hamzadWebClientId")?.toString()?.trim() ?: "")
-// 0.2.18 automatic crash reports: fine-grained token (Issues read/write on
-// veloratrade/hamzad-reports only), from the Actions secret HAMZAD_REPORTS_TOKEN, which build.yml
-// passes only to the release build of a push to main. Release builds only; anything that is not a
-// plain token is ignored. Empty = no report is sent (debug, PR and local builds).
-def hamzadReportsToken = (env["HAMZAD_REPORTS_TOKEN"]?.trim() ?: "")
-if (!(hamzadReportsToken ==~ /[A-Za-z0-9_]{20,255}/)) hamzadReportsToken = ""
+// 0.2.22: no GitHub credential is ever baked into the APK. Automatic/manual GitHub reporting
+// stays off until a server-side relay exists; reports remain queued locally (CrashReporter).
 
 android {
     namespace 'com.velora.multiclone'
@@ -29,8 +25,8 @@ android {
         //noinspection ExpiredTargetSdkVersion: required by the virtualization engine (see root build.gradle)
         // -PmcTarget=NN overrides it for the emulator smoke test matrix.
         targetSdk(project.findProperty("mcTarget")?.toString()?.toInteger() ?: rootProject.ext.targetSdkVersion)
-        versionCode 24
-        versionName "0.2.21"
+        versionCode 25
+        versionName "0.2.22"
         buildConfigField "String", "HAMZAD_WEB_CLIENT_ID", "\"${hamzadWebClientId}\""
         ndk {
             // 64-bit games + 32-bit games. -PmcAbis=x86_64 (comma list) replaces them for the
@@ -58,7 +54,7 @@ android {
             buildConfigField "String", "HAMZAD_REPORTS_TOKEN", "\"\""
         }
         release {
-            buildConfigField "String", "HAMZAD_REPORTS_TOKEN", "\"${hamzadReportsToken}\""
+            buildConfigField "String", "HAMZAD_REPORTS_TOKEN", "\"\""
             if (releaseSigningConfigured) {
                 signingConfig signingConfigs.release
             }

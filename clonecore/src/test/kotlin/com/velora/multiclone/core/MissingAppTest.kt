@@ -20,13 +20,16 @@ class MissingAppTest {
             Row("all live", listOf(a0, b0), listOf(a0, b0), listOf(a0 to false, b0 to false)),
             Row("archived app kept", listOf(a0), listOf(a0, b0), listOf(a0 to false, b0 to true)),
             Row("uninstalled app kept", listOf(a0), listOf(a0, z0), listOf(a0 to false, z0 to true)),
-            Row("app present, engine skipped: not added", listOf(a0), listOf(a0, a1), listOf(a0 to false)),
+            Row("app present, engine skipped: kept as notLoaded", listOf(a0), listOf(a0, a1), listOf(a0 to false, a1 to false)),
             Row("nothing live (app gone), still listed", emptyList(), listOf(z0, b0), listOf(b0 to true, z0 to true)),
             Row("empty", emptyList(), emptyList(), emptyList()),
         )
         for (r in rows) {
-            val got = CloneList.withMissingApps(r.live, r.disk) { states.getValue(it) }.map { it.clone to it.needsApp }
-            assertEquals(r.name, r.want, got)
+            val listed = CloneList.withMissingApps(r.live, r.disk) { states.getValue(it) }
+            assertEquals(r.name, r.want, listed.map { it.clone to it.needsApp })
+            if (r.name.contains("notLoaded")) {
+                assertEquals(r.name, listOf(false, true), listed.map { it.notLoaded })
+            }
         }
     }
 

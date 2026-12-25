@@ -671,8 +671,33 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
     @Override
     public InstallResult installPackageAsUser(String file, InstallOption option, int userId) {
         synchronized (mInstallLock) {
+            // 0.2.22: a committed delete whose quarantine cleanup was deferred must be
+            // reconciled before cloning again; otherwise its journal/quarantine can block
+            // the new install. Best-effort here (target package is known to the caller,
+            // which also calls recoverUninstallTransactions(packageName) explicitly).
+            try {
+                recoverUninstallTransactions();
+            } catch (RuntimeException recoveryError) {
+                Slog.w(TAG, "uninstall recovery before install deferred: " + recoveryError);
+            }
             synchronized (mSettings.mAppIdRegistryLock) {
                 return installPackageAsUserLocked(file, option, userId, null);
+            }
+        }
+    }
+
+    @Override
+    public void recoverUninstallTransactions(String packageName) {
+        synchronized (mInstallLock) {
+            try {
+                mUninstallTransactions.recoverPackage(packageName,
+                        this::isPersistedUninstallCommitted, this::applyRecoveredUninstall);
+                if (mUninstallTransactions.hasUnresolved(packageName)) {
+                    throw new IOException("Uninstall transaction remains unresolved for " + packageName);
+                }
+            } catch (IOException error) {
+                throw new IllegalStateException("Could not recover uninstall transaction for "
+                        + packageName + "; package operation is blocked", error);
             }
         }
     }
@@ -921,8 +946,11 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
                 }
             });
         } catch (IOException cleanupFailure) {
-            throw uninstallFailure("Uninstall committed but quarantine cleanup will be retried",
-                    packageName, userId, cleanupFailure);
+            // 0.2.22: deletion is already durably committed. Deferred quarantine cleanup is
+            // not a failed delete: keep the journal for recovery/retry (next package op or
+            // re-clone) and let the caller's remaining cleanup continue.
+            Slog.w(TAG, "Uninstall committed but quarantine cleanup will be retried for "
+                    + packageName + " user " + userId + ": " + cleanupFailure);
         }
     }
 
@@ -964,18 +992,6 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
         }
     }
 
-    private void recoverUninstallTransactions(String packageName) {
-        try {
-            mUninstallTransactions.recoverPackage(packageName,
-                    this::isPersistedUninstallCommitted, this::applyRecoveredUninstall);
-            if (mUninstallTransactions.hasUnresolved(packageName)) {
-                throw new IOException("Uninstall transaction remains unresolved for " + packageName);
-            }
-        } catch (IOException error) {
-            throw new IllegalStateException("Could not recover uninstall transaction for "
-                    + packageName + "; package operation is blocked", error);
-        }
-    }
 
     private void applyRecoveredUninstall(UninstallTransactionManager.Journal journal) {
         applyCommittedUninstall(journal);

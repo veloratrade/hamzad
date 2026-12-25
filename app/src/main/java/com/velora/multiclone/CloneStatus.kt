@@ -9,7 +9,7 @@ import top.niunaijun.blackbox.core.env.BEnvironment
  * What a copy's card shows besides its name: running now, Google Play services in its slot, and
  * (0.2.10) [needsApp]: its phone app is uninstalled/archived («نیاز به برنامه», MissingApps).
  */
-data class CloneInfo(val clone: Clone, val running: Boolean, val googlePlay: Boolean, val needsApp: Boolean = false)
+data class CloneInfo(val clone: Clone, val running: Boolean, val googlePlay: Boolean, val needsApp: Boolean = false, val notLoaded: Boolean = false)
 
 object CloneStatus {
     private const val GMS = "com.google.android.gms"

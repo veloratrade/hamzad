@@ -31,6 +31,7 @@ public final class BroadcastPolicy {
             "android.intent.action.USER_PRESENT",
             "android.intent.action.TIME_TICK",
             "android.intent.action.TIME_SET",
+            "android.intent.action.DATE_CHANGED",
             "android.intent.action.TIMEZONE_CHANGED",
             "android.intent.action.BATTERY_CHANGED",
             "android.intent.action.BATTERY_LOW",
@@ -65,6 +66,13 @@ public final class BroadcastPolicy {
     static final String[] RESULT_TO_UNORDERED_34 = {
             "android.intent.action.SCREEN_ON",
             "android.intent.action.SCREEN_OFF",
+            // 0.2.22 reports #16/#18/#19: Android also waits for these state broadcasts;
+            // main thread idle in nativePollOnce still ANR'd because finish was never sent.
+            "android.os.action.DEVICE_IDLE_MODE_CHANGED",
+            "android.os.action.LIGHT_DEVICE_IDLE_MODE_CHANGED",
+            "android.intent.action.DATE_CHANGED",
+            "android.intent.action.TIME_SET",
+            "android.intent.action.TIMEZONE_CHANGED",
     };
 
     /** Bursty state broadcasts merged for copies of Google Play services. */
