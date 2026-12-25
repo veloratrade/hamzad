@@ -440,7 +440,12 @@ if [ "$G0" = "$G1" ] && [ "$V0" = "$V1" ]; then res "(info) no Google update dur
 else res "(info) Google packages UPDATED during the run: gms $G0 -> $G1, vending $V0 -> $V1 (Play Store blocked: $PS_BLOCK)"; fi
 echo "======== results (GMS, API $SDK)"; cat $OUT/result.txt
 # Surface failing phases as annotations so the cause is visible without log access.
-grep -E " FAIL( |$)|soak[0-9]+s |gms30s |GMS API|upgrade-list|native |io |clean |fresh |relaunch " $OUT/result.txt | while IFS= read -r line; do echo "::error title=GMS smoke API $SDK::$line"; done || true
+# GitHub keeps at most 10 annotations per step, so emit ONLY the gate-relevant lines,
+# failures first: the earlier broad grep filled the cap with native/info lines and the
+# actual FAIL/soak/io lines never became visible (run 51784894592, all GMS APIs).
+{ grep -E " FAIL( |$)" $OUT/result.txt || true
+  grep -E "^soak soak[0-9]+s |^io (IO|phone) |^upgrade gms30s |^clean gms30s " $OUT/result.txt || true
+} | head -9 | while IFS= read -r line; do echo "::error title=GMS smoke API $SDK::$line"; done || true
 [ $RESULT = 0 ] && echo "GMS SMOKE PASS" || echo "GMS SMOKE FAIL"
 [ $RESULT = 0 ] && echo PASS > $OUT/verdict.txt || echo FAIL > $OUT/verdict.txt
 exit $RESULT
