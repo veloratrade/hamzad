@@ -388,7 +388,9 @@ soak() {
     for k in appset loc last modules; do
       cv=$(echo "$l" | grep -oE " $k=[^ ]*" | cut -d= -f2); nv=$(napi $k)
       if [ -z "$cv" ] || [ "$cv" = TIMEOUT ] || { [ "${nv#OK}" != "$nv" ] && [ "${cv#OK}" = "$cv" ]; }; then
-        badr=$((badr+1)); echo "$name: GMS API $k in the copy: ${cv:-missing} (native: ${nv:-none}) in: $l"; break
+        badr=$((badr+1)); echo "$name: GMS API $k in the copy: ${cv:-missing} (native: ${nv:-none}) in: $l"
+        [ "$badr" = 1 ] && res "soak-detail first bad GMS API $k copy=${cv:-missing} native=${nv:-none} round: $l"
+        break
       fi
     done
   done < <(grep -oE "MCSMOKE.*GMSAPI round=.*" $f | sed 's/^.*GMSAPI /GMSAPI /')
@@ -444,7 +446,7 @@ echo "======== results (GMS, API $SDK)"; cat $OUT/result.txt
 # failures first: the earlier broad grep filled the cap with native/info lines and the
 # actual FAIL/soak/io lines never became visible (run 51784894592, all GMS APIs).
 { grep -E " FAIL( |$)" $OUT/result.txt || true
-  grep -E "^soak soak[0-9]+s |^io (IO|phone) |^upgrade gms30s |^clean gms30s " $OUT/result.txt || true
+  grep -E "^soak soak[0-9]+s |^soak-detail |^native gms=|^io (IO|phone) |^upgrade gms30s |^clean gms30s " $OUT/result.txt || true
 } | head -9 | while IFS= read -r line; do echo "::error title=GMS smoke API $SDK::$line"; done || true
 [ $RESULT = 0 ] && echo "GMS SMOKE PASS" || echo "GMS SMOKE FAIL"
 [ $RESULT = 0 ] && echo PASS > $OUT/verdict.txt || echo FAIL > $OUT/verdict.txt
