@@ -1,10 +1,25 @@
 # Automatic problem reports (crashes 0.2.18+, every problem 0.2.20)
 
-0.2.22 security fix: **no GitHub credential is baked into any APK**. The previous design put a
-reports-repository token in release `BuildConfig`, where anyone with the APK could extract it.
-Until a server-side relay (authenticated, rate-limited, spam-filtered) exists, automatic and
-manual GitHub reporting are off; reports stay queued locally on the phone. The old token must be
-revoked/rotated in GitHub settings because already-distributed APKs may contain it.
+0.2.22 owner decision — two builds, one codebase:
+- **Owner private-test build** (`-private-test` version suffix, CI artifact
+  `MultiClone-PRIVATE-TEST-do-not-share`, 7-day retention): the reports token is injected from
+  the CI secret so automatic/manual reports reach GitHub, as before. This file must never be
+  shared or published: anyone with it can extract the token and access the private reports repo.
+  The token itself is not deleted by this change; it lives in GitHub secrets/settings.
+- **Public release build**: no GitHub credential in the APK (CI scans and fails on a token
+  pattern). Reporting goes through the server-side relay below when `HAMZAD_REPORTS_RELAY_URL`
+  (https) is configured at build time; otherwise reporting is safely off and reports stay
+  queued locally on the phone (same caps/hourly rule, WorkManager retry).
+
+## Relay contract (public build)
+`POST <relay>` JSON per report: `{manual, kind, sig, title, body, labels, versionName,
+versionCode}` with header `X-Hamzad-Install: <random per-install UUID>` (rate-limit key only,
+no account/device identity) and `User-Agent: Hamzad/<version>`. The relay holds the GitHub
+token server-side and must: validate shape/size, rate-limit per install id + IP, spam-filter,
+dedupe by `sig` label/title mark (create or comment, hourly rule), and return 2xx only when
+accepted (429/5xx = phone retries later; other 4xx = phone drops the report). To activate,
+the owner provides an https endpoint implementing this (any small serverless function) and sets
+`HAMZAD_REPORTS_RELAY_URL` for the public build; no app change is then needed.
 
 ## What a report holds
 Device manufacturer and model, Android version and API level, OS skin and version (HyperOS/MIUI,

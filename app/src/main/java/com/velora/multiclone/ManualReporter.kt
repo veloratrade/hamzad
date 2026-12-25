@@ -90,7 +90,12 @@ object ManualReporter {
         val body = JSONObject().put("title", o.optString("title")).put("body", o.optString("body"))
             .put("labels", JSONArray(ManualReports.labels()))
         try {
-            try {
+            if (BuildConfig.HAMZAD_REPORTS_TOKEN.isEmpty() && CrashReporter.relayEnabled) {
+                // Public build: the relay files the issue server-side; no credential on the phone.
+                CrashReporter.relayPost(context, body.put("manual", true)
+                    .put("versionName", BuildConfig.VERSION_NAME)
+                    .put("versionCode", BuildConfig.VERSION_CODE))
+            } else try {
                 CrashReporter.http("POST", CrashReports.ISSUES_URL, body)
             } catch (e: CrashReporter.HttpError) {
                 if (!CrashReports.retryWithoutLabels(e.code)) throw e

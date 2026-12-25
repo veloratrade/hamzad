@@ -11,8 +11,17 @@ def releaseSigningConfigured = releaseStoreFile != null && !releaseStoreFile.isE
 // gradle.properties (hamzadWebClientId); env / GitHub Actions secret HAMZAD_WEB_CLIENT_ID overrides
 // it. Empty = the Google part of backup is hidden (local file export/import still works).
 def hamzadWebClientId = (env["HAMZAD_WEB_CLIENT_ID"]?.trim() ?: "") ?: (project.findProperty("hamzadWebClientId")?.toString()?.trim() ?: "")
-// 0.2.22: no GitHub credential is ever baked into the APK. Automatic/manual GitHub reporting
-// stays off until a server-side relay exists; reports remain queued locally (CrashReporter).
+// 0.2.22 owner decision: the reports token is kept ONLY in the owner's private test build
+// (HAMZAD_PRIVATE_TEST=1, built by CI as a separate, clearly named artifact that must never be
+// shared or published). The public release build never carries a GitHub credential; it reports
+// through the server-side relay (HAMZAD_REPORTS_RELAY_URL, https only) when one is configured,
+// otherwise reporting is safely off and reports stay queued locally (CrashReporter).
+def hamzadPrivateTest = (env["HAMZAD_PRIVATE_TEST"]?.trim() == "1") ||
+        (project.findProperty("hamzadPrivateTest")?.toString()?.trim() == "true")
+def hamzadReportsToken = hamzadPrivateTest ? (env["HAMZAD_REPORTS_TOKEN"]?.trim() ?: "") : ""
+def hamzadRelayUrlRaw = (env["HAMZAD_REPORTS_RELAY_URL"]?.trim() ?: "") ?:
+        (project.findProperty("hamzadReportsRelayUrl")?.toString()?.trim() ?: "")
+def hamzadRelayUrl = hamzadRelayUrlRaw.startsWith("https://") ? hamzadRelayUrlRaw : ""
 
 android {
     namespace 'com.velora.multiclone'
@@ -28,6 +37,8 @@ android {
         versionCode 25
         versionName "0.2.22"
         buildConfigField "String", "HAMZAD_WEB_CLIENT_ID", "\"${hamzadWebClientId}\""
+        buildConfigField "boolean", "HAMZAD_PRIVATE_TEST", "${hamzadPrivateTest}"
+        buildConfigField "String", "HAMZAD_REPORTS_RELAY_URL", "\"${hamzadRelayUrl}\""
         ndk {
             // 64-bit games + 32-bit games. -PmcAbis=x86_64 (comma list) replaces them for the
             // x86_64 emulator smoke test only; release builds never set it.
@@ -54,7 +65,10 @@ android {
             buildConfigField "String", "HAMZAD_REPORTS_TOKEN", "\"\""
         }
         release {
-            buildConfigField "String", "HAMZAD_REPORTS_TOKEN", "\"\""
+            // Non-empty ONLY in the owner's private test build (see above); the public
+            // release build always gets an empty token and reports via the relay.
+            buildConfigField "String", "HAMZAD_REPORTS_TOKEN", "\"${hamzadReportsToken}\""
+            if (hamzadPrivateTest) versionNameSuffix "-private-test"
             if (releaseSigningConfigured) {
                 signingConfig signingConfigs.release
             }

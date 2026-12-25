@@ -39,8 +39,13 @@ import java.util.concurrent.TimeUnit
  *   cap ([CrashReports.MAX_NEW_PER_DAY] new issues, [CrashReports.MAX_COMMENTS_PER_DAY] comments a
  *   day). 0.2.20: also ANR / native crash / kill exits ([ExitReports]) and non-fatal problems
  *   ([NonFatal]); an hourly job reads the exit history and sends what waits.
- * - Sending is on only in the release build from main (BuildConfig.HAMZAD_REPORTS_TOKEN, set by
- *   CI); debug and PR builds have no token and send nothing.
+ * - Sending paths (0.2.22 owner decision): the owner's PRIVATE test build carries the reports
+ *   token (BuildConfig.HAMZAD_REPORTS_TOKEN, injected by CI only for that artifact, never to be
+ *   shared/published) and files issues directly. The PUBLIC release build carries no GitHub
+ *   credential; it POSTs each queued report to the server-side relay
+ *   (BuildConfig.HAMZAD_REPORTS_RELAY_URL, https only) when configured, and the relay — which
+ *   holds the token server-side, rate-limits and dedupes by signature — files the issue.
+ *   With neither, sending is off and reports stay queued locally.
  *
  * Works the same from API 26 up (plain HttpURLConnection, org.json, WorkManager); nothing here
  * needs unrestricted battery.
@@ -61,7 +66,8 @@ object CrashReporter {
     private const val STATE = "sent.json"
     private const val WORK = "hamzad-crash-reports"
 
-    val enabled: Boolean get() = BuildConfig.HAMZAD_REPORTS_TOKEN.isNotEmpty()
+    val relayEnabled: Boolean get() = BuildConfig.HAMZAD_REPORTS_RELAY_URL.startsWith("https://")
+    val enabled: Boolean get() = BuildConfig.HAMZAD_REPORTS_TOKEN.isNotEmpty() || relayEnabled
 
     private fun dir(dataDir: String) = File(dataDir, DIR)
 
@@ -256,6 +262,39 @@ object CrashReporter {
         }
     }
 
+    /** Anonymous per-install id for relay rate limiting (random, no account/device identity). */
+    internal fun installId(context: Context): String {
+        val f = File(dir(context.applicationInfo.dataDir), "install-id")
+        val existing = runCatching { f.readText().trim() }.getOrDefault("")
+        if (existing.length in 16..64) return existing
+        val id = java.util.UUID.randomUUID().toString()
+        runCatching { f.parentFile?.mkdirs(); f.writeText(id) }
+        return id
+    }
+
+    /**
+     * POSTs one report payload to the relay (public build). No credential leaves the phone;
+     * the relay authenticates to GitHub server-side. Throws [HttpError] on non-2xx.
+     */
+    internal fun relayPost(context: Context, payload: JSONObject) {
+        val c = URL(BuildConfig.HAMZAD_REPORTS_RELAY_URL).openConnection() as HttpURLConnection
+        try {
+            c.requestMethod = "POST"
+            c.connectTimeout = 20_000
+            c.readTimeout = 30_000
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            c.setRequestProperty("User-Agent", "Hamzad/" + BuildConfig.VERSION_NAME)
+            c.setRequestProperty("X-Hamzad-Install", installId(context))
+            c.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+            val code = c.responseCode
+            if (code !in 200..299) throw HttpError(code)
+            runCatching { c.inputStream.use { it.readBytes() } }
+        } finally {
+            c.disconnect()
+        }
+    }
+
     private val ISO = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
 
     private fun parseTime(s: String?): Long? = runCatching { synchronized(ISO) { ISO.parse(s!!)!!.time } }.getOrNull()
@@ -327,6 +366,7 @@ object CrashReporter {
     @Synchronized
     fun sendAll(context: Context): Boolean {
         if (!enabled) return true
+        if (BuildConfig.HAMZAD_REPORTS_TOKEN.isEmpty()) return sendAllViaRelay(context)
         val d = dir(context.applicationInfo.dataDir)
         val now = System.currentTimeMillis()
         val files = pendingFiles(d, now)
@@ -383,6 +423,54 @@ object CrashReporter {
         } catch (e: org.json.JSONException) {
             Log.w(TAG, "reports: unexpected answer: ${e.message}")
             return true
+        } finally {
+            writeState(d, state, now)
+        }
+        return true
+    }
+
+    /**
+     * Public build: one POST per queued report to the relay; the relay dedupes by signature
+     * and files/comments the GitHub issue. Same on-phone caps and hourly rule as the direct
+     * path; 429/5xx/network keeps the file for the WorkManager retry, other 4xx drops it.
+     */
+    @Synchronized
+    private fun sendAllViaRelay(context: Context): Boolean {
+        val d = dir(context.applicationInfo.dataDir)
+        val now = System.currentTimeMillis()
+        val files = pendingFiles(d, now)
+        val drop = CrashReports.toDrop(files.map { it.second }, now)
+        val state = readState(d)
+        val device = device()
+        try {
+            for ((f, p) in files.sortedBy { it.second.time }) {
+                if (p.sig in drop) { f.delete(); continue }
+                if (!CrashReports.mayPost(state.issues, now, CrashReports.MAX_NEW_PER_DAY)) break
+                if (CrashReports.route(state.known, p.sig, state.lastBySig[p.sig], now) == CrashReports.Route.WAIT) continue
+                val payload = JSONObject()
+                    .put("manual", false)
+                    .put("kind", p.kind)
+                    .put("sig", p.sig)
+                    .put("title", CrashReports.title(p))
+                    .put("body", CrashReports.issueBody(device, p, utc(p.time)))
+                    .put("labels", JSONArray(CrashReports.labels(p.kind, p.sig)))
+                    .put("versionName", BuildConfig.VERSION_NAME)
+                    .put("versionCode", BuildConfig.VERSION_CODE)
+                try {
+                    relayPost(context, payload)
+                } catch (e: HttpError) {
+                    if (e.code == 429 || e.code >= 500) return false
+                    Log.w(TAG, "relay refused report ${p.sig}: ${e.code}")
+                    f.delete(); continue
+                }
+                state.issues.add(now)
+                state.lastBySig[p.sig] = now
+                f.delete()
+                Log.i(TAG, "report ${p.kind} ${p.sig} sent via relay")
+            }
+        } catch (e: IOException) {
+            Log.w(TAG, "reports not sent via relay (network): ${e.javaClass.simpleName}")
+            return false
         } finally {
             writeState(d, state, now)
         }

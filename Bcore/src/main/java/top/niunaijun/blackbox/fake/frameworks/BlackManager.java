@@ -30,8 +30,41 @@ public abstract class BlackManager<Service extends IInterface> {
     
     
     private static final AtomicInteger globalServiceFailureCount = new AtomicInteger(0);
-    private static final long GLOBAL_FAILURE_RESET_INTERVAL_MS = 30000; 
+    private static final long GLOBAL_FAILURE_RESET_INTERVAL_MS = 30000;
     private static long lastGlobalFailureReset = 0;
+    // 0.2.22 circuit breaker: when the :black engine is dying/dead, every manager used to
+    // retry binder creation independently, piling synchronous Binder traffic onto a dead
+    // server (ANR reports). After CIRCUIT_FAILURE_THRESHOLD failures inside the reset
+    // window, getService() fails fast (null) for CIRCUIT_OPEN_MS; callers already handle
+    // a null service. A successful creation closes the circuit.
+    private static final int CIRCUIT_FAILURE_THRESHOLD = 5;
+    private static final long CIRCUIT_OPEN_MS = 5000;
+    private static volatile long circuitOpenUntil = 0;
+
+    private static boolean circuitOpen() {
+        return System.currentTimeMillis() < circuitOpenUntil;
+    }
+
+    private static void noteGlobalFailure() {
+        long now = System.currentTimeMillis();
+        synchronized (BlackManager.class) {
+            if (now - lastGlobalFailureReset > GLOBAL_FAILURE_RESET_INTERVAL_MS) {
+                lastGlobalFailureReset = now;
+                globalServiceFailureCount.set(0);
+            }
+            if (globalServiceFailureCount.incrementAndGet() >= CIRCUIT_FAILURE_THRESHOLD) {
+                circuitOpenUntil = now + CIRCUIT_OPEN_MS;
+                globalServiceFailureCount.set(0);
+                lastGlobalFailureReset = now;
+                Log.w(TAG, "engine service circuit open for " + CIRCUIT_OPEN_MS + "ms (fail-fast)");
+            }
+        }
+    }
+
+    private static void noteGlobalSuccess() {
+        globalServiceFailureCount.set(0);
+        circuitOpenUntil = 0;
+    }
 
     // MultiClone: every manager registers itself so the main process can drop all cached
     // server binders at once when the engine server stops answering (see clearAllServiceCaches).
@@ -56,7 +89,10 @@ public abstract class BlackManager<Service extends IInterface> {
     protected abstract String getServiceName();
 
     public Service getService() {
-        
+        if (mService == null && circuitOpen()) {
+            return null; // fail fast while the engine is down; recovery rebinds separately
+        }
+
         if (mServiceCreationFailed.get()) {
             long currentTime = System.currentTimeMillis();
             if (currentTime - mLastRetryTime < RETRY_TIMEOUT_MS) {
@@ -141,8 +177,9 @@ public abstract class BlackManager<Service extends IInterface> {
                 }
                 
                 Log.d(TAG, "Successfully created service: " + getServiceName());
-                mServiceCreationFailed.set(false); 
-                mLastServiceCreationTime = currentTime; 
+                mServiceCreationFailed.set(false);
+                mLastServiceCreationTime = currentTime;
+                noteGlobalSuccess();
             } else {
                 Log.w(TAG, "Failed to create service instance for: " + getServiceName());
                 markServiceCreationFailed();
@@ -159,6 +196,7 @@ public abstract class BlackManager<Service extends IInterface> {
     private void markServiceCreationFailed() {
         mServiceCreationFailed.set(true);
         mLastRetryTime = System.currentTimeMillis();
+        noteGlobalFailure();
     }
     
     
