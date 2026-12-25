@@ -232,8 +232,19 @@ object Engine {
         // The copy's task in recents reads its color from the presentation store: make sure
         // it is there before the copy's first activity starts.
         CloneLook.ensure(listOf(clone))
+        // 0.2.22 recovery (reports #23/#24): a stale committed uninstall journal for this
+        // package must never make its remaining clones unlaunchable. Reconcile first
+        // (deferred quarantine GC is non-blocking), then launch; one retry after recovery.
+        runCatching { core().recoverUninstallTransactions(clone.packageName) }
+            .onFailure { CrashLog.note("launch reconcile deferred for ${clone.packageName}: ${it.message}") }
         syncGoogleServices(context, clone.slot)
-        val ok = core().launchApk(clone.packageName, clone.slot)
+        var ok = core().launchApk(clone.packageName, clone.slot)
+        if (!ok) {
+            CrashLog.note("launch returned false for ${clone.packageName}@${clone.slot}; recovering engine and retrying once")
+            runCatching { EngineLink.ensureServer() }
+            runCatching { core().recoverUninstallTransactions(clone.packageName) }
+            ok = core().launchApk(clone.packageName, clone.slot)
+        }
         // 0.2.21: a user's launch is watched; ending on Hamzad's own screen is reported (LaunchWatch)
         if (source != null) runCatching {
             val component = runCatching {
