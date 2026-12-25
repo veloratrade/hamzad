@@ -34,6 +34,15 @@ EOF
 # adb_retry_run <adb args...> : run $ADB_REAL with the retry rule above
 adb_retry_run() {
   local real="${ADB_REAL:?}" max="${ADB_RETRIES:-2}" n=0 rc o e child
+  # Streaming logcat (no -d dump) must pass through unbuffered: the retry rule below
+  # captures stdout to a temp file and only prints it after the command ends, so a
+  # long-running `adb logcat > file &` (the GMS soak capture) left the file empty for
+  # the whole soak and every grep over it counted 0 (list=0/6, relaunch=0, rounds=0
+  # on all GMS APIs, run 51794969432). A stream that dies mid-way is a real failure
+  # the caller sees; it is never retried.
+  if [ "${1:-}" = logcat ]; then
+    case " $* " in *" -d "*) ;; *) exec "$real" "$@" ;; esac
+  fi
   o=$(mktemp); e=$(mktemp)
   trap 'kill $child 2>/dev/null; rm -f "$o" "$e"; exit 143' TERM INT
   exec 3<&0   # an async command's stdin would be /dev/null; keep the caller's
