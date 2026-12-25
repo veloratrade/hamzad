@@ -19,9 +19,28 @@ public final class StartGate {
     public static final long WAIT_FOR_STARTING_MS = 25_000L;
     public static final int MAX_ROUNDS = 3;
 
+    /** old signature: a record without a running start (kept for callers/tests) */
     public static int forExisting(boolean exists, boolean attached, boolean alive) {
+        return forExisting(exists, false, attached, alive);
+    }
+
+    /**
+     * @param starting another thread reserved this record and has not committed/rolled back yet.
+     *                 Its client may already be attached (bActivityThread set) before the commit,
+     *                 so a starting record is never handed out, alive or not.
+     */
+    public static int forExisting(boolean exists, boolean starting, boolean attached, boolean alive) {
         if (!exists) return START_NEW;
-        if (!attached) return WAIT_FOR_STARTING;
+        if (starting) return WAIT_FOR_STARTING;
+        if (!attached) return DROP_STALE; // committed but never attached: a leftover, not a start
         return alive ? RETURN_EXISTING : DROP_STALE;
+    }
+
+    /**
+     * Look at the map (round 0..MAX_ROUNDS); waiting is allowed after rounds 0..MAX_ROUNDS-1 only,
+     * so the record is checked once more after the last wait before giving up.
+     */
+    public static boolean mayWait(int round) {
+        return round < MAX_ROUNDS;
     }
 }

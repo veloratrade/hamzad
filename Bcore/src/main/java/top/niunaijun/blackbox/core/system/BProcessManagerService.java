@@ -68,7 +68,7 @@ public class BProcessManagerService implements ISystemService {
         // <black>:0" = no free binder thread) until the copy hit its startup ANR, and the main
         // process saw an engine that never answered. Now a start reserves its record under the lock,
         // talks to the copy WITHOUT the lock, and commits or rolls back under the lock again.
-        for (int round = 0; round < StartGate.MAX_ROUNDS; round++) {
+        for (int round = 0; round <= StartGate.MAX_ROUNDS; round++) {
             ProcessRecord pending = null;
             ProcessRecord app = null;
             int slot = bpid;
@@ -83,7 +83,8 @@ public class BProcessManagerService implements ISystemService {
                 }
                 if (slot == -1) {
                     ProcessRecord existing = bProcess.get(processKey);
-                    switch (StartGate.forExisting(existing != null, existing != null && existing.bActivityThread != null,
+                    switch (StartGate.forExisting(existing != null, existing != null && existing.starting,
+                            existing != null && existing.bActivityThread != null,
                             existing != null && isAlive(existing))) {
                         case StartGate.RETURN_EXISTING:
                             return existing;
@@ -99,6 +100,9 @@ public class BProcessManagerService implements ISystemService {
                             break;
                     }
                 }
+                if (pending != null && !StartGate.mayWait(round)) {
+                    break;
+                }
                 if (pending == null) {
                     app = reserveLocked(info, packageName, processName, userId, appId, buid, slot, callingBUid, bProcess, processKey);
                     if (app == null) return null;
@@ -106,7 +110,7 @@ public class BProcessManagerService implements ISystemService {
             }
             if (pending != null) {
                 // Another thread is starting this same process: wait for it outside the lock.
-                pending.initLock.block(StartGate.WAIT_FOR_STARTING_MS);
+                pending.startDone.block(StartGate.WAIT_FOR_STARTING_MS);
                 continue;
             }
             boolean ok = false;
@@ -117,6 +121,7 @@ public class BProcessManagerService implements ISystemService {
                 app.kill();
             }
             synchronized (mProcessLock) {
+                app.starting = false;
                 Map<String, ProcessRecord> bProcess = mProcessMap.get(buid);
                 String processKey = getProcessKey(packageName, processName);
                 if (!ok) {
@@ -136,6 +141,7 @@ public class BProcessManagerService implements ISystemService {
             }
             // wake threads waiting for this start (they re-check the map)
             app.initLock.open();
+            app.startDone.open();
             if (!ok) return null;
             notifyChanged();
             return app;
@@ -200,6 +206,7 @@ public class BProcessManagerService implements ISystemService {
             app.buid = appId;
             app.callingBUid = callingBUid;
             app.userId = userId;
+            app.starting = true;
 
             bProcess.put(processKey, app);
             mPidsSelfLocked.add(app);

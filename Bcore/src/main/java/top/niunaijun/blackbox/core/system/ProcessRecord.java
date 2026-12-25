@@ -15,16 +15,24 @@ import top.niunaijun.blackbox.proxy.ProxyManifest;
 public class ProcessRecord extends Binder {
     public final ApplicationInfo info;
     final public String processName;
-    public IBActivityThread bActivityThread;
+    public volatile IBActivityThread bActivityThread;
     public IInterface appThread;
     public int uid;
-    public int pid;
+    public volatile int pid;
     public int buid;
     public int bpid;
     public int callingBUid;
     public int userId;
 
     public ConditionVariable initLock = new ConditionVariable();
+    /**
+     * 0.2.22: true from the reservation under mProcessLock until the start is committed or rolled
+     * back (BProcessManagerService.startProcessLocked). bActivityThread and initLock are set during
+     * the attach, BEFORE the commit, so they cannot tell a finished start from a running one.
+     */
+    public volatile boolean starting;
+    /** opened once the start is committed or rolled back; other starts of the same copy wait on it */
+    public final ConditionVariable startDone = new ConditionVariable();
 
     public ProcessRecord(ApplicationInfo info, String processName) {
         this.info = info;
