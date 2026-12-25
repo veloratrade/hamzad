@@ -41,6 +41,8 @@ SDK=$(adb shell getprop ro.build.version.sdk | tr -d '\r'); echo "API $SDK" | te
 adb logcat -G 16M || true
 adb install -r apks/probe.apk 2>&1 | tail -1
 adb install -r apks/host.apk 2>&1 | tail -1
+# whole run's logcat (each step clears the buffer; this stream keeps everything for a failed case)
+( timeout 3300 adb logcat -v threadtime > $OUT/all-logcat.txt 2>/dev/null & )
 
 res() { echo "$*" | tee -a $OUT/result.txt; }
 verdict() { if [ "$2" = 1 ]; then res "CASE $1 PASS"; else res "CASE $1 FAIL"; RESULT=1; fi; }

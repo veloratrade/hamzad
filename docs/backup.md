@@ -159,3 +159,42 @@ unless started with `--ez first_run_offer true`.
   while the sign-in restore is unfinished.
 - Guest («ادامه به‌عنوان مهمان»): straight to the main screen; no backup / restore entry anywhere
   (settings show only «ورود با حساب گوگل»; the copy detail hides «بازگردانی کامل حساب»).
+
+## 0.2.22: «پشتیبان رمزدار» (off-device, password) — branch fix/offdevice-backup
+
+**برای کاربر.** ⚙ تنظیمات → «پشتیبان‌گیری و بازیابی» (برای همه، حتی مهمان). کاربر یک رمز انتخاب می‌کند
+(اختیاری: یادآور رمز) و یک یا هر دو جا را روشن می‌کند: «پوشه‌ی گوشی» (انتخاب پوشه با انتخابگر سیستم، مثلاً
+Documents) و «اتصال Google Drive» (پوشه‌ی پنهان همزاد در درایو خود کاربر). نسخه‌ها، داده‌شان، کلیدها و حساب‌های
+داخلشان رمزدار ذخیره می‌شوند و بعد از حذف همزاد (پوشه‌ی گوشی) یا ریست کارخانه / گوشی تازه (درایو) با همان رمز
+برمی‌گردند. رمز فراموش‌شده قابل بازیابی نیست؛ هیچ کس دیگر (حتی ما) نمی‌تواند پشتیبان را باز کند.
+
+- Format: the existing backup archive, encrypted with header mode 4 = password: Argon2id
+  (64 MiB, 3 passes, parallelism 1; params + 16-byte salt in the header, optional hint in clear),
+  AES-256-GCM chunks as before (`BackupCrypto.KeySpec.Password` / `PasswordKey`). A wrong password
+  fails the first chunk's tag → `WrongPassword`, nothing is read or changed.
+- The phone keeps only the **derived key** (salt + params + key, app-private prefs), never the
+  password, so the automatic backup runs without asking. Restoring on a phone with no password yet
+  makes the restore password the backup password (backups continue after a reinstall).
+- Places (`SafeSync`): phone folder via SAF (persisted tree permission; files `hamzad-safe-<utc>-<install>.hmzb`)
+  and Drive appDataFolder (scope `drive.appdata` only; names random, appProperties `hmzPw=1`).
+  The same file goes to every place set up; 5 newest per install are kept per place.
+- Automatic: once a day while charging and 10 min after copies are added / deleted / renamed
+  (`SafeBackupWorker`, WorkManager). Only when a password key and a place exist.
+- Restore never replaces a live copy: each chosen copy goes to its own slot if free, otherwise to the
+  lowest free slot (`SafeBackup.plan`); copies whose phone app is missing are listed, not restored.
+- First run after (re)install with no copies: if a backup is found in the folder / Drive, one
+  dialog offers «بازیابی» (`SafeRestoreOffer`). Debug builds show it only with the extra `safe_offer`.
+- Trash retention (30 days) and the 0.2.21 Google-account backup are unchanged.
+
+**Owner setup for Drive (Google Cloud project hamzad-518420):** enable *Google Drive API*;
+OAuth consent screen → add scopes `.../auth/drive.appdata`, `email`, `openid`; add test users while
+in Testing; Android OAuth client for `com.velora.multiclone` with the **release signer SHA-1**
+(the debug SHA-1 too for debug builds). Without it «اتصال Google Drive» fails; the phone folder
+works without any setup.
+
+**Tests.** clonecore `SafeBackupTest`, `SafeSyncTest` (unit). Emulator: `.github/offdevice.sh`
+(`delete-wipe.yml`, job `offdevice`, API 33/35/36/37): backup to `/sdcard/Documents/HamzadSmoke`
+(debug-only MANAGE_EXTERNAL_STORAGE via appops) → tokens/account/password not readable in the file →
+`adb uninstall` keeps the file → reinstall: wrong password restores nothing; right password restores
+both copies with login + account + password; restoring again lands in a free slot; automatic backup
+with the remembered key. Not covered: the SAF picker UI, real Google Drive, a real factory reset.
