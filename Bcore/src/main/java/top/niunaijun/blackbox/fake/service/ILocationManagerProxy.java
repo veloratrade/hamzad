@@ -352,18 +352,9 @@ public class ILocationManagerProxy extends BinderInvocationStub {
                 BLocationManager.get().removeUpdates(binder);
             }
 
-            if (BLocationManager.isFakeLocationEnable()) {
-                return defaultReturn(method);
-            }
-            try {
-                return method.invoke(who, args);
-            } catch (Exception e) {
-                if (e.getCause() instanceof SecurityException) {
-                    Log.w(TAG, "Location permission denied for removeUpdates, returning default");
-                    return defaultReturn(method);
-                }
-                throw e;
-            }
+            // Fake-off: updates were never registered with the host (blocked above), so
+            // forwarding removeUpdates would hand the host a listener it never saw.
+            return defaultReturn(method);
         }
     }
 
@@ -435,7 +426,8 @@ public class ILocationManagerProxy extends BinderInvocationStub {
             if (BLocationManager.isFakeLocationEnable()) {
                 return LocationManager.GPS_PROVIDER;
             }
-            return method.invoke(who, args);
+            // Coherent location-off (see isProviderEnabled): only passive exists.
+            return LocationManager.PASSIVE_PROVIDER;
         }
     }
 
@@ -458,7 +450,13 @@ public class ILocationManagerProxy extends BinderInvocationStub {
             if (BLocationManager.isFakeLocationEnable()) {
                 return Arrays.asList(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER);
             }
-            return method.invoke(who, args);
+            boolean enabledOnly = false;
+            if (args != null) {
+                for (Object a : args) if (a instanceof Boolean) enabledOnly = (Boolean) a;
+            }
+            return enabledOnly
+                    ? Collections.singletonList(LocationManager.PASSIVE_PROVIDER)
+                    : Arrays.asList(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER);
         }
     }
 
@@ -466,10 +464,16 @@ public class ILocationManagerProxy extends BinderInvocationStub {
     public static class IsProviderEnabled extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            if (!BLocationManager.isFakeLocationEnable()) {
-                return method.invoke(who, args);
-            }
             String provider = args != null && args.length > 0 ? (String) args[0] : null;
+            if (!BLocationManager.isFakeLocationEnable()) {
+                // Coherent location-off, like a real phone with location off: only the
+                // passive provider is enabled. Forwarding to the host reported gps/
+                // network/fused enabled while isLocationEnabled said false and
+                // location_mode=0 -- an impossible state newer GMS (25.08+, API 36/37)
+                // checkState-crashes on in gms.persistent (highpool IllegalStateException,
+                // crashloop, LocationServices API_UNAVAILABLE in the copy).
+                return Objects.equals(provider, LocationManager.PASSIVE_PROVIDER);
+            }
             return Objects.equals(provider, LocationManager.GPS_PROVIDER)
                     || Objects.equals(provider, LocationManager.NETWORK_PROVIDER)
                     || Objects.equals(provider, LocationManager.PASSIVE_PROVIDER);
@@ -481,10 +485,16 @@ public class ILocationManagerProxy extends BinderInvocationStub {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            if (!BLocationManager.isFakeLocationEnable()) {
-                return method.invoke(who, args);
-            }
             String provider = args != null && args.length > 0 ? (String) args[0] : null;
+            if (!BLocationManager.isFakeLocationEnable()) {
+                // Coherent location-off, like a real phone with location off: only the
+                // passive provider is enabled. Forwarding to the host reported gps/
+                // network/fused enabled while isLocationEnabled said false and
+                // location_mode=0 -- an impossible state newer GMS (25.08+, API 36/37)
+                // checkState-crashes on in gms.persistent (highpool IllegalStateException,
+                // crashloop, LocationServices API_UNAVAILABLE in the copy).
+                return Objects.equals(provider, LocationManager.PASSIVE_PROVIDER);
+            }
             return Objects.equals(provider, LocationManager.GPS_PROVIDER)
                     || Objects.equals(provider, LocationManager.NETWORK_PROVIDER)
                     || Objects.equals(provider, LocationManager.PASSIVE_PROVIDER);
@@ -497,6 +507,31 @@ public class ILocationManagerProxy extends BinderInvocationStub {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             return 0;
+        }
+    }
+
+    @ProxyMethod("unregisterGnssStatusCallback")
+    public static class UnregisterGnssStatusCallback extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) {
+            // registerGnssStatusCallback above is faked; never forward the unregister.
+            return defaultReturn(method);
+        }
+    }
+
+    @ProxyMethod("registerGnssMeasurementsCallback")
+    public static class RegisterGnssMeasurementsCallback extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) {
+            return method.getReturnType() == Boolean.TYPE ? false : defaultReturn(method);
+        }
+    }
+
+    @ProxyMethod("registerAntennaInfoListener")
+    public static class RegisterAntennaInfoListener extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) {
+            return method.getReturnType() == Boolean.TYPE ? false : defaultReturn(method);
         }
     }
 }
