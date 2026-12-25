@@ -70,6 +70,9 @@ dwkill() {
     sleep 2
     if timeout 30 adb logcat -d -s HamzadTrash:W 2>/dev/null | grep -q "debug kill at $at"; then
       if [ -z "$(timeout 20 adb shell pidof $HOST | tr -d '\r')" ]; then dead=1; break; fi
+      # Android may start Hamzad again at once for the activity on top (its relaunched intent is
+      # ignored, see DeleteWipeSmokeActivity), so pidof is not empty: the system's death line counts
+      if timeout 30 adb logcat -d 2>/dev/null | grep -qE "Process $HOST \(pid [0-9]+\) has died"; then dead=1; break; fi
     fi
   done
   res "  killed at $at: $dead ($(timeout 30 adb logcat -d -s HamzadTrash:I 2>/dev/null | grep -oE 'step [a-z:-]+' | tr '\n' ' '))"
