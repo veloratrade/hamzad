@@ -94,8 +94,11 @@ public class SystemProviderStub extends ClassInvocationStub implements BContentP
                 }
                 boolean fakeOn = false;
                 try {
+                    // Must agree with ILocationManagerProxy.locationReportedOn():
+                    // GMS sees coherent location-ON (mode 3) even when fake-off.
                     fakeOn = top.niunaijun.blackbox.fake.frameworks.BLocationManager
-                            .isFakeLocationEnable();
+                            .isFakeLocationEnable()
+                            || "com.google.android.gms".equals(BActivityThread.getAppPackageName());
                 } catch (Throwable ignored) {
                 }
                 result.putString("value", top.niunaijun.blackbox.utils.SettingsWrites

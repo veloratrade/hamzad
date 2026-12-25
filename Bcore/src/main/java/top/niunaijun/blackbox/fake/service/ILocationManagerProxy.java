@@ -30,6 +30,20 @@ import top.niunaijun.blackbox.utils.compat.ParceledListSliceCompat;
 public class ILocationManagerProxy extends BinderInvocationStub {
     public static final String TAG = "ILocationManagerProxy";
 
+    /**
+     * Coherent location state reported to the copy. Fake-location on means on.
+     * GMS always sees location ON (providers enabled, location_mode=3 in Settings):
+     * coherent-OFF still crashlooped newer GMS (API 35/36/37 soak, highpool
+     * IllegalStateException / DeadObject, LocationServices unavailable) even with
+     * settings spoofed, so GMS gets the state a real phone with location on has.
+     * No host location is forwarded either way: last/current stay null and update
+     * registration stays blocked when fake-location is off.
+     */
+    static boolean locationReportedOn() {
+        if (BLocationManager.isFakeLocationEnable()) return true;
+        return "com.google.android.gms".equals(BActivityThread.getAppPackageName());
+    }
+
     public ILocationManagerProxy() {
         super(BRServiceManager.get().getService(Context.LOCATION_SERVICE));
     }
@@ -186,7 +200,7 @@ public class ILocationManagerProxy extends BinderInvocationStub {
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             // Fake-off: no GNSS status will ever be delivered; say so instead of
             // registering a callback GMS then waits on forever.
-            return BLocationManager.isFakeLocationEnable();
+            return locationReportedOn();
         }
     }
 
@@ -390,11 +404,7 @@ public class ILocationManagerProxy extends BinderInvocationStub {
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             // Virtual environment: prefer "enabled" to avoid framework/service enforcement
             // killing location-dependent SDKs when host location mode is off.
-            if (BLocationManager.isFakeLocationEnable()) {
-                return true;
-            }
-            // Privacy-first: if fake-location disabled, report disabled.
-            return false;
+            return locationReportedOn();
         }
     }
 
@@ -402,10 +412,7 @@ public class ILocationManagerProxy extends BinderInvocationStub {
     public static class IsLocationEnabled extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            if (BLocationManager.isFakeLocationEnable()) {
-                return true;
-            }
-            return false;
+            return locationReportedOn();
         }
     }
 
@@ -424,11 +431,9 @@ public class ILocationManagerProxy extends BinderInvocationStub {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            if (BLocationManager.isFakeLocationEnable()) {
-                return LocationManager.GPS_PROVIDER;
-            }
-            // Coherent location-off (see isProviderEnabled): only passive exists.
-            return LocationManager.PASSIVE_PROVIDER;
+            return locationReportedOn()
+                    ? LocationManager.GPS_PROVIDER
+                    : LocationManager.PASSIVE_PROVIDER;
         }
     }
 
@@ -452,7 +457,7 @@ public class ILocationManagerProxy extends BinderInvocationStub {
             if (args != null) {
                 for (Object a : args) if (a instanceof Boolean) enabledOnly = (Boolean) a;
             }
-            if (BLocationManager.isFakeLocationEnable()) {
+            if (locationReportedOn()) {
                 return Arrays.asList(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER,
                         LocationManager.PASSIVE_PROVIDER, LocationManager.FUSED_PROVIDER);
             }
@@ -468,7 +473,7 @@ public class ILocationManagerProxy extends BinderInvocationStub {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             String provider = args != null && args.length > 0 ? (String) args[0] : null;
-            if (!BLocationManager.isFakeLocationEnable()) {
+            if (!locationReportedOn()) {
                 // Coherent location-off, like a real phone with location off: only the
                 // passive provider is enabled. Forwarding to the host reported gps/
                 // network/fused enabled while isLocationEnabled said false and
@@ -479,7 +484,8 @@ public class ILocationManagerProxy extends BinderInvocationStub {
             }
             return Objects.equals(provider, LocationManager.GPS_PROVIDER)
                     || Objects.equals(provider, LocationManager.NETWORK_PROVIDER)
-                    || Objects.equals(provider, LocationManager.PASSIVE_PROVIDER);
+                    || Objects.equals(provider, LocationManager.PASSIVE_PROVIDER)
+                    || Objects.equals(provider, LocationManager.FUSED_PROVIDER);
         }
     }
 
@@ -489,7 +495,7 @@ public class ILocationManagerProxy extends BinderInvocationStub {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             String provider = args != null && args.length > 0 ? (String) args[0] : null;
-            if (!BLocationManager.isFakeLocationEnable()) {
+            if (!locationReportedOn()) {
                 // Coherent location-off, like a real phone with location off: only the
                 // passive provider is enabled. Forwarding to the host reported gps/
                 // network/fused enabled while isLocationEnabled said false and
@@ -500,7 +506,8 @@ public class ILocationManagerProxy extends BinderInvocationStub {
             }
             return Objects.equals(provider, LocationManager.GPS_PROVIDER)
                     || Objects.equals(provider, LocationManager.NETWORK_PROVIDER)
-                    || Objects.equals(provider, LocationManager.PASSIVE_PROVIDER);
+                    || Objects.equals(provider, LocationManager.PASSIVE_PROVIDER)
+                    || Objects.equals(provider, LocationManager.FUSED_PROVIDER);
         }
     }
 
