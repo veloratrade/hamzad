@@ -171,6 +171,11 @@ public final class UninstallTransactionManager {
             } catch (IOException error) {
                 return false;
             }
+            // 0.2.22 (reports #21/#23): app data trees often contain read-only dirs/files;
+            // make them writable and delete every child even if one fails, so a single
+            // stubborn file cannot leave the whole quarantine (and journal) behind.
+            file.setWritable(true);
+            boolean ok = true;
             if (file.isDirectory()) {
                 File[] children = file.listFiles();
                 if (children == null) {
@@ -178,11 +183,11 @@ public final class UninstallTransactionManager {
                 }
                 for (File child : children) {
                     if (!deleteRecursively(child)) {
-                        return false;
+                        ok = false;
                     }
                 }
             }
-            return file.delete() || !exists(file);
+            return (file.delete() || !exists(file)) && ok;
         }
 
         @Override

@@ -440,7 +440,7 @@ if [ "$G0" = "$G1" ] && [ "$V0" = "$V1" ]; then res "(info) no Google update dur
 else res "(info) Google packages UPDATED during the run: gms $G0 -> $G1, vending $V0 -> $V1 (Play Store blocked: $PS_BLOCK)"; fi
 echo "======== results (GMS, API $SDK)"; cat $OUT/result.txt
 # Surface failing phases as annotations so the cause is visible without log access.
-grep -E " FAIL( |$)" $OUT/result.txt | while IFS= read -r line; do echo "::error title=GMS smoke API $SDK::$line"; done || true
+grep -E " FAIL( |$)|soak[0-9]+s |gms30s |GMS API|upgrade-list|native |io |clean |fresh |relaunch " $OUT/result.txt | while IFS= read -r line; do echo "::error title=GMS smoke API $SDK::$line"; done || true
 [ $RESULT = 0 ] && echo "GMS SMOKE PASS" || echo "GMS SMOKE FAIL"
 [ $RESULT = 0 ] && echo PASS > $OUT/verdict.txt || echo FAIL > $OUT/verdict.txt
 exit $RESULT
