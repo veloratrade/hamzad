@@ -414,6 +414,12 @@ soak() {
   [ "$amsec" = 0 ] || { echo "$name: $amsec x getUidProcessState/getCurrentUserId SecurityException"; ok=0; }
   [ "$rounds" -ge 3 ] || { echo "$name: only $rounds rounds of GMS API calls in the copy (want >= 3)"; ok=0; }
   [ "$badr" = 0 ] || { echo "$name: $badr bad GMS API rounds"; ok=0; }
+  # Surface the first crash/dead-object context in result.txt so annotations show WHY
+  # GMS died in the copy, not only counters (API 36: fatal=20 crashloop; API 37:
+  # deadObject=378, location APIs TIMEOUT from round 1).
+  if [ "$fatal" != 0 ] || [ "$dead" != 0 ]; then
+    res "soak-crash $(grep -A4 -m1 -E 'FATAL EXCEPTION|DeadObjectException' $own | tr '\n' '|' | cut -c1-400)"
+  fi
   res "$name soak${secs}s fatal=$fatal anr=$anr doesNotBelong=$dnb deadObject=$dead engineTimeout=$eng hostDeaths=$((deaths+died)) list=$listok/$lists relaunch=$relaunched crashloopBackoffs=$crashloop backoffRefusals=$backoff uidMismatch=$uidmm unknownCallingPkg=$unk serviceCreateFail=$svcfail amSecurityEx=$amsec gmsApiRounds=$rounds gmsApiBad=$badr"
   if [ $ok = 1 ]; then res "$name PASS"; else res "$name FAIL"; RESULT=1; fi
 }
@@ -446,7 +452,7 @@ echo "======== results (GMS, API $SDK)"; cat $OUT/result.txt
 # failures first: the earlier broad grep filled the cap with native/info lines and the
 # actual FAIL/soak/io lines never became visible (run 51784894592, all GMS APIs).
 { grep -E " FAIL( |$)" $OUT/result.txt || true
-  grep -E "^soak soak[0-9]+s |^soak-detail |^native gms=|^io (IO|phone) |^upgrade gms30s |^clean gms30s " $OUT/result.txt || true
+  grep -E "^soak soak[0-9]+s |^soak-detail |^soak-crash |^native gms=|^io (IO|phone) |^upgrade gms30s |^clean gms30s " $OUT/result.txt || true
 } | head -9 | while IFS= read -r line; do echo "::error title=GMS smoke API $SDK::$line"; done || true
 [ $RESULT = 0 ] && echo "GMS SMOKE PASS" || echo "GMS SMOKE FAIL"
 [ $RESULT = 0 ] && echo PASS > $OUT/verdict.txt || echo FAIL > $OUT/verdict.txt
