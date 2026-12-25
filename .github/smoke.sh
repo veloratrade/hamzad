@@ -140,6 +140,7 @@ phase() {
     loop_summary | tee -a $OUT/result.txt
     res "(info) smoke ended early after $(( ($(date +%s) - SMOKE_T0) / 60 )) min"
     echo "======== results (API $SDK)"; cat $OUT/result.txt
+grep -E " FAIL( |$)" $OUT/result.txt | while IFS= read -r line; do echo "::error title=Smoke API $SDK::$line"; done || true
     echo "SMOKE FAIL"
     exit 1
   fi
@@ -1084,5 +1085,6 @@ verdict clean $OK
 res "(info) adb commands run again after the emulator was unreachable: $(grep -c . $ADB_RETRY_LOG)"
 [ "$LOOP_GUARD" = 1 ] && loop_summary | tee -a $OUT/result.txt
 echo "======== results (API $SDK)"; cat $OUT/result.txt
+grep -E " FAIL( |$)" $OUT/result.txt | while IFS= read -r line; do echo "::error title=Smoke API $SDK::$line"; done || true
 [ $RESULT = 0 ] && echo "SMOKE PASS" || echo "SMOKE FAIL"
 exit $RESULT

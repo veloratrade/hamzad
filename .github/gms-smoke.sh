@@ -33,6 +33,11 @@
 # provider at every start (ProbeActivity.wakeGoogle), so GMS processes start in the copy.
 set -u
 OUT=smoke-out; mkdir -p $OUT
+# adb-offline retry, same rule as smoke.sh (PR #21): a command that never reached the
+# emulator is run again after reconnect; every real failure is unchanged.
+. "$(dirname "$0")/adb-retry.sh"
+export ADB_RETRY_LOG=$OUT/adb-retries.txt; : > $ADB_RETRY_LOG
+adb_retry_install "${RUNNER_TEMP:-/tmp}/adb-retry-bin"
 PKG=com.velora.mcsmoke
 HOST=com.velora.multiclone
 RESULT=0
@@ -434,6 +439,8 @@ G1=$(gver com.google.android.gms); V1=$(gver com.android.vending)
 if [ "$G0" = "$G1" ] && [ "$V0" = "$V1" ]; then res "(info) no Google update during the run: gms=$G1 vending=$V1 (Play Store blocked: $PS_BLOCK)"
 else res "(info) Google packages UPDATED during the run: gms $G0 -> $G1, vending $V0 -> $V1 (Play Store blocked: $PS_BLOCK)"; fi
 echo "======== results (GMS, API $SDK)"; cat $OUT/result.txt
+# Surface failing phases as annotations so the cause is visible without log access.
+grep -E " FAIL( |$)" $OUT/result.txt | while IFS= read -r line; do echo "::error title=GMS smoke API $SDK::$line"; done || true
 [ $RESULT = 0 ] && echo "GMS SMOKE PASS" || echo "GMS SMOKE FAIL"
 [ $RESULT = 0 ] && echo PASS > $OUT/verdict.txt || echo FAIL > $OUT/verdict.txt
 exit $RESULT
