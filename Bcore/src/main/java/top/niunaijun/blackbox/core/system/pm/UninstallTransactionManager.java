@@ -728,6 +728,12 @@ public final class UninstallTransactionManager {
                     rollback(journal);
                 }
             } catch (Exception error) {
+                // 0.2.22: a COMMITTED journal is a finished deletion whose quarantine GC
+                // is deferred. Its failure must not block siblings, re-clone, or startup;
+                // the journal stays on disk and GC is retried on the next package op.
+                if (original.state == State.COMMITTED) {
+                    continue;
+                }
                 IOException wrapped = error instanceof IOException
                         ? (IOException) error
                         : new IOException("Could not recover uninstall transaction "
@@ -748,7 +754,8 @@ public final class UninstallTransactionManager {
         boolean unresolved = false;
         for (Journal journal : journals.readAll()) {
             ensureJournalValid(journal);
-            if (journal.packageName.equals(packageName)) {
+            // COMMITTED = deletion applied, only GC pending: never blocks the package.
+            if (journal.packageName.equals(packageName) && journal.state != State.COMMITTED) {
                 unresolved = true;
             }
         }

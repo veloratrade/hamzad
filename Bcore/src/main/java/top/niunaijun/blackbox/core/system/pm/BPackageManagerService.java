@@ -99,7 +99,10 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
             if (!TextUtils.isEmpty(action)) {
                 if ("android.intent.action.PACKAGE_ADDED".equals(action) || "android.intent.action.PACKAGE_REMOVED".equals(action)) {
                     synchronized (mInstallLock) {
-                        recoverUninstallTransactions();
+                        // 0.2.22: recovery failure must never abort the scan (that hid every clone).
+                        try { recoverUninstallTransactions(); } catch (RuntimeException e) {
+                            Slog.w(TAG, "uninstall recovery deferred on package change: " + e);
+                        }
                         recoverInterruptedPackageInstalls();
                         mSettings.scanPackage();
                         recoverPendingEnabledStateTransaction();
@@ -931,7 +934,14 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
 
     private void finishCommittedUninstall(UninstallTransactionManager.Journal journal,
                                           String packageName, boolean removeApp, int userId) {
-        applyCommittedUninstall(journal);
+        try {
+            applyCommittedUninstall(journal);
+        } catch (RuntimeException applyFailure) {
+            // Committed deletion: enabled-state/notification cleanup is deferred, not fatal.
+            Slog.w(TAG, "Uninstall committed but apply cleanup will be retried for "
+                    + packageName + " user " + userId + ": " + applyFailure);
+            return;
+        }
         try {
             mUninstallTransactions.finishAfterCommittedCallback(journal, () -> {
                 if (journal.kind == UninstallTransactionManager.Kind.FULL) {
@@ -945,7 +955,7 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
                     onPackageUninstalled(packageName, removeApp, userId);
                 }
             });
-        } catch (IOException cleanupFailure) {
+        } catch (IOException | RuntimeException cleanupFailure) {
             // 0.2.22: deletion is already durably committed. Deferred quarantine cleanup is
             // not a failed delete: keep the journal for recovery/retry (next package op or
             // re-clone) and let the caller's remaining cleanup continue.
@@ -2203,7 +2213,9 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
     @Override
     public void systemReady() {
         synchronized (mInstallLock) {
-            recoverUninstallTransactions();
+            try { recoverUninstallTransactions(); } catch (RuntimeException e) {
+                Slog.w(TAG, "uninstall recovery deferred at startup: " + e);
+            }
             recoverInterruptedPackageInstalls();
             mSettings.scanPackage();
             recoverPendingEnabledStateTransaction();
