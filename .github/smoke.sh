@@ -1060,7 +1060,7 @@ head -20 $OUT/problem-reports.txt | sed 's/^/  report: /'
 # ---- deletereclone (0.2.22, gate): delete one copy -> others remain listed -> clone same app again
 phase deletereclone
 adb logcat -c >/dev/null 2>&1 || true
-timeout 30 adb shell am start -n $HOST/.DeleteRecloneSmokeActivity --es pkg $PKG >/dev/null 2>&1
+timeout 30 adb shell am start -n $HOST/.CopiesSmokeActivity --es pkg $PKG --ez deletereclone true >/dev/null 2>&1
 for i in $(seq 1 36); do
   timeout 90 adb logcat -d -v threadtime > $OUT/deletereclone-logcat.txt 2>/dev/null || true
   grep -q "DELETE_RECLONE" $OUT/deletereclone-logcat.txt && break
