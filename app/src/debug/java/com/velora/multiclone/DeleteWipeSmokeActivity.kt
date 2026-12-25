@@ -36,6 +36,17 @@ class DeleteWipeSmokeActivity : Activity() {
         val step = intent.getStringExtra("step") ?: "state"
         val slot = intent.getIntExtra("slot", 0)
         val app = applicationContext
+        // After a debug kill Android may start the process again for this activity (still on top)
+        // with the SAME intent: run 51847562066 API 35 re-ran «delete slot 2» on the empty slot after
+        // recovery had finished the real delete. A --es run <id> is handled once only.
+        intent.getStringExtra("run")?.let { run ->
+            val done = getSharedPreferences("dwsmoke_runs", MODE_PRIVATE)
+            if (done.getBoolean(run, false)) {
+                Log.i(TAG, "DWSMOKE relaunch of run $run ignored (step=$step)")
+                finish(); return
+            }
+            done.edit().putBoolean(run, true).commit()
+        }
         TrashService.killAt = intent.getStringExtra("killAt")
         Engine.run({
             when (step) {

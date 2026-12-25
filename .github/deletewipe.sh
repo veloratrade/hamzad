@@ -64,7 +64,7 @@ dw() {
 dwkill() {
   local step=$1 at=$2; shift 2
   adb logcat -c >/dev/null 2>&1 || true
-  timeout 30 adb shell am start -f 0x18000000 -n $HOST/.DeleteWipeSmokeActivity --es pkg $PKG --es step $step --es killAt $at "$@" >/dev/null 2>&1
+  timeout 30 adb shell am start -f 0x18000000 -n $HOST/.DeleteWipeSmokeActivity --es pkg $PKG --es step $step --es killAt $at --es run "kill-$(date +%s%N)" "$@" >/dev/null 2>&1
   local dead=0
   for i in $(seq 1 40); do
     sleep 2
