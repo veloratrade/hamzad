@@ -198,7 +198,7 @@ public class UninstallTransactionManagerTest {
 
         assertFalse(committedData.exists());
         assertTrue(committedQuarantine.isDirectory());
-        assertFalse(committedManager.hasUnresolved(PACKAGE_NAME));
+        assertTrue(committedManager.hasUnresolved(PACKAGE_NAME));
         committedManager.recover(unused -> true, unused -> { });
         assertFalse(committedData.exists());
         assertFalse(committedQuarantine.exists());
