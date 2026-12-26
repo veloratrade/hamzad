@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 0.2.23 «مدیریت کلون‌ها» (owner 2026-12-26): order and folders of the home grid -->
+    <string name="folder_new">پوشهٔ جدید</string>
+    <string name="folder_new_sub">ساخت پوشه با همین کلون</string>
+    <string name="folder_move">انتقال به پوشه</string>
+    <string name="folder_move_sub">گذاشتن این کلون در یک پوشه</string>
+    <string name="folder_out">خارج کردن از پوشه</string>
+    <string name="folder_out_sub">برگشت به صفحهٔ اصلی</string>
+    <string name="folder_choose_title">انتقال «%1$s» به پوشه</string>
+    <string name="folder_choose_new">+ پوشهٔ جدید</string>
+    <string name="folder_name_title">نام پوشه</string>
+    <string name="folder_name_hint">نام پوشه (حداکثر ۴۰ حرف)</string>
+    <string name="folder_create">ساخت</string>
+    <string name="folder_rename">تغییر نام</string>
+    <string name="folder_rename_title">تغییر نام پوشهٔ «%1$s»</string>
+    <string name="folder_delete">حذف پوشه</string>
+    <string name="folder_delete_title">حذف پوشهٔ «%1$s»؟</string>
+    <string name="folder_delete_message">فقط پوشه حذف می‌شود. کلون‌های داخل آن و اطلاعاتشان دست نمی‌خورند و به صفحهٔ اصلی برمی‌گردند.</string>
+    <string name="folder_delete_empty_message">این پوشه خالی است و حذف می‌شود.</string>
+    <string name="folder_empty">این پوشه خالی است. کلونی را روی آن بکشید یا از منوی کلون «انتقال به پوشه» را بزنید.</string>
+    <string name="folder_count">%1$s کلون</string>
+    <string name="folder_created">پوشهٔ «%1$s» ساخته شد.</string>
+    <string name="folder_moved">«%1$s» به پوشهٔ «%2$s» رفت.</string>
+    <string name="folder_moved_out">«%1$s» به صفحهٔ اصلی برگشت.</string>
+    <string name="folder_renamed">نام پوشه «%1$s» شد.</string>
+    <string name="folder_deleted">پوشهٔ «%1$s» حذف شد؛ کلون‌ها سر جایشان هستند.</string>
+    <string name="folder_open_btn">باز کردن</string>
+    <string name="folder_open">باز کردن پوشهٔ %1$s</string>
+</resources>

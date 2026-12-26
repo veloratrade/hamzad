@@ -20,6 +20,13 @@ class CloneCardAdapter(
     private val activity: Activity,
     private val changed: () -> Unit,
     private val busy: () -> Unit = {},
+    /** 0.2.23: the folder rows of the copy sheet (home grid and folders only). */
+    private val organize: ((CloneInfo) -> CloneSheet.Organize?)? = null,
+    /**
+     * 0.2.23: on the home grid a long-press starts a drag ([HomeDrag]); the sheet opens when the
+     * finger is lifted without moving. Elsewhere (default) long-press opens the sheet at once.
+     */
+    private val menuOnLongPress: Boolean = true,
 ) : RecyclerView.Adapter<CloneCardAdapter.Holder>() {
     private var items: List<CloneInfo> = emptyList()
 
@@ -53,8 +60,15 @@ class CloneCardAdapter(
 
     override fun getItemCount() = items.size
 
-    override fun onBindViewHolder(h: Holder, position: Int) {
-        val info = items[position]
+    override fun onBindViewHolder(h: Holder, position: Int) = bindInfo(h, items[position])
+
+    /** 0.2.23: an open folder shows its copies in the folder's own order (no pin/favorite sort). */
+    fun submitInOrder(newItems: List<CloneInfo>) {
+        items = newItems
+        notifyDataSetChanged()
+    }
+
+    fun bindInfo(h: Holder, info: CloneInfo) {
         val clone = info.clone
         h.title.text = clone.displayName
         // Clone identity: the app icon with the copy's number in its accent color.
@@ -72,7 +86,7 @@ class CloneCardAdapter(
             h.itemView.setOnClickListener { MissingApps.offer(activity, clone) }
             h.manage.setOnClickListener { MissingApps.offer(activity, clone) }
             h.run.setOnClickListener { MissingApps.openStore(activity, clone.packageName) }
-            h.itemView.setOnLongClickListener { MissingApps.offer(activity, clone); true }
+            h.itemView.setOnLongClickListener { if (menuOnLongPress) MissingApps.offer(activity, clone); true }
             h.more.visibility = View.INVISIBLE
             h.more.setOnClickListener(null)
             return
@@ -90,13 +104,18 @@ class CloneCardAdapter(
         h.run.setOnClickListener { CloneActions.launch(activity, clone) }
         h.pin.visibility = if (CloneLook.isPinned(clone)) View.VISIBLE else View.GONE
         // long-press = the copy's menu («سنجاق», «تغییر نام», «میانبر», «حذف»)
-        h.itemView.setOnLongClickListener { showMenu(info); true }
+        // (0.2.23 home grid: long-press is the drag; consumed here so no click follows it)
+        h.itemView.setOnLongClickListener { if (menuOnLongPress) showMenu(info); true }
         h.more.setOnClickListener { showMenu(info) }
     }
 
-    /** ⋮ of a card (0.2.14): the copy sheet — scrolls, never clipped at the screen bottom. */
-    private fun showMenu(info: CloneInfo) {
-        CloneSheet(activity, info, changed = changed, busy = busy).show()
+    /**
+     * ⋮ of a card (0.2.14): the copy sheet — scrolls, never clipped at the screen bottom. 0.2.23:
+     * also what a long-press without a drag opens on the home grid ([HomeDrag]).
+     */
+    fun showMenu(info: CloneInfo) {
+        if (info.needsApp) { MissingApps.offer(activity, info.clone); return }
+        CloneSheet(activity, info, changed = changed, busy = busy, organize = organize?.invoke(info)).show()
     }
 
     companion object {

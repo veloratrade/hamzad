@@ -34,8 +34,8 @@ android {
         //noinspection ExpiredTargetSdkVersion: required by the virtualization engine (see root build.gradle)
         // -PmcTarget=NN overrides it for the emulator smoke test matrix.
         targetSdk(project.findProperty("mcTarget")?.toString()?.toInteger() ?: rootProject.ext.targetSdkVersion)
-        versionCode 25
-        versionName "0.2.22"
+        versionCode 26
+        versionName "0.2.23"
         buildConfigField "String", "HAMZAD_WEB_CLIENT_ID", "\"${hamzadWebClientId}\""
         buildConfigField "boolean", "HAMZAD_PRIVATE_TEST", "${hamzadPrivateTest}"
         buildConfigField "String", "HAMZAD_REPORTS_RELAY_URL", "\"${hamzadRelayUrl}\""

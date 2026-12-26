@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 0.2.23 «مدیریت کلون‌ها»: a folder on the home grid, the same glass card and size as a copy
+     (item_clone_card.xml): up to four of its copies' icons top-right, the folder's name and its
+     count, «باز کردن» at the bottom. Tap / «باز کردن» opens it; long-press drags it. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/folder_card"
+    android:layout_width="match_parent"
+    android:layout_height="112dp"
+    android:layout_margin="5dp"
+    android:clickable="true"
+    android:focusable="true"
+    android:layoutDirection="ltr"
+    tools:ignore="RtlHardcoded">
+
+    <LinearLayout
+        android:id="@+id/folder_icons"
+        android:layout_width="52dp"
+        android:layout_height="52dp"
+        android:layout_gravity="right|top"
+        android:layout_marginTop="10dp"
+        android:layout_marginRight="10dp"
+        android:gravity="center"
+        android:importantForAccessibility="no"
+        android:orientation="vertical"
+        android:padding="3dp">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layoutDirection="rtl"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/folder_icon_1"
+                android:layout_width="21dp"
+                android:layout_height="21dp"
+                android:layout_margin="1dp"
+                android:scaleType="fitCenter" />
+
+            <ImageView
+                android:id="@+id/folder_icon_2"
+                android:layout_width="21dp"
+                android:layout_height="21dp"
+                android:layout_margin="1dp"
+                android:scaleType="fitCenter" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layoutDirection="rtl"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/folder_icon_3"
+                android:layout_width="21dp"
+                android:layout_height="21dp"
+                android:layout_margin="1dp"
+                android:scaleType="fitCenter" />
+
+            <ImageView
+                android:id="@+id/folder_icon_4"
+                android:layout_width="21dp"
+                android:layout_height="21dp"
+                android:layout_margin="1dp"
+                android:scaleType="fitCenter" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <ImageView
+        android:id="@+id/folder_empty_icon"
+        android:layout_width="30dp"
+        android:layout_height="30dp"
+        android:layout_gravity="right|top"
+        android:layout_marginTop="21dp"
+        android:layout_marginRight="21dp"
+        android:importantForAccessibility="no"
+        android:src="@drawable/hz_ic_folder"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/folder_title"
+        style="@style/HzText.Bold"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:layout_marginLeft="12dp"
+        android:layout_marginTop="14dp"
+        android:layout_marginRight="70dp"
+        android:ellipsize="end"
+        android:gravity="right"
+        android:maxLines="1"
+        android:textAlignment="gravity"
+        android:textDirection="anyRtl"
+        android:textSize="16sp"
+        tools:text="پوشهٔ ۱" />
+
+    <TextView
+        android:id="@+id/folder_sub"
+        style="@style/HzText"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="right|top"
+        android:layout_marginTop="40dp"
+        android:layout_marginRight="70dp"
+        android:textColor="@color/hz_gold"
+        android:textSize="14sp"
+        tools:text="۳ کلون" />
+
+    <LinearLayout
+        android:id="@+id/folder_open"
+        android:layout_width="match_parent"
+        android:layout_height="36dp"
+        android:layout_gravity="bottom"
+        android:layout_marginLeft="8dp"
+        android:layout_marginRight="8dp"
+        android:layout_marginBottom="9dp"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center"
+        android:orientation="horizontal">
+
+        <TextView
+            style="@style/HzText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/folder_open_btn"
+            android:textSize="14sp" />
+
+        <ImageView
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:layout_marginLeft="8dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/hz_ic_folder" />
+    </LinearLayout>
+</FrameLayout>

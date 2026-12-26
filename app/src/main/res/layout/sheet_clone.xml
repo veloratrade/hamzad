@@ -410,6 +410,225 @@
                     app:tint="@color/hz_gold_dim" />
             </LinearLayout>
 
+            <!-- 0.2.23 «مدیریت کلون‌ها»: folder actions (home grid and folders only; hidden elsewhere) -->
+            <LinearLayout
+                android:id="@+id/sheet_folder_rows"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginStart="80dp"
+                    android:layout_marginEnd="24dp"
+                    android:background="@color/hz_gold_hairline" />
+
+                <LinearLayout
+                    android:id="@+id/sheet_newfolder"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:minHeight="64dp"
+                    android:orientation="horizontal"
+                    android:paddingStart="24dp"
+                    android:paddingTop="8dp"
+                    android:paddingEnd="24dp"
+                    android:paddingBottom="8dp">
+
+                    <FrameLayout
+                        android:id="@+id/sheet_newfolder_box"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp">
+
+                        <ImageView
+                            android:layout_width="22dp"
+                            android:layout_height="22dp"
+                            android:layout_gravity="center"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/hz_ic_folder_add"
+                            app:tint="@color/hz_gold" />
+                    </FrameLayout>
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="16dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/sheet_newfolder_title"
+                            style="@style/HzType.Item"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/folder_new"
+                            android:textAlignment="viewStart" />
+
+                        <TextView
+                            android:id="@+id/sheet_newfolder_sub"
+                            style="@style/HzType.Caption"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="@string/folder_new_sub"
+                            android:textAlignment="viewStart" />
+                    </LinearLayout>
+
+                    <ImageView
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:layout_marginStart="8dp"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/hz_ic_chevron_left"
+                        app:tint="@color/hz_gold_dim" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginStart="80dp"
+                    android:layout_marginEnd="24dp"
+                    android:background="@color/hz_gold_hairline" />
+
+                <LinearLayout
+                    android:id="@+id/sheet_movefolder"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:minHeight="64dp"
+                    android:orientation="horizontal"
+                    android:paddingStart="24dp"
+                    android:paddingTop="8dp"
+                    android:paddingEnd="24dp"
+                    android:paddingBottom="8dp">
+
+                    <FrameLayout
+                        android:id="@+id/sheet_movefolder_box"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp">
+
+                        <ImageView
+                            android:layout_width="22dp"
+                            android:layout_height="22dp"
+                            android:layout_gravity="center"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/hz_ic_folder"
+                            app:tint="@color/hz_gold" />
+                    </FrameLayout>
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="16dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/sheet_movefolder_title"
+                            style="@style/HzType.Item"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/folder_move"
+                            android:textAlignment="viewStart" />
+
+                        <TextView
+                            android:id="@+id/sheet_movefolder_sub"
+                            style="@style/HzType.Caption"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="@string/folder_move_sub"
+                            android:textAlignment="viewStart" />
+                    </LinearLayout>
+
+                    <ImageView
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:layout_marginStart="8dp"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/hz_ic_chevron_left"
+                        app:tint="@color/hz_gold_dim" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginStart="80dp"
+                    android:layout_marginEnd="24dp"
+                    android:background="@color/hz_gold_hairline" />
+
+                <LinearLayout
+                    android:id="@+id/sheet_outfolder"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:minHeight="64dp"
+                    android:orientation="horizontal"
+                    android:paddingStart="24dp"
+                    android:paddingTop="8dp"
+                    android:paddingEnd="24dp"
+                    android:paddingBottom="8dp">
+
+                    <FrameLayout
+                        android:id="@+id/sheet_outfolder_box"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp">
+
+                        <ImageView
+                            android:layout_width="22dp"
+                            android:layout_height="22dp"
+                            android:layout_gravity="center"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/hz_ic_folder_out"
+                            app:tint="@color/hz_gold" />
+                    </FrameLayout>
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="16dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/sheet_outfolder_title"
+                            style="@style/HzType.Item"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/folder_out"
+                            android:textAlignment="viewStart" />
+
+                        <TextView
+                            android:id="@+id/sheet_outfolder_sub"
+                            style="@style/HzType.Caption"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="@string/folder_out_sub"
+                            android:textAlignment="viewStart" />
+                    </LinearLayout>
+
+                    <ImageView
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:layout_marginStart="8dp"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/hz_ic_chevron_left"
+                        app:tint="@color/hz_gold_dim" />
+                </LinearLayout>
+            </LinearLayout>
+
             <TextView
                 style="@style/HzType.Section"
                 android:layout_width="match_parent"

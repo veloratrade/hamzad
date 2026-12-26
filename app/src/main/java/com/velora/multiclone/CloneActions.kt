@@ -177,6 +177,10 @@ object CloneActions {
         val app = activity.applicationContext
         val pin = !CloneLook.isPinned(clone)
         if (CloneLook.setPinned(clone, pin)) {
+            // 0.2.23: on a grid the user arranged, a newly pinned copy moves to the front (after earlier pins)
+            if (pin) HomeLayoutStore.update(app) { l ->
+                com.velora.multiclone.core.HomeLayouts.bringToFront(l, emptyList(), CloneIdentity.key(clone.packageName, clone.slot)) { it in CloneLook.pins() }
+            }
             Toast.makeText(app, app.getString(if (pin) R.string.pin_done else R.string.unpin_done, clone.displayName), Toast.LENGTH_SHORT).show()
             Shortcuts.refreshDynamicAsync(app)
         } else {

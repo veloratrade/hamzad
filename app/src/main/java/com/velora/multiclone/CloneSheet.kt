@@ -38,13 +38,19 @@ class CloneSheet(
     private val info: CloneInfo,
     private val changed: () -> Unit,
     private val busy: () -> Unit,
+    /** 0.2.23 «مدیریت کلون‌ها»: the folder rows; null = hidden (only the home grid and folders show them). */
+    private val organize: Organize? = null,
 ) {
+    /** 0.2.23: what the folder rows do; [inFolder] shows «خارج کردن از پوشه». Each runs after the sheet closed. */
+    class Organize(val inFolder: Boolean, val newFolder: () -> Unit, val moveToFolder: () -> Unit, val moveOut: () -> Unit)
+
     private val clone = info.clone
     private var running = info.running
     private val dialog = BottomSheetDialog(activity, R.style.HzSheetDialog)
     private val root: View = activity.layoutInflater.inflate(R.layout.sheet_clone, null)
 
     fun show() {
+        last = this
         dialog.setContentView(root)
         root.background = SheetBackgroundDrawable()
         bindHeader()
@@ -152,6 +158,31 @@ class CloneSheet(
         root.findViewById<View>(R.id.sheet_delete).setOnClickListener {
             dialog.dismiss(); CloneActions.confirmDelete(activity, clone, started = busy) { changed() }
         }
+        bindFolderRows()
+    }
+
+    private fun bindFolderRows() {
+        val o = organize ?: return
+        root.findViewById<View>(R.id.sheet_folder_rows).visibility = View.VISIBLE
+        for (id in intArrayOf(R.id.sheet_newfolder_box, R.id.sheet_movefolder_box, R.id.sheet_outfolder_box)) {
+            root.findViewById<View>(id).background = HzUi.iconBox()
+        }
+        val out = root.findViewById<View>(R.id.sheet_outfolder)
+        val rows = out.parent as ViewGroup
+        val line = rows.getChildAt(rows.indexOfChild(out) - 1)
+        out.visibility = if (o.inFolder) View.VISIBLE else View.GONE
+        line.visibility = out.visibility
+        root.findViewById<View>(R.id.sheet_newfolder).setOnClickListener { dialog.dismiss(); o.newFolder() }
+        root.findViewById<View>(R.id.sheet_movefolder).setOnClickListener { dialog.dismiss(); o.moveToFolder() }
+        out.setOnClickListener { dialog.dismiss(); o.moveOut() }
+    }
+
+    /** Debug (emulator smoke): the sheet's root, to press its rows like a finger would. */
+    fun rootView(): View = root
+
+    companion object {
+        /** Debug (emulator smoke, 0.2.23): the sheet shown last. */
+        @Volatile var last: CloneSheet? = null
     }
 
     private fun stop() {

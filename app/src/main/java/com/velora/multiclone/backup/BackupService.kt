@@ -21,6 +21,8 @@ import com.velora.multiclone.core.backup.KeySources
 import com.velora.multiclone.core.backup.SecureEnvelope
 import com.velora.multiclone.core.backup.RestoreSafety
 import com.velora.multiclone.core.backup.LookRestore
+import com.velora.multiclone.core.HomeLayouts
+import com.velora.multiclone.HomeLayoutStore
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
@@ -349,6 +351,10 @@ object BackupService {
             device = BackupManifest.Device(Build.MANUFACTURER ?: "", Build.MODEL ?: "", Build.VERSION.SDK_INT, BackupPrefs.installId(context)),
             kind = kind,
             clones = counted.map { it.entry },
+            // 0.2.23 «مدیریت کلون‌ها»: the home order and folders of these copies (optional field)
+            homeLayout = runCatching {
+                HomeLayouts.restrictTo(HomeLayoutStore.get(context), counted.map { it.entry.key }.toSet()).takeIf { !it.isEmpty }
+            }.onFailure { CrashLog.record("backup home layout", it) }.getOrNull(),
         )
         val total = manifest.totalBytes
         BackupCrypto.encrypt(BufferedOutputStream(out, 256 * 1024), spec).use { enc ->
@@ -555,7 +561,22 @@ object BackupService {
             restored += s.entry.customName ?: s.entry.appLabel
         }
         restoreLook(ready.values.toList())
+        restoreHomeLayout(context, opened.manifest, ready.values.toList())
         return RestoreResult(restored, failed, missingApps)
+    }
+
+    /**
+     * 0.2.23 «مدیریت کلون‌ها»: the restored copies get their place and folders from the backup
+     * ([HomeLayouts.restore]: the phone's own order and folders never move; a backup without them,
+     * from an older version, leaves the restored copies on the main grid). Never fails a restore.
+     */
+    private fun restoreHomeLayout(context: Context, manifest: BackupManifest, steps: List<BackupPlanner.Step>) {
+        if (steps.isEmpty()) return
+        runCatching {
+            val map = steps.associate { it.entry.key to CloneStyles.key(it.entry.packageName, it.targetSlot) }
+            val after = HomeLayoutStore.update(context) { HomeLayouts.restore(it, manifest.homeLayout, map) }
+            Log.i(TAG, "restore home layout: inBackup=${manifest.homeLayout != null} folders=${after.folders.size}")
+        }.onFailure { CrashLog.record("restore home layout", it) }
     }
 
     /**

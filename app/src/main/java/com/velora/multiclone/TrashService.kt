@@ -82,6 +82,8 @@ object TrashService {
             if (r == null || !r.success) throw IllegalStateException(r?.msg ?: "install failed")
             CloneLabels.clear(pkg, slot)
             CloneLook.resetFor(pkg, slot)
+            // 0.2.23: a restored copy comes back on the main grid (in no folder)
+            HomeLayoutStore.forget(app, pkg, slot)
         }
 
         override fun occupiedSlots(pkg: String): Set<Int> =

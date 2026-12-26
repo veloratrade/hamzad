@@ -21,6 +21,12 @@ data class BackupManifest(
     /** [KIND_MANUAL] or [KIND_AUTO]. */
     val kind: String = KIND_MANUAL,
     val clones: List<Entry>,
+    /**
+     * 0.2.23 «مدیریت کلون‌ها»: the home grid's order and folders for the copies in this backup
+     * (key "homeLayout", inside the encryption). Optional: older backups have none and restore as
+     * before; older Hamzad versions ignore it (unknown fields), so no format version change.
+     */
+    val homeLayout: com.velora.multiclone.core.HomeLayout? = null,
 ) {
     data class Device(
         val manufacturer: String,
@@ -89,7 +95,9 @@ data class BackupManifest(
                     if (it.accountTypes.isNotEmpty()) put("accountTypes", it.accountTypes)
                 }
             },
-        )
+        ).apply {
+            homeLayout?.takeIf { !it.isEmpty }?.let { put("homeLayout", com.velora.multiclone.core.HomeLayouts.toMap(it)) }
+        }
     )
 
     val totalBytes: Long get() = clones.sumOf { it.bytes }
@@ -160,6 +168,11 @@ data class BackupManifest(
                 ),
                 kind = o.str("kind") ?: KIND_MANUAL,
                 clones = clones,
+                // 0.2.23: optional; unreadable = none (never fails the backup), only this backup's copies
+                homeLayout = o["homeLayout"]?.let { raw ->
+                    runCatching { com.velora.multiclone.core.HomeLayouts.restrictTo(com.velora.multiclone.core.HomeLayouts.fromMap(raw), seen) }
+                        .getOrNull()?.takeIf { !it.isEmpty }
+                },
             )
         }
     }

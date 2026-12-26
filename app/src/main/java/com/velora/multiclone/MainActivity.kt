@@ -22,6 +22,8 @@ import com.velora.multiclone.core.HomeRules
  * - stats: launchable apps that can be copied, number of copies, storage used by all copies;
  * - «ساخت کلون جدید» = pick an app; «کلون‌های من» = up to four copies, «مشاهده همه» = all;
  * - card: «اجرا», «مدیریت» (copy detail), ⋮ («تغییر نام» / «میانبر» / «حذف»), long-press = rename;
+ * - 0.2.23: long-press + drag reorders the grid (saved), a copy dropped on another makes a folder;
+ *   long-press without moving opens the copy's sheet; folders open as a sheet;
  * - tools: تنظیمات پیشرفته, آمار و گزارش‌ها, پاکسازی و مدیریت فضا, امنیت و حریم خصوصی;
  * - bottom bar: اعلان‌ها (in-app events, unread badge), خانه, پروفایل (= درباره); crown = درباره;
  * - ☰ = drawer with the same destinations.
@@ -38,7 +40,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var statStorage: TextView
     private lateinit var badge: TextView
     private lateinit var seeAll: View
-    private val adapter by lazy { CloneCardAdapter(this, changed = { refresh() }, busy = { loading.visibility = View.VISIBLE }) }
+    // 0.2.23 «مدیریت کلون‌ها»: the grid keeps the user's order and folders (HomeGrid.kt)
+    private val adapter by lazy { HomeGridAdapter(this, changed = { refresh() }, busy = { loading.visibility = View.VISIBLE }) }
     private var refreshGen = 0
     private var asking = false
 
@@ -74,6 +77,8 @@ class MainActivity : AppCompatActivity() {
         list.layoutManager = GridLayoutManager(this, 2)
         list.adapter = adapter
         list.isNestedScrollingEnabled = false
+        // long-press + drag: move a card anywhere, or onto another to make a folder (0.2.23)
+        HomeDrag(adapter, findViewById(R.id.home_scroll)).attach(list)
 
         styleViews()
 

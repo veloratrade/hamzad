@@ -182,6 +182,8 @@ object Engine {
                     CloneLabels.clear(pkg, slot)
                     // ... and a fresh accent color (assigned when the list is next read).
                     CloneLook.resetFor(pkg, slot)
+                    // 0.2.23: and starts on the main grid, in no folder
+                    HomeLayoutStore.forget(context, pkg, slot)
                     syncGoogleServices(context, slot)
                 } else failed[slot] = r?.msg ?: "نامشخص"
             } catch (t: Throwable) {
@@ -295,6 +297,8 @@ object Engine {
     fun delete(context: Context, clone: Clone) {
         TrashService.delete(context, clone)
         CloneLabels.clear(clone.packageName, clone.slot)
+        // 0.2.23: a deleted copy leaves its folder / place on the home grid (only Hamzad's own settings)
+        HomeLayoutStore.forget(context, clone.packageName, clone.slot)
         // Unknown (server error after the uninstall): keep Google services rather than guess.
         val left = runCatching { listClonesAll(context) }.getOrNull()?.count { it.slot == clone.slot } ?: return
         if (GmsPolicy.removeAfterDelete(left)) {

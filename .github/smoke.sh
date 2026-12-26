@@ -40,6 +40,10 @@
 #              one line per method: "io <method> PASS|FAIL path=..."                     (gate)
 #   copiesgrid: (0.2.16) 14 copies of the probe, «کلون‌های من»: every card laid out and reached by
 #              swiping to the end of the screen                                         (gate)
+#   organize : (0.2.23 «مدیریت کلون‌ها») on the main screen with the copies above: a finger drags
+#              card 0 to card 2's place, drags card 3 onto card 5 (a folder), a copy goes into the
+#              folder from its sheet («انتقال به پوشه»); the order and folder are the same after
+#              `am force-stop` + relaunch; «حذف پوشه» puts its copies back and loses none.  (gate)
 #   clean    : uninstall, install the current host fresh, clone + launch                (gate)
 # 0.2.19 (legacy API 30-32 job only; the API 33-37 gate job sets none of these and runs as before):
 #   - no baseline: when no older host (0.1.1/0.2.0/0.2.1) could create a copy on API <= 32 (they
@@ -1071,6 +1075,51 @@ echo "---- MCSMOKE (deletereclone)"; grep MCSMOKE $OUT/deletereclone-logcat.txt 
 OK=1
 grep -q "DELETE_RECLONE ok=true" $OUT/deletereclone-logcat.txt || { echo "deletereclone failed"; OK=0; }
 verdict deletereclone $OK
+
+# ---- organize (0.2.23, gate): «مدیریت کلون‌ها» on the real home grid. OrganizeSmokeActivity
+# (debug only) opens the main screen and, once its grid is stable, runs one step there; the finger
+# is MotionEvents dispatched to the grid inside the app (no adb gesture: API 34 emulators were lost
+# at adb swipes in 0.2.21). Persistence: the grid (shown and stored) read before `am force-stop`
+# must be the same after the app is started again.
+phase organize
+org_step() {  # org_step <step> <marker> : runs one step, waits for its MCSMOKE line
+  adb logcat -c >/dev/null 2>&1 || true
+  timeout 30 adb shell am start -n $HOST/.OrganizeSmokeActivity --es step $1 >/dev/null 2>&1
+  for i in $(seq 1 40); do
+    sleep 3
+    timeout 60 adb logcat -d -v threadtime > $OUT/organize-$1-logcat.txt 2>/dev/null || true
+    grep -q "MCSMOKE.*$2" $OUT/organize-$1-logcat.txt && break
+  done
+  grep -oE "$2 .*" $OUT/organize-$1-logcat.txt | tail -1 | cut -c1-1500 | tee $OUT/organize-$1.txt
+  grep -A25 "FATAL EXCEPTION" $OUT/organize-$1-logcat.txt | head -40 || true
+  grep -E "HamzadHome" $OUT/organize-$1-logcat.txt | sed 's/^.*HamzadHome *: //' | cut -c1-400 | tail -8 || true
+}
+org_ok() { grep -q "ok=true" $OUT/organize-$1.txt; }
+org_grid() { grep -oE "cells=[0-9]+ ids=\[[^]]*\] stored=\[[^]]*\] folders=\[[^]]*\]" $OUT/organize-$1.txt; }
+OK=1
+go_home; sleep 2
+org_step reset ORGANIZE_HOME
+grep -qE "cells=([6-9]|[1-9][0-9])" $OUT/organize-reset.txt || { echo "organize: fewer than 6 cards on the main screen"; OK=0; }
+org_step drag ORGANIZE_DRAG;       org_ok drag  || { echo "organize: drag reorder failed"; OK=0; }
+shot $SHOTS/organize-after-drag.png
+org_step merge ORGANIZE_MERGE;     org_ok merge || { echo "organize: dropping a copy on another did not make a folder"; OK=0; }
+shot $SHOTS/organize-after-merge.png
+org_step movefolder ORGANIZE_MOVE; org_ok movefolder || { echo "organize: «انتقال به پوشه» from the sheet failed"; OK=0; }
+org_step dump ORGANIZE_HOME
+BEFORE=$(org_grid dump)
+timeout 30 adb shell am force-stop $HOST >/dev/null 2>&1; sleep 3
+org_step dump ORGANIZE_HOME
+AFTER=$(org_grid dump)
+shot $SHOTS/organize-after-restart.png
+res "organize (info) before restart: ${BEFORE:-none}"
+res "organize (info) after restart:  ${AFTER:-none}"
+{ [ -n "$BEFORE" ] && [ "$BEFORE" = "$AFTER" ]; } || { echo "organize: order/folders not the same after force-stop + relaunch"; OK=0; }
+echo "$AFTER" | grep -q "folders=\[f" || { echo "organize: no folder after relaunch"; OK=0; }
+timeout 20 adb exec-out run-as $HOST cat shared_prefs/hamzad_home_layout.xml 2>/dev/null | head -c 1500 > $OUT/organize-prefs.xml || true
+org_step deletefolder ORGANIZE_DELFOLDER; org_ok deletefolder || { echo "organize: «حذف پوشه» lost or kept copies"; OK=0; }
+res "organize (info) drag=[$(cut -c1-300 $OUT/organize-drag.txt)] merge=[$(cut -c1-300 $OUT/organize-merge.txt)] move=[$(cut -c1-300 $OUT/organize-movefolder.txt)] delfolder=[$(cut -c1-300 $OUT/organize-deletefolder.txt)]"
+go_home; sleep 2
+verdict organize $OK
 
 # ---- clean install of the current host
 timeout 120 adb uninstall $HOST >/dev/null 2>&1 || true
