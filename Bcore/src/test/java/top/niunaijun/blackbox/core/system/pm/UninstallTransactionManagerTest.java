@@ -278,7 +278,7 @@ public class UninstallTransactionManagerTest {
         }
 
         assertEquals(1, callbackCalls.get());
-        assertTrue(manager.hasUnresolved(PACKAGE_NAME));
+        assertFalse(manager.hasUnresolved(PACKAGE_NAME));
         assertTrue(quarantine.isDirectory());
 
         manager.finishAfterCommittedCallback(journal, callbackCalls::incrementAndGet);
@@ -310,7 +310,7 @@ public class UninstallTransactionManagerTest {
         }
 
         assertFalse(data.exists());
-        assertTrue(manager.hasUnresolved(PACKAGE_NAME));
+        assertFalse(manager.hasUnresolved(PACKAGE_NAME));
         operations.failQuarantineDelete = false;
         AtomicInteger committedCallbacks = new AtomicInteger();
         manager.recover(unused -> false, unused -> committedCallbacks.incrementAndGet());

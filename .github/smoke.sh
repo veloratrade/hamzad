@@ -140,6 +140,7 @@ phase() {
     loop_summary | tee -a $OUT/result.txt
     res "(info) smoke ended early after $(( ($(date +%s) - SMOKE_T0) / 60 )) min"
     echo "======== results (API $SDK)"; cat $OUT/result.txt
+grep -E " FAIL( |$)" $OUT/result.txt | while IFS= read -r line; do echo "::error title=Smoke API $SDK::$line"; done || true
     echo "SMOKE FAIL"
     exit 1
   fi
@@ -1057,6 +1058,20 @@ done
 res "problem-reports (info) pending=$(grep -c . $OUT/problem-reports.txt) kinds=$(cut -d'|' -f2 $OUT/problem-reports.txt | sort | uniq -c | tr -s ' ' | tr '\n' ';')"
 head -20 $OUT/problem-reports.txt | sed 's/^/  report: /'
 
+# ---- deletereclone (0.2.22, gate): delete one copy -> others remain listed -> clone same app again
+phase deletereclone
+adb logcat -c >/dev/null 2>&1 || true
+timeout 30 adb shell am start -n $HOST/.CopiesSmokeActivity --es pkg $PKG --ez deletereclone true >/dev/null 2>&1
+for i in $(seq 1 36); do
+  timeout 90 adb logcat -d -v threadtime > $OUT/deletereclone-logcat.txt 2>/dev/null || true
+  grep -q "DELETE_RECLONE" $OUT/deletereclone-logcat.txt && break
+  sleep 5
+done
+echo "---- MCSMOKE (deletereclone)"; grep MCSMOKE $OUT/deletereclone-logcat.txt | grep -E "DELETE_RECLONE" | sed 's/^.*MCSMOKE *: //' | cut -c1-400 || true
+OK=1
+grep -q "DELETE_RECLONE ok=true" $OUT/deletereclone-logcat.txt || { echo "deletereclone failed"; OK=0; }
+verdict deletereclone $OK
+
 # ---- clean install of the current host
 timeout 120 adb uninstall $HOST >/dev/null 2>&1 || true
 install_host apks/host.apk "$CUR_VER"
@@ -1070,5 +1085,6 @@ verdict clean $OK
 res "(info) adb commands run again after the emulator was unreachable: $(grep -c . $ADB_RETRY_LOG)"
 [ "$LOOP_GUARD" = 1 ] && loop_summary | tee -a $OUT/result.txt
 echo "======== results (API $SDK)"; cat $OUT/result.txt
+grep -E " FAIL( |$)" $OUT/result.txt | while IFS= read -r line; do echo "::error title=Smoke API $SDK::$line"; done || true
 [ $RESULT = 0 ] && echo "SMOKE PASS" || echo "SMOKE FAIL"
 exit $RESULT

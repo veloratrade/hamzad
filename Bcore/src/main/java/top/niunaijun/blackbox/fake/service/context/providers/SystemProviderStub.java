@@ -3,7 +3,6 @@ package top.niunaijun.blackbox.fake.service.context.providers;
 import android.os.Build;
 import android.os.IInterface;
 import android.os.Bundle;
-import android.provider.Settings;
 
 import java.lang.reflect.Method;
 
@@ -78,7 +77,14 @@ public class SystemProviderStub extends ClassInvocationStub implements BContentP
             }
             // 0.2.4: host package + host uid, no tag (HostIdentity), never the copy's package.
             top.niunaijun.blackbox.utils.HostIdentity.sanitizeAttributionArgs(args);
-            if (mSettingsProvider && isSecureAndroidIdRead(args)) {
+            // Spoofed secure reads (android_id + location pair) are answered by the copy.
+            // This is the real Settings path; ISettingsProviderProxy never installed
+            // (getWho() null), so location_mode used to leak the host's value and
+            // contradict ILocationManagerProxy's coherent location-off state.
+            String spoofedKey = mSettingsProvider
+                    ? top.niunaijun.blackbox.utils.SettingsWrites.spoofedSecureReadKey(args)
+                    : null;
+            if (spoofedKey != null) {
                 Bundle result;
                 try {
                     Object providerResult = method.invoke(mBase, args);
@@ -86,7 +92,18 @@ public class SystemProviderStub extends ClassInvocationStub implements BContentP
                 } catch (Exception e) {
                     result = new Bundle();
                 }
-                result.putString("value", DeviceSpoofManager.getAndroidIdForCurrentUser());
+                boolean fakeOn = false;
+                try {
+                    // Must agree with ILocationManagerProxy.locationReportedOn():
+                    // GMS sees coherent location-ON (mode 3) even when fake-off.
+                    fakeOn = top.niunaijun.blackbox.fake.frameworks.BLocationManager
+                            .isFakeLocationEnable()
+                            || "com.google.android.gms".equals(BActivityThread.getAppPackageName());
+                } catch (Throwable ignored) {
+                }
+                result.putString("value", top.niunaijun.blackbox.utils.SettingsWrites
+                        .spoofedSecureValue(spoofedKey, fakeOn,
+                                DeviceSpoofManager.getAndroidIdForCurrentUser()));
                 return result;
             }
             try {
@@ -144,20 +161,4 @@ public class SystemProviderStub extends ClassInvocationStub implements BContentP
                authority.startsWith("android.");
     }
 
-    private boolean isSecureAndroidIdRead(Object[] args) {
-        if (args == null) {
-            return false;
-        }
-        boolean secureRead = false;
-        boolean androidIdRead = false;
-        for (Object arg : args) {
-            if (!(arg instanceof String)) {
-                continue;
-            }
-            String value = (String) arg;
-            secureRead |= "GET_secure".equals(value);
-            androidIdRead |= Settings.Secure.ANDROID_ID.equalsIgnoreCase(value);
-        }
-        return secureRead && androidIdRead;
-    }
 }

@@ -153,6 +153,7 @@ https://github.com/Black00Z/Blacks-BlackBox
     <string name="my_copies">کلون‌های من</string>
     <string name="see_all">مشاهده همه</string>
     <string name="copy_active">فعال</string>
+    <string name="copy_not_loaded">نیاز به بازیابی</string>
     <string name="copy_manage">مدیریت</string>
     <string name="tool_settings">تنظیمات\nپیشرفته</string>
     <string name="tool_stats">آمار و گزارش‌ها</string>

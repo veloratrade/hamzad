@@ -143,7 +143,17 @@ object Engine {
     /** Creates [count] new independent copies of [pkg]. Call on the engine thread. */
     fun addClones(context: Context, pkg: String, count: Int): AddReport {
         val label = appLabel(context, pkg)
-        val existing = CloneList.slotsOf(listClones(context), pkg)
+        // 0.2.22: delete -> re-clone. A committed delete may leave a deferred quarantine
+        // journal; reconcile it first so the same app/slot can be cloned again. If it is
+        // still unresolved, fail clearly instead of colliding with stale slot state.
+        try {
+            core().recoverUninstallTransactions(pkg)
+        } catch (t: Throwable) {
+            throw IllegalStateException("پاک‌سازی حذف قبلی کامل نشده است؛ چند لحظه بعد دوباره تلاش کنید", t)
+        }
+        // Occupied = live + on-disk. A clone the engine did not load still owns its slot;
+        // reusing it would collide with its data and make the new clone fail.
+        val existing = CloneList.slotsOf(CloneList.union(listClones(context), listClonesFromDisk(context)), pkg)
         val plan = ClonePlanner.plan(existing, count)
         val created = ArrayList<Int>()
         val failed = LinkedHashMap<Int, String>()
@@ -222,8 +232,19 @@ object Engine {
         // The copy's task in recents reads its color from the presentation store: make sure
         // it is there before the copy's first activity starts.
         CloneLook.ensure(listOf(clone))
+        // 0.2.22 recovery (reports #23/#24): a stale committed uninstall journal for this
+        // package must never make its remaining clones unlaunchable. Reconcile first
+        // (deferred quarantine GC is non-blocking), then launch; one retry after recovery.
+        runCatching { core().recoverUninstallTransactions(clone.packageName) }
+            .onFailure { CrashLog.note("launch reconcile deferred for ${clone.packageName}: ${it.message}") }
         syncGoogleServices(context, clone.slot)
-        val ok = core().launchApk(clone.packageName, clone.slot)
+        var ok = core().launchApk(clone.packageName, clone.slot)
+        if (!ok) {
+            CrashLog.note("launch returned false for ${clone.packageName}@${clone.slot}; recovering engine and retrying once")
+            runCatching { EngineLink.ensureServer() }
+            runCatching { core().recoverUninstallTransactions(clone.packageName) }
+            ok = core().launchApk(clone.packageName, clone.slot)
+        }
         // 0.2.21: a user's launch is watched; ending on Hamzad's own screen is reported (LaunchWatch)
         if (source != null) runCatching {
             val component = runCatching {
@@ -249,7 +270,14 @@ object Engine {
 
     fun delete(context: Context, clone: Clone) {
         runCatching { core().stopPackage(clone.packageName, clone.slot) }
-        core().uninstallPackageAsUser(clone.packageName, clone.slot)
+        try {
+            core().uninstallPackageAsUser(clone.packageName, clone.slot)
+        } catch (t: Throwable) {
+            // Older engine/server: committed deletion with deferred quarantine cleanup is
+            // success, not failure; continue label/key/GMS cleanup below.
+            if (t.message?.contains("Uninstall committed but quarantine cleanup") != true) throw t
+            CrashLog.note("delete committed, quarantine cleanup deferred: ${clone.packageName}@${clone.slot}")
+        }
         CloneLabels.clear(clone.packageName, clone.slot)
         // Full restore: the removed copy's software keys are renamed aside (never deleted), so a
         // new copy in this slot starts with its own empty keystore.

@@ -90,7 +90,12 @@ object ManualReporter {
         val body = JSONObject().put("title", o.optString("title")).put("body", o.optString("body"))
             .put("labels", JSONArray(ManualReports.labels()))
         try {
-            try {
+            if (BuildConfig.HAMZAD_REPORTS_TOKEN.isEmpty() && CrashReporter.relayEnabled) {
+                // Public build: the relay files the issue server-side; no credential on the phone.
+                CrashReporter.relayPost(context, body.put("schemaVersion", 1).put("manual", true)
+                    .put("versionName", BuildConfig.VERSION_NAME)
+                    .put("versionCode", BuildConfig.VERSION_CODE))
+            } else try {
                 CrashReporter.http("POST", CrashReports.ISSUES_URL, body)
             } catch (e: CrashReporter.HttpError) {
                 if (!CrashReports.retryWithoutLabels(e.code)) throw e
@@ -98,6 +103,9 @@ object ManualReporter {
                 CrashReporter.http("POST", CrashReports.ISSUES_URL, body)
             }
         } catch (e: CrashReporter.HttpError) {
+            // Transient/config errors keep the queued report for the WorkManager retry;
+            // only a malformed payload is dropped.
+            if (e.code == 429 || e.code >= 500 || e.code in intArrayOf(401, 403, 404)) throw IOException("manual report HTTP ${e.code}")
             Log.w(TAG, "manual report refused: ${e.code}")
             f.delete()
             return false

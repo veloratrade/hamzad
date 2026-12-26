@@ -127,12 +127,20 @@ object CloneList {
      * reinstalled / unarchived. A hidden copy whose app IS on the phone (engine did not load it)
      * is not added here (it is reported in the notifications instead).
      */
-    data class Listed(val clone: Clone, val needsApp: Boolean)
+    data class Listed(val clone: Clone, val needsApp: Boolean, val notLoaded: Boolean = false)
 
     fun withMissingApps(live: List<Clone>, disk: List<Clone>, phoneApp: (String) -> PhoneApp): List<Listed> {
         val state = HashMap<String, PhoneApp>()
-        val missing = hiddenOnDisk(live, disk).filter { state.getOrPut(it.packageName) { phoneApp(it.packageName) } != PhoneApp.INSTALLED }
-        return live.map { Listed(it, false) } + sorted(missing).map { Listed(it, true) }
+        // 0.2.22: every on-disk clone stays visible. If its phone app is present but the
+        // engine did not load it, mark it notLoaded (warning/recovery) instead of making
+        // it vanish after e.g. deleting another clone and reloading the list.
+        val hidden = hiddenOnDisk(live, disk).map {
+            val phone = state.getOrPut(it.packageName) { phoneApp(it.packageName) }
+            Listed(it, needsApp = phone != PhoneApp.INSTALLED, notLoaded = phone == PhoneApp.INSTALLED)
+        }
+        return live.map { Listed(it, false) } + hidden.sortedWith(
+            compareBy<Listed>({ it.clone.appLabel.lowercase() }, { it.clone.packageName }, { it.clone.slot })
+        )
     }
 
     /** Every copy once (live entries win), for a backup that must not miss a hidden copy. */

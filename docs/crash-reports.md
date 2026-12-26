@@ -1,8 +1,25 @@
 # Automatic problem reports (crashes 0.2.18+, every problem 0.2.20)
 
-Owner decision: crashes are sent without asking each time. Only the signed release build from a
-push to `main` carries the token (`HAMZAD_REPORTS_TOKEN`, a fine-grained token with Issues
-read/write on `veloratrade/hamzad-reports` only); debug and PR builds send nothing.
+0.2.22 owner decision — two builds, one codebase:
+- **Owner private-test build** (`-private-test` version suffix, CI artifact
+  `MultiClone-PRIVATE-TEST-do-not-share`, 7-day retention): the reports token is injected from
+  the CI secret so automatic/manual reports reach GitHub, as before. This file must never be
+  shared or published: anyone with it can extract the token and access the private reports repo.
+  The token itself is not deleted by this change; it lives in GitHub secrets/settings.
+- **Public release build**: no GitHub credential in the APK (CI scans and fails on a token
+  pattern). Reporting goes through the server-side relay below when `HAMZAD_REPORTS_RELAY_URL`
+  (https) is configured at build time; otherwise reporting is safely off and reports stay
+  queued locally on the phone (same caps/hourly rule, WorkManager retry).
+
+## Relay contract (public build)
+`POST <relay>` JSON per report: `{manual, kind, sig, title, body, labels, versionName,
+versionCode}` with header `X-Hamzad-Install: <random per-install UUID>` (rate-limit key only,
+no account/device identity) and `User-Agent: Hamzad/<version>`. The relay holds the GitHub
+token server-side and must: validate shape/size, rate-limit per install id + IP, spam-filter,
+dedupe by `sig` label/title mark (create or comment, hourly rule), and return 2xx only when
+accepted (429/5xx = phone retries later; other 4xx = phone drops the report). To activate,
+the owner provides an https endpoint implementing this (any small serverless function) and sets
+`HAMZAD_REPORTS_RELAY_URL` for the public build; no app change is then needed.
 
 ## What a report holds
 Device manufacturer and model, Android version and API level, OS skin and version (HyperOS/MIUI,
@@ -30,13 +47,9 @@ numbers, long hex ids, shared-storage file names). Nothing from inside a copy's 
    issues, then by GitHub issue search. Closed issues are never commented on; a new crash with a
    closed signature opens a new issue.
 
-## CI self-test (release job, push to main only)
-After the signed APK is built and uploaded, `.github/reports-selftest.sh` uses the same token to
-create `[ci-selftest] <versionName> <sha> (sig 000000000000)` with the app's labels, checks the
-labels were applied (warning if not: dedupe then runs on the title mark), finds the issue again
-(0.2.20: label list, title mark, search; retried with back-off 2/4/8/16/30 s, ~60 s in all, and the
-summary names the path that found it and the wait), comments, and closes it. Failure is an error annotation plus the job summary; the step is
-`continue-on-error`, so it never holds back the APK. Signature `000000000000` is reserved for it.
+## CI self-test
+Removed in 0.2.22 with the in-APK token. CI instead scans the signed APK and fails if a GitHub
+token pattern is present.
 
 ## Every problem, automatically (0.2.20, owner decision)
 Besides uncaught Java crashes, with no user action:
@@ -93,12 +106,11 @@ label `manual` (title `[manual] Hamzad <version> – <maker> <model>, Android <n
   constraint, exponential backoff). The button is disabled while one is queued («در صف ارسال»);
   a toast says «گزارش در صف ارسال است», then «گزارش ارسال شد» if the screen is still open.
 - No daily limit of its own; it counts toward the 30 new issues a day (over it, it waits).
-- Builds without the token (debug, PR) show the button disabled with «ارسال گزارش در این نسخه فعال نیست».
+- Builds without a relay (0.2.22+) show the button disabled with «ارسال گزارش در این نسخه فعال نیست».
 
 ## Before public release
 Privacy policy and the in-app «حریم خصوصی» say (0.2.20) that technical diagnostic reports
-(crashes, freezes, unexpected stops) are sent automatically without personal data. Rotate the
-token each release.
+(crashes, freezes, unexpected stops) are sent automatically without personal data. Revoke the old reports token; do not ship a replacement inside the APK.
 
 ## Coverage audit (0.2.21, owner: "every problem in the whole app")
 What is reported with no user action, and how. `nonfatal` events go through `NonFatal.report`

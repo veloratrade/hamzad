@@ -1150,6 +1150,11 @@ public class BlackBoxCore extends ClientConfiguration {
         getBPackageManager().uninstallPackage(packageName);
     }
 
+    /** Reconciles a committed-but-deferred uninstall cleanup for [packageName] before re-clone. */
+    public void recoverUninstallTransactions(String packageName) {
+        getBPackageManager().recoverUninstallTransactions(packageName);
+    }
+
     public InstallResult installPackageAsUser(String packageName, int userId) {
         try {
             

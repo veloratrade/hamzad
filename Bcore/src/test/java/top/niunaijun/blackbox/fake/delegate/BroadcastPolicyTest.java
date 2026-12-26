@@ -21,6 +21,8 @@ public class BroadcastPolicyTest {
                 {"com.example.MY_ORDERED", true, false},            // app's own ordered broadcast: result may matter
                 {"android.provider.Telephony.SMS_RECEIVED", true, false},
                 {"android.intent.action.NEW_OUTGOING_CALL", true, false},
+                {"android.os.action.DEVICE_IDLE_MODE_CHANGED", true, true},
+                {"android.intent.action.DATE_CHANGED", true, true},
                 {null, true, false},
         };
         for (Object[] r : rows) {
@@ -41,6 +43,9 @@ public class BroadcastPolicyTest {
                 {34, "android.intent.action.TIME_TICK", false, false},
                 {34, "com.example.MINE", false, false},
                 {34, "com.example.MINE", true, false},                  // app's ordered: framework finishes it
+                {37, "android.os.action.DEVICE_IDLE_MODE_CHANGED", false, true},
+                {37, "android.os.action.LIGHT_DEVICE_IDLE_MODE_CHANGED", false, true},
+                {37, "android.intent.action.DATE_CHANGED", false, true},
                 {36, null, false, false},
         };
         for (Object[] r : rows) {

@@ -596,7 +596,7 @@ public class BActivityThread extends IBActivityThread.Stub {
             
             
             try {
-                application = BRLoadedApk.get(loadedApk).makeApplication(false, null);
+                application = makeApplicationLogged(loadedApk, false, packageName);
             } catch (Exception makeAppException) {
                 Slog.e(TAG, "Failed to makeApplication, trying fallback approach", makeAppException);
                 application = null;
@@ -608,7 +608,7 @@ public class BActivityThread extends IBActivityThread.Stub {
                 
                 
                 try {
-                    application = BRLoadedApk.get(loadedApk).makeApplication(true, null);
+                    application = makeApplicationLogged(loadedApk, true, packageName);
                 } catch (Exception e) {
                     Slog.e(TAG, "Fallback makeApplication also failed", e);
                 }
@@ -1383,7 +1383,14 @@ public class BActivityThread extends IBActivityThread.Stub {
                             processName, providerInfo.processName, providerInfo.multiprocess)) {
                         installProvider(BlackBoxCore.mainThread(), context, providerInfo, null);
                     }
-                } catch (Throwable ignored) {
+                } catch (Throwable t) {
+                    // Never swallow: a failed provider install (e.g. GMS chimera)
+                    // otherwise leaves no trace and proxies stay impl-less. The
+                    // reflective InvocationTargetException hides the reason: log the cause.
+                    Throwable cause = t instanceof java.lang.reflect.InvocationTargetException
+                            && t.getCause() != null ? t.getCause() : t;
+                    Slog.w(TAG, "installProvider failed " + providerInfo.name
+                            + " auth=" + providerInfo.authority + ": " + cause, cause);
                 }
             }
         } finally {
@@ -1394,6 +1401,38 @@ public class BActivityThread extends IBActivityThread.Stub {
 
     public Object getPackageInfo() {
         return mBoundApplication.info;
+    }
+
+    /**
+     * LoadedApk.makeApplication with the exception kept. The BlackReflection proxy returns
+     * null on any exception, so a failing Application.attachBaseContext (API 37 GMS 26.11:
+     * "Extracting modules..." never completes, then every GMS provider fails on the
+     * default-class fallback) left no trace of why. Falls back to the proxy only when
+     * the method cannot be reached by plain reflection.
+     */
+    private static Application makeApplicationLogged(Object loadedApk, boolean forceDefaultAppClass, String packageName) {
+        Method make = null;
+        try {
+            make = loadedApk.getClass().getDeclaredMethod("makeApplication", boolean.class, Instrumentation.class);
+            make.setAccessible(true);
+        } catch (Throwable notFound) {
+            make = null;
+        }
+        if (make == null) {
+            return BRLoadedApk.get(loadedApk).makeApplication(forceDefaultAppClass, null);
+        }
+        try {
+            return (Application) make.invoke(loadedApk, forceDefaultAppClass, null);
+        } catch (java.lang.reflect.InvocationTargetException e) {
+            Throwable cause = e.getCause() != null ? e.getCause() : e;
+            Slog.e(TAG, "makeApplication(forceDefault=" + forceDefaultAppClass + ") threw for "
+                    + packageName + ": " + cause, cause);
+            return null;
+        } catch (Throwable t) {
+            Slog.e(TAG, "makeApplication(forceDefault=" + forceDefaultAppClass + ") not callable for "
+                    + packageName + ": " + t, t);
+            return null;
+        }
     }
 
     public static void installProvider(Object mainThread, Context context, ProviderInfo providerInfo, Object holder) throws Throwable {

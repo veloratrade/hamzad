@@ -33,6 +33,11 @@
 # provider at every start (ProbeActivity.wakeGoogle), so GMS processes start in the copy.
 set -u
 OUT=smoke-out; mkdir -p $OUT
+# adb-offline retry, same rule as smoke.sh (PR #21): a command that never reached the
+# emulator is run again after reconnect; every real failure is unchanged.
+. "$(dirname "$0")/adb-retry.sh"
+export ADB_RETRY_LOG=$OUT/adb-retries.txt; : > $ADB_RETRY_LOG
+adb_retry_install "${RUNNER_TEMP:-/tmp}/adb-retry-bin"
 PKG=com.velora.mcsmoke
 HOST=com.velora.multiclone
 RESULT=0
@@ -383,7 +388,9 @@ soak() {
     for k in appset loc last modules; do
       cv=$(echo "$l" | grep -oE " $k=[^ ]*" | cut -d= -f2); nv=$(napi $k)
       if [ -z "$cv" ] || [ "$cv" = TIMEOUT ] || { [ "${nv#OK}" != "$nv" ] && [ "${cv#OK}" = "$cv" ]; }; then
-        badr=$((badr+1)); echo "$name: GMS API $k in the copy: ${cv:-missing} (native: ${nv:-none}) in: $l"; break
+        badr=$((badr+1)); echo "$name: GMS API $k in the copy: ${cv:-missing} (native: ${nv:-none}) in: $l"
+        [ "$badr" = 1 ] && res "soak-detail first bad GMS API $k copy=${cv:-missing} native=${nv:-none} round: $l"
+        break
       fi
     done
   done < <(grep -oE "MCSMOKE.*GMSAPI round=.*" $f | sed 's/^.*GMSAPI /GMSAPI /')
@@ -407,6 +414,16 @@ soak() {
   [ "$amsec" = 0 ] || { echo "$name: $amsec x getUidProcessState/getCurrentUserId SecurityException"; ok=0; }
   [ "$rounds" -ge 3 ] || { echo "$name: only $rounds rounds of GMS API calls in the copy (want >= 3)"; ok=0; }
   [ "$badr" = 0 ] || { echo "$name: $badr bad GMS API rounds"; ok=0; }
+  # Surface the first crash/dead-object context in result.txt so annotations show WHY
+  # GMS died in the copy, not only counters (API 36: fatal=20 crashloop; API 37:
+  # deadObject=378, location APIs TIMEOUT from round 1).
+  if [ "$fatal" != 0 ] || [ "$dead" != 0 ]; then
+    # Strip the threadtime prefix so the annotation budget carries stack frames, not
+    # timestamps (API 36 first crash: IllegalStateException in gms.persistent highpool,
+    # frames were cut off at 400 chars).
+    res "soak-crash $(grep -A30 -m1 -E 'FATAL EXCEPTION' $own | sed -E 's/^[0-9-]+ [0-9:.]+ +[0-9]+ +[0-9]+ +[0-9]+ [A-Z] [^:]+: //' | tr '\n' '|' | cut -c1-1400)"
+    res "soak-death $(grep -m1 -E 'Process com\.google\.android\.gms.*has died|Killing [0-9]+:com\.google\.android\.gms|lowmemorykiller.*gms|crashloop|CRASHLOOP' $f | cut -c1-300)"
+  fi
   res "$name soak${secs}s fatal=$fatal anr=$anr doesNotBelong=$dnb deadObject=$dead engineTimeout=$eng hostDeaths=$((deaths+died)) list=$listok/$lists relaunch=$relaunched crashloopBackoffs=$crashloop backoffRefusals=$backoff uidMismatch=$uidmm unknownCallingPkg=$unk serviceCreateFail=$svcfail amSecurityEx=$amsec gmsApiRounds=$rounds gmsApiBad=$badr"
   if [ $ok = 1 ]; then res "$name PASS"; else res "$name FAIL"; RESULT=1; fi
 }
@@ -434,6 +451,13 @@ G1=$(gver com.google.android.gms); V1=$(gver com.android.vending)
 if [ "$G0" = "$G1" ] && [ "$V0" = "$V1" ]; then res "(info) no Google update during the run: gms=$G1 vending=$V1 (Play Store blocked: $PS_BLOCK)"
 else res "(info) Google packages UPDATED during the run: gms $G0 -> $G1, vending $V0 -> $V1 (Play Store blocked: $PS_BLOCK)"; fi
 echo "======== results (GMS, API $SDK)"; cat $OUT/result.txt
+# Surface failing phases as annotations so the cause is visible without log access.
+# GitHub keeps at most 10 annotations per step, so emit ONLY the gate-relevant lines,
+# failures first: the earlier broad grep filled the cap with native/info lines and the
+# actual FAIL/soak/io lines never became visible (run 51784894592, all GMS APIs).
+{ grep -E " FAIL( |$)" $OUT/result.txt || true
+  grep -E "^soak soak[0-9]+s |^soak-detail |^soak-crash |^soak-death |^native gms=|^io (IO|phone) |^upgrade gms30s |^clean gms30s " $OUT/result.txt || true
+} | head -9 | while IFS= read -r line; do echo "::error title=GMS smoke API $SDK::$line"; done || true
 [ $RESULT = 0 ] && echo "GMS SMOKE PASS" || echo "GMS SMOKE FAIL"
 [ $RESULT = 0 ] && echo PASS > $OUT/verdict.txt || echo FAIL > $OUT/verdict.txt
 exit $RESULT

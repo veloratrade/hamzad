@@ -21,10 +21,15 @@ public class ProxyBroadcastReceiver extends BroadcastReceiver {
             return;
         }
         PendingResult pendingResult = goAsync();
+        // 0.2.22: never let a stuck engine hold this broadcast to the ANR timeout.
+        // finish() is idempotent for our purpose; the engine path may finish earlier.
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+            try { pendingResult.finish(); } catch (Throwable ignored) {}
+        }, 5000);
         try {
             BlackBoxCore.getBActivityManager().scheduleBroadcastReceiver(record.mIntent, new PendingResultData(pendingResult), record.mUserId);
-        } catch (RemoteException e) {
-            pendingResult.finish();
+        } catch (Throwable e) {
+            try { pendingResult.finish(); } catch (Throwable ignored) {}
         }
     }
 }

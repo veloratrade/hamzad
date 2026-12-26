@@ -171,6 +171,11 @@ public final class UninstallTransactionManager {
             } catch (IOException error) {
                 return false;
             }
+            // 0.2.22 (reports #21/#23): app data trees often contain read-only dirs/files;
+            // make them writable and delete every child even if one fails, so a single
+            // stubborn file cannot leave the whole quarantine (and journal) behind.
+            file.setWritable(true);
+            boolean ok = true;
             if (file.isDirectory()) {
                 File[] children = file.listFiles();
                 if (children == null) {
@@ -178,11 +183,11 @@ public final class UninstallTransactionManager {
                 }
                 for (File child : children) {
                     if (!deleteRecursively(child)) {
-                        return false;
+                        ok = false;
                     }
                 }
             }
-            return file.delete() || !exists(file);
+            return (file.delete() || !exists(file)) && ok;
         }
 
         @Override
@@ -728,6 +733,12 @@ public final class UninstallTransactionManager {
                     rollback(journal);
                 }
             } catch (Exception error) {
+                // 0.2.22: a COMMITTED journal is a finished deletion whose quarantine GC
+                // is deferred. Its failure must not block siblings, re-clone, or startup;
+                // the journal stays on disk and GC is retried on the next package op.
+                if (original.state == State.COMMITTED) {
+                    continue;
+                }
                 IOException wrapped = error instanceof IOException
                         ? (IOException) error
                         : new IOException("Could not recover uninstall transaction "
@@ -748,7 +759,8 @@ public final class UninstallTransactionManager {
         boolean unresolved = false;
         for (Journal journal : journals.readAll()) {
             ensureJournalValid(journal);
-            if (journal.packageName.equals(packageName)) {
+            // COMMITTED = deletion applied, only GC pending: never blocks the package.
+            if (journal.packageName.equals(packageName) && journal.state != State.COMMITTED) {
                 unresolved = true;
             }
         }

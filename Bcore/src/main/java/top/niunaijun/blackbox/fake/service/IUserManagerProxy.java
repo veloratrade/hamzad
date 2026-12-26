@@ -109,4 +109,28 @@ public class IUserManagerProxy extends BinderInvocationStub {
             }
         }
     }
+
+    /**
+     * GMS smoke API 37 (run 51926238844, Play services 26.11.36): com.google.android.gms.persistent
+     * calls UserManager.isMainUser() (IUserManager.isMainUser, API 34+) on a highpool thread; in a
+     * copy it runs as the host and the system refuses with "You either need MANAGE_USERS,
+     * CREATE_USERS, or QUERY_USERS permission to: query user", uncaught -> FATAL, crash loop
+     * (soak fatal=14, crashloopBackoffs=7). Same answer as getUserInfo's stand-in: the copy's single
+     * user is the main user. The real call is still made first; only that refusal is answered.
+     */
+    @ProxyMethod("isMainUser")
+    public static class IsMainUser extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            try {
+                return method.invoke(who, args);
+            } catch (java.lang.reflect.InvocationTargetException e) {
+                Throwable cause = e.getCause() != null ? e.getCause() : e;
+                if (!UserQueryFallback.isQueryUsersRefusal(cause)) throw cause;
+                Slog.w("IUserManagerProxy", "isMainUser(" + UserQueryFallback.requestedUser(args, 0)
+                        + ") refused to the copy; local stand-in");
+                return UserQueryFallback.isMainUser(android.os.Build.VERSION.SDK_INT);
+            }
+        }
+    }
 }

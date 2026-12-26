@@ -77,10 +77,14 @@ class CloneCardAdapter(
             h.more.setOnClickListener(null)
             return
         }
-        h.statusDot.background.setTint(HzGold.GREEN)
+        h.statusDot.background.setTint(if (info.notLoaded) HzGold.MID else HzGold.GREEN)
         h.more.visibility = View.VISIBLE
-        // «فعال» = the copy is installed and ready; «در حال اجرا» while it runs right now.
-        h.statusText.setText(if (info.running) R.string.status_running else R.string.copy_active)
+        // «فعال» = ready; «نیاز به بازیابی» = on disk but engine did not load it (still listed).
+        h.statusText.setText(when {
+            info.notLoaded -> R.string.copy_not_loaded
+            info.running -> R.string.status_running
+            else -> R.string.copy_active
+        })
         h.itemView.setOnClickListener { openDetail(activity, clone) }
         h.manage.setOnClickListener { openDetail(activity, clone) }
         h.run.setOnClickListener { CloneActions.launch(activity, clone) }

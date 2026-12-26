@@ -203,6 +203,12 @@ public class PackageManagerCompat {
             base = BlackBoxCore.getContext().getPackageManager().getPackageInfo(p.packageName, flags);
         } catch (PackageManager.NameNotFoundException ignored) {
         }
+        // APK-in-APEX (Google Play services on Android 17 images): the copy's PackageInfo
+        // must carry the APEX package name like the system's, or GMS 26.11 fails its
+        // Application on checkNotNull(getApexPackageName()) (see ApexPackageName).
+        if (pi.applicationInfo != null) {
+            top.niunaijun.blackbox.utils.ApexPackageName.fill(pi, pi.applicationInfo.sourceDir, base);
+        }
         if ((flags & PackageManager.GET_SIGNATURES) != 0) {
             if (base == null) {
                 pi.signatures = p.mSignatures;
