@@ -225,7 +225,9 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                 BActivityThread.installProvider(BlackBoxCore.mainThread(),
                         BActivityThread.getApplication(), providerInfo, null);
             } catch (Throwable t) {
-                Slog.w(TAG, "MultiCloneProv same-process install failed auth=" + auth + ": " + t);
+                Throwable cause = t instanceof java.lang.reflect.InvocationTargetException
+                        && t.getCause() != null ? t.getCause() : t;
+                Slog.w(TAG, "MultiCloneProv same-process install failed auth=" + auth + ": " + cause);
             }
             for (String a : providerInfo.authority.split(";")) {
                 try {
