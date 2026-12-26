@@ -58,43 +58,106 @@ public class BProcessManagerService implements ISystemService {
         if (appId < 0) {
             return null;
         }
-        ProcessRecord app;
         int buid = BUserHandle.getUid(userId, appId);
         int callingBUid = getBUidByPidOrPackageName(callingPid, packageName);
-        synchronized (mProcessLock) {
-            if (!BUserManagerService.get().exists(userId)) {
-                return null;
-            }
-            Map<String, ProcessRecord> bProcess = mProcessMap.get(buid);
-            String processKey = getProcessKey(packageName, processName);
-
-            if (bProcess == null) {
-                bProcess = new HashMap<>();
-            }
-            if (bpid == -1) {
-                app = bProcess.get(processKey);
-                if (app != null) {
-                    if (app.initLock != null) {
-                        app.initLock.block();
-                    }
-                    if (app.bActivityThread != null) {
-                        // 0.2.5: a record whose process is gone (death notice not yet handled)
-                        // must not be handed out: its stub slot may already run another app.
-                        boolean alive;
-                        try {
-                            alive = app.bActivityThread.asBinder().isBinderAlive();
-                        } catch (Throwable t) {
-                            alive = false;
-                        }
-                        if (alive) {
-                            return app;
-                        }
-                        Slog.w(TAG, "stale process record " + processName + " (bpid " + app.bpid + "), dropping");
-                        bProcess.remove(processKey);
-                        mPidsSelfLocked.remove(app);
-                        app = null;
+        // 0.2.22 (:black hang, Galaxy A26 reports #9/#10/#14/#15): the slow part of a start (the
+        // provider call that makes Android start the stub process and waits for it, and the calls
+        // into the new copy) used to run while holding mProcessLock. The starting copy calls back
+        // into the engine during bindApplication (findProcessByPid & co. took the same lock), so
+        // every engine binder thread ended up waiting on mProcessLock ("pending transaction to
+        // <black>:0" = no free binder thread) until the copy hit its startup ANR, and the main
+        // process saw an engine that never answered. Now a start reserves its record under the lock,
+        // talks to the copy WITHOUT the lock, and commits or rolls back under the lock again.
+        for (int round = 0; round <= StartGate.MAX_ROUNDS; round++) {
+            ProcessRecord pending = null;
+            ProcessRecord app = null;
+            int slot = bpid;
+            synchronized (mProcessLock) {
+                if (!BUserManagerService.get().exists(userId)) {
+                    return null;
+                }
+                Map<String, ProcessRecord> bProcess = mProcessMap.get(buid);
+                String processKey = getProcessKey(packageName, processName);
+                if (bProcess == null) {
+                    bProcess = new HashMap<>();
+                }
+                if (slot == -1) {
+                    ProcessRecord existing = bProcess.get(processKey);
+                    switch (StartGate.forExisting(existing != null, existing != null && existing.starting,
+                            existing != null && existing.bActivityThread != null,
+                            existing != null && isAlive(existing))) {
+                        case StartGate.RETURN_EXISTING:
+                            return existing;
+                        case StartGate.WAIT_FOR_STARTING:
+                            pending = existing;
+                            break;
+                        case StartGate.DROP_STALE:
+                            Slog.w(TAG, "stale process record " + processName + " (bpid " + existing.bpid + "), dropping");
+                            bProcess.remove(processKey);
+                            mPidsSelfLocked.remove(existing);
+                            break;
+                        default:
+                            break;
                     }
                 }
+                if (pending != null && !StartGate.mayWait(round)) {
+                    break;
+                }
+                if (pending == null) {
+                    app = reserveLocked(info, packageName, processName, userId, appId, buid, slot, callingBUid, bProcess, processKey);
+                    if (app == null) return null;
+                }
+            }
+            if (pending != null) {
+                // Another thread is starting this same process: wait for it outside the lock.
+                pending.startDone.block(StartGate.WAIT_FOR_STARTING_MS);
+                continue;
+            }
+            boolean ok = false;
+            try {
+                ok = initAppProcessL(app);
+            } catch (Throwable t) {
+                Slog.w(TAG, "MultiCloneProc init " + processName + " failed: " + t);
+                app.kill();
+            }
+            synchronized (mProcessLock) {
+                app.starting = false;
+                Map<String, ProcessRecord> bProcess = mProcessMap.get(buid);
+                String processKey = getProcessKey(packageName, processName);
+                if (!ok) {
+                    if (bProcess != null && bProcess.get(processKey) == app) {
+                        bProcess.remove(processKey);
+                        if (bProcess.isEmpty()) mProcessMap.remove(buid);
+                    }
+                    mPidsSelfLocked.remove(app);
+                } else {
+                    if (app.pid <= 0) {
+                        app.pid = getPid(BlackBoxCore.getContext(), ProxyManifest.getProcessName(app.bpid));
+                    }
+                    top.niunaijun.blackbox.utils.ProcessGuard.BACKOFF.started(
+                            top.niunaijun.blackbox.utils.ProcessGuard.key(userId, packageName, processName),
+                            top.niunaijun.blackbox.utils.ProcessGuard.now());
+                }
+            }
+            // wake threads waiting for this start (they re-check the map)
+            app.initLock.open();
+            app.startDone.open();
+            if (!ok) return null;
+            notifyChanged();
+            return app;
+        }
+        Slog.w(TAG, "MultiCloneProc START_GAVE_UP pkg=" + packageName + " proc=" + processName + " user=" + userId
+                + ": still starting after " + StartGate.MAX_ROUNDS + " waits");
+        return null;
+    }
+
+    /** Under mProcessLock: picks the slot and records the new process (not yet started). */
+    private ProcessRecord reserveLocked(ApplicationInfo info, String packageName, String processName, int userId,
+                                        int appId, int buid, int bpid, int callingBUid,
+                                        Map<String, ProcessRecord> bProcess, String processKey) {
+        ProcessRecord app;
+        {
+            if (bpid == -1) {
                 // 0.2.5 crash-loop backoff (ProcessGuard): a process of a copy that keeps dying
                 // right after its start waits before the next start, so it cannot keep the
                 // engine server busy.
@@ -143,28 +206,13 @@ public class BProcessManagerService implements ISystemService {
             app.buid = appId;
             app.callingBUid = callingBUid;
             app.userId = userId;
+            app.starting = true;
 
             bProcess.put(processKey, app);
             mPidsSelfLocked.add(app);
 
             mProcessMap.put(buid, bProcess);
-            if (!initAppProcessL(app)) {
-                bProcess.remove(processKey);
-                if (bProcess.isEmpty()) {
-                    mProcessMap.remove(buid);
-                }
-                mPidsSelfLocked.remove(app);
-                app = null;
-            } else {
-                if (app.pid <= 0) {
-                    app.pid = getPid(BlackBoxCore.getContext(), ProxyManifest.getProcessName(app.bpid));
-                }
-                top.niunaijun.blackbox.utils.ProcessGuard.BACKOFF.started(
-                        top.niunaijun.blackbox.utils.ProcessGuard.key(userId, packageName, processName),
-                        top.niunaijun.blackbox.utils.ProcessGuard.now());
-            }
         }
-        if (app != null) notifyChanged();
         return app;
     }
 
@@ -544,14 +592,17 @@ public class BProcessManagerService implements ISystemService {
         return null;
     }
 
+    /**
+     * 0.2.22: no mProcessLock. Every engine call from a copy asks this (caller identity); with the
+     * lock it queued behind a start that waits for that same copy (see startProcessLocked).
+     * mPidsSelfLocked is copy-on-write, so the read is safe.
+     */
     public ProcessRecord findProcessByPid(int pid) {
-        synchronized (mProcessLock) {
-            for (ProcessRecord processRecord : mPidsSelfLocked) {
-                if (processRecord.pid == pid)
-                    return processRecord;
-            }
-            return null;
+        for (ProcessRecord processRecord : mPidsSelfLocked) {
+            if (processRecord.pid == pid)
+                return processRecord;
         }
+        return null;
     }
 
     private static String getProcessName(Context context, int pid) {

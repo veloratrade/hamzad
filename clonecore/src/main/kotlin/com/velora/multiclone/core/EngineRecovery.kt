@@ -135,6 +135,46 @@ object EngineRecovery {
         else -> waitedMs < NEW_SERVER_WAIT_MS
     }
 
+    // ---- 0.2.22: bringing a hung or missing ":black" back (EngineLink.ensureServer)
+
+    /**
+     * Phone reports #14/#15 (Galaxy A26, Android 17, 0.2.21): every restart logged
+     * "restart:black(pids=[])" and "age=none" (64 times across all reports, never a pid), yet the
+     * rebind was "connected" 3 ms later and no exit of ":black" was recorded: the server process was
+     * alive and hung, but the /proc scan could not see it, so nothing was ever killed. The pids now
+     * come from ActivityManager's list of this app's processes, merged with the /proc scan.
+     * [processes]: (pid, process name) from any source.
+     */
+    fun serverPids(processes: List<Pair<Int, String>>, hostPackage: String, myPid: Int): List<Int> =
+        processes.filter { (pid, name) -> pid > 0 && pid != myPid && name == "$hostPackage:black" }
+            .map { it.first }.distinct().sorted()
+
+    /** After the hung ":black" was killed: how long its pid may still show while it exits. */
+    const val OLD_EXIT_WAIT_MS = 5_000L
+    /** No ":black" at all: how long to keep starting it (bind + provider call) before giving up. */
+    const val START_WAIT_MS = 15_000L
+
+    /**
+     * Whether to keep waiting (and keep starting the engine) after a restart. [killed]: pids just
+     * killed; [now]: ":black" pids seen now. A new pid gets [NEW_SERVER_WAIT_MS] to load.
+     */
+    fun keepWaitingAfterRestart(killed: Collection<Int>, now: Collection<Int>, waitedMs: Long): Boolean = when {
+        waitedMs < 0 -> true
+        now.isEmpty() -> waitedMs < START_WAIT_MS
+        now.all { it in killed } -> waitedMs < OLD_EXIT_WAIT_MS + START_WAIT_MS
+        else -> waitedMs < NEW_SERVER_WAIT_MS
+    }
+
+    /** Restart rounds before the engine is reported unreachable, and the pause before each. */
+    val RESTART_BACKOFF_MS = listOf(0L, 3_000L)
+
+    /** Automatic report when recovery failed: at most one per [RECOVERY_REPORT_GAP_MS] from this process. */
+    const val EVENT_RECOVERY_FAILED = "engine-recovery-failed"
+    const val RECOVERY_REPORT_GAP_MS = 15 * 60_000L
+
+    fun recoveryReportDue(lastReportAt: Long?, now: Long): Boolean =
+        lastReportAt == null || now < lastReportAt || now - lastReportAt >= RECOVERY_REPORT_GAP_MS
+
     /** One-time «بدون توقف» prompt on the user's «اجرا»; only when something is still missing. */
     fun shouldAskStability(alreadyAsked: Boolean, ignoringBattery: Boolean, notificationsAllowed: Boolean): Boolean =
         !alreadyAsked && !(ignoringBattery && notificationsAllowed)

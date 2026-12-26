@@ -144,47 +144,80 @@ object EngineLink {
     /**
      * Main process, engine thread. Returns normally when the server answers a real query;
      * otherwise recovers it or throws [Engine.EngineUnreachable]. Never deletes anything.
+     *
+     * 0.2.22 (phone reports #14/#15): the hung ":black" was alive but invisible to the /proc scan
+     * ("restart:black(pids=[])" every time), so it was never killed and never came back. Now its
+     * pid comes from ActivityManager too; it is killed, bound again and actively started (provider
+     * call) with bounded waits and two restart rounds; a failure is reported automatically.
      */
     fun ensureServer() {
         if (answers()) return
         val steps = ArrayList<String>()
-        for (attempt in 1..4) {
-            runCatching { BlackBoxCore.get().resetServiceConnections() }
-            if (attempt == 3 && waitForStartingServer(steps)) {
-                lastRecovery = "engine server answered after ${steps.joinToString(", ")}"
-                CrashLog.note(lastRecovery!!)
-                return
+        runCatching { BlackBoxCore.get().resetServiceConnections() }
+        val poked = withTimeout(6000) { BlackBoxCore.get().pokeServerProcess() } == true
+        steps += "poke=$poked"
+        if (answers()) return recovered(steps)
+        if (waitForStartingServer(steps)) return recovered(steps)
+        for ((round, pause) in com.velora.multiclone.core.EngineRecovery.RESTART_BACKOFF_MS.withIndex()) {
+            if (pause > 0) SystemClock.sleep(pause)
+            val before = serverPids()
+            val killed = killServer(before)
+            steps += "restart${round + 1}:black(pids=$killed)"
+            if (kind == Kind.MAIN) {
+                rebind("server not answering")
+                steps += "rebind"
             }
-            if (attempt == 3) {
-                val killed = killServer()
-                steps += "restart:black(pids=$killed)"
-                SystemClock.sleep(800)
-                // 0.2.5: no ":black" at all (phone: pids=[] and every poke failed) -> bind
-                // again, which makes Android start it, then give it time to load.
-                if (kind == Kind.MAIN) {
-                    rebind("server not answering")
-                    steps += "rebind"
-                    SystemClock.sleep(1500)
-                }
-                // 0.2.21: give the server that is starting now time to answer (EngineRecovery.keepWaitingForNewServer)
-                if (waitForNewServer(steps)) {
-                    lastRecovery = "engine server recovered after ${steps.joinToString(", ")}"
-                    CrashLog.note(lastRecovery!!)
-                    return
-                }
-            }
-            val poked = withTimeout(6000) { BlackBoxCore.get().pokeServerProcess() } == true
-            steps += "poke=$poked"
-            SystemClock.sleep(300L * attempt)
-            if (answers()) {
-                lastRecovery = "engine server recovered after ${steps.joinToString(", ")}"
-                CrashLog.note(lastRecovery!!)
-                return
-            }
+            if (waitAfterRestart(killed, steps)) return recovered(steps)
         }
         val msg = "engine server not answering after ${steps.joinToString(", ")}"
         CrashLog.note(msg)
+        reportFailure(msg)
         throw Engine.EngineUnreachable(msg)
+    }
+
+    private fun recovered(steps: List<String>) {
+        lastRecovery = "engine server recovered after ${steps.joinToString(", ")}"
+        Log.i(TAG, lastRecovery!!)
+        CrashLog.note(lastRecovery!!)
+    }
+
+    @Volatile private var lastFailureReportAt: Long? = null
+
+    /** Automatic non-fatal report (label nonfatal) through the existing report path; rate-limited. */
+    private fun reportFailure(msg: String) {
+        val now = System.currentTimeMillis()
+        if (!com.velora.multiclone.core.EngineRecovery.recoveryReportDue(lastFailureReportAt, now)) return
+        lastFailureReportAt = now
+        val detail = "engine :black did not come back after restart\n$msg\n" +
+            "black pids now=${serverPids()} copies running=${runCatching { EngineKeepService.runningCopyProcesses(MultiCloneApp.appContext) }.getOrNull()}"
+        NonFatal.report(MultiCloneApp.appContext, com.velora.multiclone.core.EngineRecovery.EVENT_RECOVERY_FAILED, detail)
+    }
+
+    /**
+     * 0.2.22: after a kill + rebind, keeps starting the engine (provider call = Android starts
+     * ":black" for a foreground caller) and asking it, every ~1 s, within
+     * [com.velora.multiclone.core.EngineRecovery.keepWaitingAfterRestart].
+     */
+    private fun waitAfterRestart(killed: List<Int>, steps: MutableList<String>): Boolean {
+        val t0 = SystemClock.elapsedRealtime()
+        var asks = 0
+        var now = serverPids()
+        while (com.velora.multiclone.core.EngineRecovery.keepWaitingAfterRestart(killed, now, SystemClock.elapsedRealtime() - t0)) {
+            runCatching { BlackBoxCore.get().resetServiceConnections() }
+            if (now.isEmpty() || now.all { it in killed }) {
+                if (kind == Kind.MAIN && !bound) bind(bindContext ?: MultiCloneApp.appContext)
+                withTimeout(3000) { BlackBoxCore.get().pokeServerProcess() }
+            }
+            asks++
+            if (answers()) {
+                steps += "new server answered after ${(SystemClock.elapsedRealtime() - t0) / 1000}s (pids=${serverPids()})"
+                return true
+            }
+            SystemClock.sleep(1000)
+            now = serverPids()
+        }
+        steps += "new server silent ${(SystemClock.elapsedRealtime() - t0) / 1000}s (asks=$asks, pids=$now)"
+        return false
     }
 
     /**
@@ -210,44 +243,38 @@ object EngineLink {
         return false
     }
 
-    /**
-     * 0.2.21: after a restart or rebind, asks the new ":black" every 2 s while it is still starting
-     * (bounded by [com.velora.multiclone.core.EngineRecovery.keepWaitingForNewServer]). Each ask
-     * also goes through the server's provider, which makes Android start the process if needed.
-     */
-    private fun waitForNewServer(steps: MutableList<String>): Boolean {
-        val t0 = SystemClock.elapsedRealtime()
-        var asks = 0
-        while (com.velora.multiclone.core.EngineRecovery.keepWaitingForNewServer(serverAgeMs(), SystemClock.elapsedRealtime() - t0)) {
-            runCatching { BlackBoxCore.get().resetServiceConnections() }
-            asks++
-            if (answers()) {
-                steps += "new server answered after ${(SystemClock.elapsedRealtime() - t0) / 1000}s"
-                return true
-            }
-            SystemClock.sleep(2000)
-        }
-        val age = serverAgeMs()
-        steps += "new server silent ${(SystemClock.elapsedRealtime() - t0) / 1000}s (asks=$asks, age=${age?.let { "${it / 1000}s" } ?: "none"})"
-        return false
-    }
-
     /** Age of this app's ":black" process in ms, or null when there is none / unknown. */
     private fun serverAgeMs(): Long? = runCatching {
-        val want = MultiCloneApp.appContext.packageName + SERVER_SUFFIX
-        val me = Process.myUid()
-        val pid = File("/proc").listFiles()?.firstOrNull { d ->
-            val p = d.name.toIntOrNull() ?: return@firstOrNull false
-            p != Process.myPid() && uidOf(d) == me &&
-                runCatching { File(d, "cmdline").readText().substringBefore('\u0000') }.getOrNull() == want
-        } ?: return null
+        val pid = serverPids().firstOrNull() ?: return null
         // starttime = field 22 of /proc/<pid>/stat, in clock ticks (USER_HZ = 100 on Android).
-        val stat = File(pid, "stat").readText()
+        val stat = File("/proc/$pid/stat").readText()
         val fields = stat.substringAfterLast(')').trim().split(' ')
         val startTicks = fields[19].toLong()
         val uptimeMs = (File("/proc/uptime").readText().split(' ')[0].toDouble() * 1000).toLong()
         uptimeMs - startTicks * 10
     }.getOrNull()
+
+    /**
+     * 0.2.22: pids of this app's ":black" from ActivityManager (own processes; works where the
+     * /proc scan saw nothing on Android 17) merged with the /proc scan.
+     */
+    private fun serverPids(): List<Int> {
+        val ctx = MultiCloneApp.appContext
+        val procs = ArrayList<Pair<Int, String>>()
+        runCatching {
+            val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+            am.runningAppProcesses.orEmpty().forEach { procs += it.pid to it.processName }
+        }
+        runCatching {
+            val me = Process.myUid()
+            File("/proc").listFiles()?.forEach { d ->
+                val pid = d.name.toIntOrNull() ?: return@forEach
+                val cmd = runCatching { File(d, "cmdline").readText().substringBefore('\u0000') }.getOrNull() ?: return@forEach
+                if (uidOf(d) == me) procs += pid to cmd
+            }
+        }
+        return com.velora.multiclone.core.EngineRecovery.serverPids(procs, ctx.packageName, Process.myPid())
+    }
 
     /** One real read from the server (users list), bounded in time so a hung server cannot hang us. */
     private fun answers(): Boolean {
@@ -266,18 +293,11 @@ object EngineLink {
         }
     }
 
-    /** Kills this app's ":black" process(es) found in /proc. Only processes of our own Linux user. */
-    private fun killServer(): List<Int> {
-        val me = Process.myUid()
-        val want = MultiCloneApp.appContext.packageName + SERVER_SUFFIX
+    /** Kills this app's ":black" process(es) (same Linux user, so killProcess is allowed). */
+    private fun killServer(pids: List<Int>): List<Int> {
         val killed = ArrayList<Int>()
-        File("/proc").listFiles()?.forEach { d ->
-            val pid = d.name.toIntOrNull() ?: return@forEach
-            val cmd = runCatching { File(d, "cmdline").readText().substringBefore('\u0000') }.getOrNull()
-            if (cmd == want && pid != Process.myPid() && uidOf(d) == me) {
-                Process.killProcess(pid)
-                killed += pid
-            }
+        for (pid in pids) {
+            runCatching { Process.killProcess(pid) }.onSuccess { killed += pid }
         }
         Log.w(TAG, "restarted engine server, killed $killed")
         return killed
