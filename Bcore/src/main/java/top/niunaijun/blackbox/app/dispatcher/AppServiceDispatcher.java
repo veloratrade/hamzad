@@ -17,6 +17,7 @@ import top.niunaijun.blackbox.entity.ServiceRecord;
 import top.niunaijun.blackbox.entity.UnbindRecord;
 import top.niunaijun.blackbox.proxy.record.ProxyServiceRecord;
 import top.niunaijun.blackbox.utils.ServiceInstanceKey;
+import top.niunaijun.blackbox.utils.ServiceUnbindPlan;
 
 import static android.app.Service.START_NOT_STICKY;
 
@@ -167,23 +168,27 @@ public class AppServiceDispatcher {
             if (unbindRecord == null)
                 return false;
 
-            Service service = getOrCreateService(stubRecord);
-            if (service == null)
+            // Never create a Service object to unbind it (see ServiceUnbindPlan).
+            ServiceRecord record = recordFor(stubRecord);
+            Service service = record == null ? null : record.getService();
+            if (service == null) {
+                ServiceUnbindPlan.Action none = ServiceUnbindPlan.decide(false, unbindRecord.getStartId(), false, true);
+                if (none == ServiceUnbindPlan.Action.NO_INSTANCE_REPORT_DESTROY) {
+                    BlackBoxCore.getBActivityManager().onServiceDestroy(proxyIntent, BlackBoxCore.getUserId());
+                }
                 return false;
+            }
 
             stubRecord.mServiceIntent.setExtrasClassLoader(service.getClassLoader());
-
-            ServiceRecord record = recordFor(stubRecord);
-            if (record == null)
-                return false;
 
             boolean lastForIntent = record.decreaseConnectionCount(intent);
             // Never destroy the component's single Service object while another Intent is
             // still bound to it.
-            boolean destroy = unbindRecord.getStartId() == 0 && !record.hasActiveBindings();
-            if (destroy || lastForIntent) {
+            ServiceUnbindPlan.Action action = ServiceUnbindPlan.decide(true, unbindRecord.getStartId(),
+                    record.hasActiveBindings(), lastForIntent);
+            if (action != ServiceUnbindPlan.Action.NOTHING) {
                 boolean b = service.onUnbind(intent);
-                if (destroy) {
+                if (action == ServiceUnbindPlan.Action.UNBIND_AND_DESTROY) {
                     service.onDestroy();
                     BlackBoxCore.getBActivityManager().onServiceDestroy(proxyIntent, BlackBoxCore.getUserId());
                     removeRecord(keyFor(stubRecord));
