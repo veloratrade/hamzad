@@ -391,9 +391,11 @@ jobs:
     # 0.2.21 ONLY (owner decisions 2026-12-24 22:16 / 22:18 +0330: «فعلا همه رو استثنا بزار و رد
     # کن و بریم روی ساخت apk», «نیازی به سبز شدن نداریم»): this release is an owner exception, the
     # signed APK is built without waiting on the unit tests or the emulator smokes (they still run
-    # and are reported). Restore in 0.2.22:
-    #   needs: [test, smoke, gms-smoke]
-    #   if: ${{ always() && needs.test.result == 'success' && needs.smoke.result == 'success' }}
+    # and are reported). 0.2.22: gate restored (owner requirement before any 0.2.22 release):
+    # the release job waits for the unit tests, the emulator smokes and the GMS smokes, and only
+    # builds the signed APK when the unit tests and every emulator smoke (API 33-37) passed.
+    needs: [test, smoke, gms-smoke]
+    if: ${{ always() && needs.test.result == 'success' && needs.smoke.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
