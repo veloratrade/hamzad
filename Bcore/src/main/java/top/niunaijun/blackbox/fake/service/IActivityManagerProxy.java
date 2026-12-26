@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.ActivityManager;
 import android.app.IServiceConnection;
 import android.content.ComponentName;
+import android.content.ContentProviderClient;
 import android.content.Context;
 import android.content.IIntentReceiver;
 import android.content.Intent;
@@ -211,6 +212,46 @@ public class IActivityManagerProxy extends ClassInvocationStub {
         }
     }
 
+
+    private static final ThreadLocal<Boolean> sSameProcessAcquire = new ThreadLocal<>();
+
+    private static IBinder acquireSameProcessProvider(ProviderInfo providerInfo, String auth) {
+        if (Boolean.TRUE.equals(sSameProcessAcquire.get())) {
+            return null;
+        }
+        sSameProcessAcquire.set(Boolean.TRUE);
+        try {
+            try {
+                BActivityThread.installProvider(BlackBoxCore.mainThread(),
+                        BActivityThread.getApplication(), providerInfo, null);
+            } catch (Throwable t) {
+                Throwable cause = t instanceof java.lang.reflect.InvocationTargetException
+                        && t.getCause() != null ? t.getCause() : t;
+                Slog.w(TAG, "MultiCloneProv same-process install failed auth=" + auth + ": " + cause);
+            }
+            for (String a : providerInfo.authority.split(";")) {
+                try {
+                    ContentProviderClient client = BlackBoxCore.getContext().getContentResolver()
+                            .acquireContentProviderClient(a);
+                    if (client != null) {
+                        IInterface provider = black.android.content.BRContentProviderClient
+                                .get(client).mContentProvider();
+                        if (provider != null) {
+                            Slog.d(TAG, "MultiCloneProv same-process auth=" + auth + " binder=ok");
+                            return provider.asBinder();
+                        }
+                    }
+                } catch (Throwable t) {
+                    Slog.w(TAG, "MultiCloneProv same-process acquire failed auth=" + a + ": " + t);
+                }
+            }
+            Slog.w(TAG, "MultiCloneProv same-process auth=" + auth + " binder=null");
+            return null;
+        } finally {
+            sSameProcessAcquire.remove();
+        }
+    }
+
     @ProxyMethod("getContentProvider")
     public static class GetContentProvider extends MethodHook {
         @Override
@@ -356,6 +397,16 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                             targetCallerUid = BActivityThread.getBAppId();
                             providerBinder = BlackBoxCore.getBActivityManager()
                                     .acquireContentProviderClient(providerInfo);
+                        } else {
+                            // Same stub process (e.g. gms.persistent asking for its own
+                            // chimera/gservices providers): the binder was left null and
+                            // the hook returned null unconditionally -> framework
+                            // "Failed to find provider info", Chimera config never
+                            // loads, proxies stay impl-less (NullBinder, API 37 soak
+                            // DeadObject storm). Install on demand once and acquire
+                            // locally; ThreadLocal guard prevents re-entry recursion
+                            // through this hook if install/acquire fails.
+                            providerBinder = acquireSameProcessProvider(providerInfo, (String) auth);
                         }
                         args[authIndex] = ProxyManifest.getProxyAuthorities(appConfig.bpid);
                         args[getUserIndex()] = BlackBoxCore.getHostUserId();

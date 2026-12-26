@@ -33,6 +33,11 @@ public final class UserQueryFallback {
         return f;
     }
 
+    /** Answer for a refused isMainUser(): the stand-in user carries FLAG_MAIN (see {@link #flags}). */
+    public static boolean isMainUser(int sdkInt) {
+        return (flags(sdkInt) & FLAG_MAIN) != 0;
+    }
+
     /** The user id the call asked about (its first int argument), else [fallback]. */
     public static int requestedUser(Object[] args, int fallback) {
         if (args != null) {

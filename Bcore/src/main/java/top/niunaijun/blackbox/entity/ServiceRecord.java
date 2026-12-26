@@ -53,17 +53,17 @@ public class ServiceRecord {
         mService = service;
     }
 
-    public IBinder getBinder(Intent intent) {
+    public synchronized IBinder getBinder(Intent intent) {
         BoundInfo boundInfo = getOrCreateBoundInfo(intent);
         return boundInfo.getIBinder();
     }
 
-    public boolean hasBinder(Intent intent) {
+    public synchronized boolean hasBinder(Intent intent) {
         BoundInfo boundInfo = getOrCreateBoundInfo(intent);
         return boundInfo.getIBinder() != null;
     }
 
-    public void addBinder(Intent intent, final IBinder iBinder) {
+    public synchronized void addBinder(Intent intent, final IBinder iBinder) {
         final Intent.FilterComparison filterComparison = new Intent.FilterComparison(intent);
         BoundInfo boundInfo = getOrCreateBoundInfo(intent);
         if (boundInfo == null) {
@@ -76,7 +76,9 @@ public class ServiceRecord {
                 @Override
                 public void binderDied() {
                     iBinder.unlinkToDeath(this, 0);
-                    mBounds.remove(filterComparison);
+                    synchronized (ServiceRecord.this) {
+                        mBounds.remove(filterComparison);
+                    }
                 }
             }, 0);
         } catch (RemoteException e) {
@@ -84,12 +86,12 @@ public class ServiceRecord {
         }
     }
 
-    public int incrementAndGetBindCount(Intent intent) {
+    public synchronized int incrementAndGetBindCount(Intent intent) {
         BoundInfo boundInfo = getOrCreateBoundInfo(intent);
         return boundInfo.incrementAndGetBindCount();
     }
 
-    public boolean decreaseConnectionCount(Intent intent) {
+    public synchronized boolean decreaseConnectionCount(Intent intent) {
         Intent.FilterComparison filterComparison = new Intent.FilterComparison(intent);
         BoundInfo boundInfo = mBounds.get(filterComparison);
         if (boundInfo == null)
@@ -102,7 +104,7 @@ public class ServiceRecord {
         return false;
     }
 
-    public BoundInfo getOrCreateBoundInfo(Intent intent) {
+    public synchronized BoundInfo getOrCreateBoundInfo(Intent intent) {
         Intent.FilterComparison filterComparison = new Intent.FilterComparison(intent);
         BoundInfo boundInfo = mBounds.get(filterComparison);
         if (boundInfo == null) {
@@ -110,6 +112,20 @@ public class ServiceRecord {
             mBounds.put(filterComparison, boundInfo);
         }
         return boundInfo;
+    }
+
+    /**
+     * True while any Intent still has a bound client. With one Service object per component
+     * (ServiceInstanceKey), a stop or unbind through one Intent must not destroy the object
+     * other Intents are still bound to.
+     */
+    public synchronized boolean hasActiveBindings() {
+        for (BoundInfo info : mBounds.values()) {
+            if (info != null && info.mBindCount.get() > 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public boolean isRebind() {

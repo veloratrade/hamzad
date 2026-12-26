@@ -100,7 +100,6 @@ import top.niunaijun.blackbox.fake.service.context.RestrictionsManagerStub;
 import top.niunaijun.blackbox.fake.service.libcore.OsStub;
 import top.niunaijun.blackbox.utils.Slog;
 import top.niunaijun.blackbox.utils.compat.BuildCompat;
-import top.niunaijun.blackbox.fake.service.ISettingsProviderProxy;
 import top.niunaijun.blackbox.fake.service.FeatureFlagUtilsProxy;
 import top.niunaijun.blackbox.fake.service.WorkManagerProxy;
 import top.niunaijun.blackbox.fake.service.IStatusBarServiceProxy;
@@ -150,7 +149,8 @@ public class HookManager {
             addInjector(new MediaRecorderProxy());
             addInjector(new AudioRecordProxy());
             addInjector(new IMiuiSecurityManagerProxy());
-            addInjector(new ISettingsProviderProxy());
+            // ISettingsProviderProxy removed: it never installed (getWho() null).
+            // Settings spoofing lives in SystemProviderStub (real provider path).
             addInjector(new FeatureFlagUtilsProxy());
             addInjector(new MediaRecorderClassProxy());
             addInjector(new SQLiteDatabaseProxy());

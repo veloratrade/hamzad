@@ -1,6 +1,8 @@
 package top.niunaijun.blackbox.utils;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
@@ -49,5 +51,13 @@ public class UserQueryFallbackTest {
         for (Object[] r : t) {
             assertEquals(java.util.Arrays.deepToString((Object[]) r[0]), r[2], UserQueryFallback.requestedUser((Object[]) r[0], (Integer) r[1]));
         }
+    }
+
+    @Test
+    public void refusedIsMainUserAnswersLikeTheStandInFlags() {
+        // API 37 GMS 26.11 calls isMainUser in gms.persistent; the stand-in user is main from API 34.
+        assertTrue(UserQueryFallback.isMainUser(37));
+        assertTrue(UserQueryFallback.isMainUser(34));
+        assertFalse(UserQueryFallback.isMainUser(33));
     }
 }

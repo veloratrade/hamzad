@@ -129,6 +129,16 @@ public class IOCore {
 
             rule.put(String.format("/data/data/%s", packageName), packageInfo.dataDir);
             rule.put(String.format("/data/user/%d/%s", systemUserId, packageName), packageInfo.dataDir);
+            // Literal-path DE/CE access must stay in the copy too: Chimera reads
+            // app_chimera/current_config.fb under DE storage; without these rules
+            // it escaped to the phone's real GMS dir (unreadable) and the config
+            // never landed, leaving Chimera proxies impl-less (NullBinder).
+            rule.put(String.format("/data/user_de/%d/%s", systemUserId, packageName),
+                    BEnvironment.getDeDataDir(packageName, BlackBoxCore.getUserId()).getAbsolutePath());
+            rule.put(String.format("/data/user_ce/%d/%s", systemUserId, packageName), packageInfo.dataDir);
+            rule.put(String.format("/data/user/%d/%s", BlackBoxCore.getUserId(), packageName), packageInfo.dataDir);
+            rule.put(String.format("/data/user_de/%d/%s", BlackBoxCore.getUserId(), packageName),
+                    BEnvironment.getDeDataDir(packageName, BlackBoxCore.getUserId()).getAbsolutePath());
 
             
             File profilesRoot = new File(BEnvironment.getVirtualRoot(), "profiles");
